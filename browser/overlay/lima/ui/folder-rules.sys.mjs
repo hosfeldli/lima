@@ -1,3 +1,5 @@
+import { pageKey } from "./tab-cleanup.sys.mjs";
+
 /** A rule can match a domain, URL pattern, title text, or a combination,
  * and can leave out sites or words (`except`, comma-separated). */
 export function normalizeFolderRule(rule) {
@@ -70,4 +72,18 @@ export function pickRule(matches) {
   const ranked = matches.map(match => [ruleSpecificity(match.rule), match]).sort((a, b) => b[0] - a[0]);
   if (ranked[0][0] === ranked[1][0]) return { chosen: null, conflict: ranked.filter(([score]) => score === ranked[0][0]).map(([, match]) => match) };
   return { chosen: ranked[0][1], conflict: null };
+}
+
+/** The tab in a folder that already shows `tab`'s page, or null: then filing
+ * `tab` there would only make a copy, so Cleanup closes it as a duplicate
+ * instead. The same page is the same address once tracking and share
+ * parameters are gone (or the address the page names as its own), whatever
+ * container either is in: the folder's copy is the one you keep. A saved tab
+ * that has wandered off still counts at the address it was saved with
+ * (`initialUrl`). Tabs are { id, url, canonical, initialUrl }. */
+export function copyInFolder(tab, held = []) {
+  const keys = item => [item.url, item.canonical, item.initialUrl].filter(url => /^https?:/.test(url ?? "")).map(pageKey);
+  const mine = new Set(keys(tab));
+  if (!mine.size) return null;
+  return held.find(other => other.id !== tab.id && keys(other).some(key => mine.has(key))) ?? null;
 }

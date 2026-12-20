@@ -1,5 +1,5 @@
 import { ICONS } from "./icons.js";
-import { convertIngredient, durationText, formatQuantity, ingredientLine, parseIngredient, recipeTimeline, scaleIngredient, shoppingList, stepTimers, substitution, timelineSegments } from "./recipe.sys.mjs";
+import { convertIngredient, durationText, formatQuantity, ingredientLine, parseIngredient, recipeTimeline, scaleIngredient, shoppingList, stepSize, stepTimers, substitution, timelineSegments } from "./recipe.sys.mjs";
 import { renderers, sourceKey } from "./rich-content.js";
 import { pageStorage } from "./page-prefs.sys.mjs";
 
@@ -69,6 +69,20 @@ const clock = ms => {
   return hours ? `${hours}:${rest}` : rest;
 };
 const timeOfDay = date => date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+
+/** The same timers for the Cookbook (cookbook.js): a view is
+ * { isConnected(), paint(), paintTimers() }, painted on every change and
+ * every half second while one runs. */
+export function watchTimers(view) {
+  live.add(view);
+  listen();
+  tick();
+  return () => live.delete(view);
+}
+export const timerRequest = payload => request(payload);
+export const timerSnapshot = () => snapshot;
+export const timerLeft = timer => left(timer);
+export const timerClock = ms => clock(ms);
 
 /* ---------- The recipe ---------- */
 
@@ -222,10 +236,16 @@ export function recipeBlock(article, spec, el) {
       remaining: index => timeline.entries.slice(index).reduce((end, entry) => Math.max(end, entry.end), 0) - (timeline.entries[index]?.start ?? 0),
       onClose: () => { overlay = null; paintRun(); } });
   }
+  let shownRunStep = -1;
   function paintRun() {
     const run = runOf();
     runBar.hidden = !run;
     for (const node of stepNodes) node.toggleAttribute("data-current", !!run && Number(node.dataset.step) === run.step);
+    // The step you're on stays in view in the method as the run moves on.
+    if (run && run.step !== shownRunStep) {
+      shownRunStep = run.step;
+      if (article.isConnected && !overlay) stepNodes[run.step]?.scrollIntoView({ block: "nearest", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
+    }
     if (run) {
       runBar.replaceChildren(el("span", { class: "recipe-run-dot", "aria-hidden": "true" }),
         el("span", { text: `Cooking: step ${run.step + 1} of ${steps.length}` }),
@@ -370,7 +390,7 @@ function cookingView({ steps, el, runOf, go, stop, chipsFor, remaining, onClose 
     el("div", { class: "cooking-top" }, count, el("div", { class: "cooking-top-actions" },
       el("button", { type: "button", class: "ghost", onclick: () => { stop(); } }, "End"),
       el("button", { type: "button", class: "ghost cooking-close", onclick: () => close() }, "Close"))),
-    progress, section, text, timers, ready, el("div", { class: "cooking-nav" }, back, next));
+    progress, el("div", { class: "cooking-card", tabindex: "0", role: "region", "aria-label": "Step" }, section, text), timers, ready, el("div", { class: "cooking-nav" }, back, next));
   let shownStep = -1;
   const index = () => runOf()?.step ?? 0;
   function move(delta) {
@@ -387,6 +407,9 @@ function cookingView({ steps, el, runOf, go, stop, chipsFor, remaining, onClose 
     section.hidden = !step.section;
     if (shownStep !== run.step) {
       text.textContent = step.text;
+      text.dataset.size = stepSize(step.text);
+      // Each step starts at its top; a long one scrolls inside the card.
+      text.parentNode.scrollTop = 0;
       // The step's timers, as large buttons that mirror the ones in the method.
       timers.replaceChildren(...chipsFor(run.step).map(chip => {
         const mirror = el("button", { type: "button", class: "recipe-timer cooking-timer-button", onclick: () => chip.node.querySelector(".recipe-timer").click() });
@@ -417,6 +440,8 @@ function cookingView({ steps, el, runOf, go, stop, chipsFor, remaining, onClose 
   const keys = event => {
     if (event.key === "Escape") { event.preventDefault(); close(); }
     else if (event.key === "ArrowRight") { event.preventDefault(); move(1); }
+    // A long step scrolls in its card from the keyboard too.
+    else if (event.key === "ArrowDown" || event.key === "ArrowUp") { event.preventDefault(); text.parentNode.scrollBy({ top: (event.key === "ArrowDown" ? 1 : -1) * 80 }); }
     else if (event.key === "ArrowLeft") { event.preventDefault(); move(-1); }
   };
   let closed = false;

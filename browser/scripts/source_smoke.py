@@ -725,13 +725,13 @@ const done = arguments[arguments.length - 1];
     compact: mini.outerWidth <= 980 && mini.outerHeight <= 740 };
   for (let i = 0; i < 40 && doc.querySelector(".lima-mini-site").textContent !== "example.com"; i++) await wait(100);
   result.domain = doc.querySelector(".lima-mini-site").textContent === "example.com";
-  // A second link reuses this Mini Lima, as a card on top of the first.
+  // A second link reuses this Mini Lima, and its pages row appears.
   mini.limaMiniState.dirty = true;
   external("https://example.org/second");
   for (let i = 0; i < 40 && mini.gBrowser.tabs.length < 2; i++) await wait(100);
   result.reused = windows().filter(win => win.limaMini).length === 1 && mini.gBrowser.tabs.length === 2;
   await wait(200);
-  result.stack = !doc.getElementById("lima-mini-stack").hidden;
+  result.stack = !doc.getElementById("lima-mini-pages").hidden;
   // Open in Lima hands both pages over, live, and the window closes.
   for (let i = 0; i < 40 && doc.querySelector(".lima-mini-handoff").disabled; i++) await wait(100);
   doc.querySelector(".lima-mini-handoff").click();

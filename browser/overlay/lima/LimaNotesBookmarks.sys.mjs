@@ -265,6 +265,23 @@ class NotesBookmarks {
       archived: bookmark.parentGuid === Services.prefs.getStringPref(ARCHIVE_PREF, "") };
   }
 
+  /** Where a note is, as the folder names inside Notes ([] for Notes
+   * itself), with its title; null when it isn't in Notes or is archived. */
+  async notebookPlace(noteId) {
+    const bookmark = (await this.noteBookmarks()).find(item => item.noteId === noteId);
+    if (!bookmark) return null;
+    const root = await this.defaultFolderGuid();
+    if (bookmark.parentGuid === Services.prefs.getStringPref(ARCHIVE_PREF, "")) return null;
+    const names = [];
+    for (let guid = bookmark.parentGuid, depth = 0; guid !== root; depth++) {
+      const folder = await lazy.PlacesUtils.bookmarks.fetch(guid);
+      if (!folder || depth > 8 || guid === lazy.PlacesUtils.bookmarks.rootGuid) return null;
+      names.unshift(folder.title);
+      guid = folder.parentGuid;
+    }
+    return { names, title: bookmark.title };
+  }
+
   async #path(guid) {
     const names = [];
     while (guid) {
@@ -316,7 +333,13 @@ class NotesBookmarks {
   /** Moves a note into the folder at `path`, creating it. Archived notes leave the archive. */
   async organize(noteId, path) {
     const guid = await this.folderAt(path);
-    if (!(await this.moveNote(noteId, guid))) throw new Error("That note isn't in your notebook.");
+    if (!(await this.moveNote(noteId, guid))) {
+      // Made a moment ago (an app's notes_create): its bookmark may still be on its way.
+      const note = await lazy.LimaBridge.request("notes.get", { id: noteId }).catch(() => null);
+      if (!note || note.trashedAt) throw new Error("That note isn't in your notebook.");
+      await this.#insertBookmark(noteId, note.title, guid);
+      if (!(await this.moveNote(noteId, guid))) throw new Error("That note isn't in your notebook.");
+    }
     this.#forgetArchived(noteId);
     lazy.broadcastToLimaPages("notes.bookmarks");
     return { folder: String(path ?? "").split("/").map(part => part.trim()).filter(Boolean).join("/") || "Notes" };

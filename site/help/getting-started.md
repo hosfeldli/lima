@@ -6,7 +6,7 @@ summary: Install Lima, bring your bookmarks and find your way around in a few mi
 1. [Download Lima](/download) and open Lima.dmg.
 2. Drag Lima to Applications, then open it. It's signed and notarized by Apple, and there's no account to create.
 3. On the Welcome page, choose **Get Started**, bring your bookmarks over if you like, then **Start Browsing**. You can import later (see [Import bookmarks](/help/import-bookmarks)).
-4. A short tour (a few minutes) then shows what Lima does on the real controls, one thing per card: Lima Search, the sidebar, the broom and Clear All, the Notebook, Browsing Rewind, Glance and split view, Mini Lima, the music player, Censor Mode and App Lock, Automations and Teach Lima, connecting your AI apps, and what to do when a site won't load. **Try It** opens or does the thing for real; when you do it yourself (pin a tab, save a note), the card ticks itself off and moves on. **Skip** ends it; search for `tutorial` to see it again.
+4. A short tour (a few minutes) then shows what Lima does on the real controls, one thing per card: Lima Search, the sidebar, the broom and Clear All, the Notebook, Browsing Rewind, Glance and split view, Mini Lima, the music player, locking Lima, Automations and Teach Lima, connecting your AI apps, and what to do when a site won't load. **Try It** opens or does the thing for real; when you do it yourself (pin a tab, save a note), the card ticks itself off and moves on. **Skip** ends it; search for `tutorial` to see it again.
 
 Lima needs a Mac with Apple Silicon and macOS 14 or later.
 
@@ -35,7 +35,7 @@ The button with Lima's mark at the top right of the toolbar opens the **Lima Men
 - **This page**: Find in Page…, Translate Page, a **Zoom** row (−, the zoom, + and full screen; the menu stays open while you zoom), Print…, Save Page As… and Inspect Page.
 - **Lima itself**: More Tools (Task Manager, Web Developer Tools, Browser Console, Responsive Design Mode, Page Source), Settings…, Help (Lima Help, Welcome Tour, Report Issue…, Troubleshooting Information, About Lima) and Quit Lima.
 
-Each item shows its shortcut and does what that shortcut does, so Find in Page opens the find pill and Downloads opens Lima's Downloads panel. Use the arrow keys, Return and Escape as in any menu; with the toolbar in reach of the keyboard, Return or Space on the button opens it. In a private window, items that keep things (Notebook, Rewind, Clean Up, Mini Lima, containers) are left out. While Lima is locked or Censor Mode is on, the menu stays shut.
+Each item shows its shortcut and does what that shortcut does, so Find in Page opens the find pill and Downloads opens Lima's Downloads panel. Use the arrow keys, Return and Escape as in any menu; with the toolbar in reach of the keyboard, Return or Space on the button opens it. In a private window, items that keep things (Notebook, Rewind, Clean Up, Mini Lima, containers) are left out. While Lima is locked, the menu stays shut.
 
 Some of Firefox's items are gone from it: Sign In for Firefox's sync (Lima syncs in Settings → Sync), New Blank Window (⇧⌘N still opens one), Customize Toolbar (drag buttons where you want them, or right-click the toolbar), and Mozilla's help pages (the menu bar's Help menu keeps them).
 

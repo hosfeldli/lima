@@ -123,6 +123,41 @@ const [ORIGIN, done] = arguments;
 })().then(done, error => done({ error: `${error}\n${error.stack}` }));
 """
 
+WIDE = r"""
+const [ORIGIN, done] = arguments;
+(async () => {
+  const wait = ms => new Promise(r => setTimeout(r, ms));
+  await gZenWorkspaces.promiseInitialized;
+  for (const node of document.querySelectorAll("#lima-toasts > .lima-toast")) node.remove();
+  const space = gZenWorkspaces.activeWorkspace;
+  const sidebar = document.getElementById("navigator-toolbox");
+  const edge = () => sidebar.getBoundingClientRect().right;
+  // One unbroken word far wider than the sidebar: nowhere to wrap.
+  const title = n => `Unbroken${n}` + "x".repeat(260);
+  const close = async n => {
+    const tab = gBrowser.addTrustedTab(`${ORIGIN}/wide${n}?t=${encodeURIComponent(title(n))}`);
+    tab.setAttribute("zen-workspace-id", space);
+    gBrowser.selectedTab = tab;
+    for (let i = 0; i < 100 && (tab.hasAttribute("busy") || tab.label !== title(n)); i++) await wait(50);
+    await wait(1200);
+    tab.limaOpenedAt = Date.now() - 45 * 60_000;
+    gBrowser.removeTab(tab, { animate: false });
+    await wait(700);
+  };
+  const cards = () => [...document.querySelectorAll("#lima-toasts > .lima-toast:not([hidden])")];
+  const measure = () => cards().map(card => {
+    const box = card.getBoundingClientRect();
+    return { right: Math.round(box.right), width: Math.round(box.width), peek: card.hasAttribute("data-peek") };
+  });
+  await close(1);
+  const one = { edge: Math.round(edge()), cards: measure() };
+  await close(2);
+  const two = { edge: Math.round(edge()), cards: measure() };
+  for (const node of cards()) node.remove();
+  return { one, two };
+})().then(done, error => done({ error: `${error}\n${error.stack}` }));
+"""
+
 
 def main(app, shots=None):
     with tempfile.TemporaryDirectory(prefix="lima-close-peek-", dir="/tmp") as folder, \
@@ -166,8 +201,17 @@ def main(app, shots=None):
                 raise RuntimeError("the typed page never loaded")
             send("WebDriver:ElementSendKeys", {"id": next(iter(field.values())), "text": "Half a thought"})
             typed = run_script(send, "chrome", TYPED_CLOSE, [origin])
-            result = {"long": long, "rest": rest, "typed": typed}
+            wide = run_script(send, "chrome", WIDE, [origin])
+            result = {"long": long, "rest": rest, "typed": typed, "wide": wide}
             problems = []
+            # A long unbroken title, alone or in the two-card stack, keeps every
+            # card inside the sidebar (a pixel of rounding allowed).
+            for count, key in ((1, "one"), (2, "two")):
+                shown = wide.get(key, {})
+                cards = shown.get("cards", [])
+                if len(cards) != count or not any(card["peek"] for card in cards) \
+                        or any(card["right"] > shown["edge"] + 1 for card in cards):
+                    problems.append(f"toasts past the sidebar with {count} card(s): {shown}")
             if long.get("long") != {"title": "Quarterly plan", "detail": "Closed", "picture": True, "undo": True}:
                 problems.append(f"long-open tab: {long}")
             if rest != {"back": True, "fresh": True, "many": True}:
@@ -177,7 +221,7 @@ def main(app, shots=None):
             if problems:
                 raise RuntimeError("\n".join(problems))
             print(json.dumps(result, indent=1))
-            print("Closing a long-open or typed-in tab showed its picture and title, and Undo brought it back.")
+            print("Closing a long-open or typed-in tab showed its picture and title, Undo brought it back, and long titles stayed inside the sidebar.")
         finally:
             server.shutdown()
             if getattr(lima, "process", None) is not None:

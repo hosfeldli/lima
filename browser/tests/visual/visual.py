@@ -85,7 +85,25 @@ const recipePage = new win.DOMParser().parseFromString(await IOUtils.readUTF8("{
 const recipe = detectRecipe(recipePage, { url: "https://weeknightskillet.example/tuscan-chicken-pasta/" });
 recipe.image = `lima-attachment:${(await LimaBridge.request("notes.image.add", { source: "{{RECIPES}}/hero.jpg", alt: recipe.title })).id}`;
 const recipeNote = await LimaBridge.request("notes.create", { title: recipe.title, markdown: recipeMarkdown(recipe) });
-win.__visual = { note: note.id, recipe: recipeNote.id };
+// The Cookbook: recipes from the fixture pages, saved on a fixed day, and
+// the recipe notes already moved (so no toast shows).
+Services.prefs.setStringPref("lima.cookbook.migrated", "done");
+const { recordFromRecipe } = ChromeUtils.importESModule("resource://lima/ui/cookbook.sys.mjs");
+const book = {};
+let day = Date.UTC(2026, 11, 1);
+for (const name of ["wprm-yoast-graph.html", "microdata-classic.html", "plugin-markup-only.html", "blog-no-schema.html", "rdfa-lite.html",
+  "sections/headings-per-part.html", "sections/tasty-groups.html"]) {
+  const doc = new win.DOMParser().parseFromString(await IOUtils.readUTF8(`{{RECIPES}}/${name}`), "text/html");
+  const read = detectRecipe(doc, { url: `https://recipes.example/${name}` });
+  read.image = "";
+  const id = name.replace(/\W+/g, "-").replace(/-html$/, "");
+  const record = { ...recordFromRecipe(read, { id, now: day }), updatedAt: day };
+  if (name === "microdata-classic.html") Object.assign(record, { cookedAt: day, note: "Two bananas is plenty. Walnuts on top." });
+  await LimaBridge.request("cookbook.put", { recipe: record });
+  book[id] = true;
+  day += 86400000;
+}
+win.__visual = { note: note.id, recipe: recipeNote.id, cookbookRecipe: "microdata-classic", cookbookCook: "plugin-markup-only" };
 await wait(1500);
 return JSON.stringify(win.__visual);
 """
@@ -102,6 +120,10 @@ SCENES = {
     "design-system": "about:lima?page=design",
     # Last, so its tab doesn't change the sidebar in the screens above.
     "recipe": "about:lima?note={recipe}",
+    # The Cookbook: the contents, a recipe, and Cook along (its timer idle).
+    "cookbook": "about:lima?view=cookbook",
+    "cookbook-recipe": "about:lima?view=cookbook&recipe={cookbookRecipe}",
+    "cookbook-cook": "about:lima?view=cookbook&recipe={cookbookCook}&cook=1",
 }
 
 
@@ -229,7 +251,7 @@ def capture(app: Path, theme: str, out: Path):
                 time.sleep(0.5)
                 shot = send("WebDriver:TakeScreenshot", {"full": False})["value"]
                 (out / f"{name}-{theme}.png").write_bytes(base64.b64decode(shot))
-            # Mini Lima: two pages from Slack stacked as cards, Quick, with
+            # Mini Lima: two pages from Slack in its pages row, Quick, with
             # the key hints line it shows the first few times.
             base = f"http://127.0.0.1:{pages.server_address[1]}"
             chrome(f"""

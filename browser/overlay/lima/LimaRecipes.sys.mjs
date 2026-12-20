@@ -1,23 +1,21 @@
-/* Recipe Importer: turns the recipe on the current page into a living note
- * (a ```recipe block: servings, Metric/US, checklist, timeline, timers,
- * cooking mode and an appendix), filed under Recipes. The page's own
- * structured data, or its Ingredients and Method sections, read on this Mac
+/* Recipe Importer: saves the recipe on the current page to the Cookbook
+ * (LimaCookbook; ingredients, steps, timers, a timeline, Cook along and an
+ * appendix), apart from the Notebook. The page's own structured data, or its
+ * Ingredients and Method sections, read on this Mac
  * (ui/recipe-detect.sys.mjs); nothing is sent to an AI provider.
  *
  * A recognized recipe announces itself in a card at the bottom of the
- * sidebar (Save to Notebook, Print), at most once a day for a site and never
+ * sidebar (Save to Cookbook, Print), at most once a day for a site and never
  * over the page. When the card goes (it expires after 12 seconds, or you
  * dismiss or use it), a small "Recipe" button waits in the address field,
- * pulsing once in lime, with the same choices. Saving opens the recipe;
- * Cook along is a button there, never started for you. */
+ * pulsing once in lime, with the same choices. Saving opens the recipe in
+ * the Cookbook; Cook along is a button there, never started for you. */
 
-import { announceOnce, recipeMarkdown } from "resource://lima/ui/recipe.sys.mjs";
+import { announceOnce } from "resource://lima/ui/recipe.sys.mjs";
 
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
-  LimaBridge: "resource://lima/LimaBridge.sys.mjs",
-  LimaNotesBookmarks: "resource://lima/LimaNotesBookmarks.sys.mjs",
-  LimaTabs: "resource://lima/LimaTabs.sys.mjs",
+  LimaCookbook: "resource://lima/LimaCookbook.sys.mjs",
   showToast: "resource://lima/LimaToast.sys.mjs",
   PrivateBrowsingUtils: "resource://gre/modules/PrivateBrowsingUtils.sys.mjs",
 });
@@ -89,7 +87,7 @@ function openMenu(win) {
     if (result?.error) lazy.showToast(win, { title: result.error, tone: "bad" });
   };
   popup.replaceChildren(
-    item("Save to Notebook", () => report(LimaRecipes.importFrom(win, browser)), "S"),
+    item("Save to Cookbook", () => report(LimaRecipes.importFrom(win, browser)), "S"),
     item("Print…", async () => win.PrintUtils.startPrintWindow(browser.browsingContext), "P"));
   popup.openPopup(doc.getElementById(CHIP), "bottomright topright", 0, 4, false, false);
 }
@@ -115,7 +113,7 @@ function showNotice(win, browser) {
       title: "This page is a recipe",
       detail: hostOf(url),
       actions: [
-        ["Save to Notebook", () => report(LimaRecipes.importFrom(win, browser))],
+        ["Save to Cookbook", () => report(LimaRecipes.importFrom(win, browser))],
         ["Print…", () => win.PrintUtils.startPrintWindow(browser.browsingContext)],
       ],
       duration: NOTICE_MS,
@@ -199,31 +197,22 @@ export const LimaRecipes = {
     if (browser === win.gBrowser.selectedBrowser) { paintChip(win); noticeIfFront(win); }
   },
 
-  /** Saves the selected tab's recipe and opens it (the recipe itself; Cook
-   * along is a button there). Saving the same page again opens the note it
-   * already made.
-   * Returns the note, or null (with a reason) when there's nothing to save. */
+  /** Saves the selected tab's recipe to the Cookbook and opens it there
+   * (the recipe itself; Cook along is a button on it). Saving the same page
+   * again updates the recipe it made and keeps his notes. The first save
+   * also moves recipe notes saved before the Cookbook (once, with Undo).
+   * Returns { record }, or { error } when there's nothing to save. */
   async importFrom(win, browser = win.gBrowser.selectedBrowser) {
     if (lazy.PrivateBrowsingUtils.isWindowPrivate(win)) return { error: "Recipes aren't saved from private windows." };
-    const url = browser?.currentURI?.spec ?? "";
-    const open = id => lazy.LimaTabs.openOrFocus(win, `about:lima?note=${encodeURIComponent(id)}`);
-    if (browser?.limaRecipeNote?.url === url) {
-      open(browser.limaRecipeNote.id);
-      return { note: { id: browser.limaRecipeNote.id } };
-    }
     const recipe = await pageRecipe(browser);
     if (!recipe) return { error: "Lima couldn't find a recipe on this page." };
-    // Notes show only pictures saved with them, so the photo comes along.
-    if (/^https?:/.test(recipe.image)) {
-      try {
-        const image = await lazy.LimaBridge.request("notes.image.add", { source: recipe.image, alt: recipe.title });
-        recipe.image = image?.id ? `lima-attachment:${image.id}` : "";
-      } catch { recipe.image = ""; }
-    }
-    const note = await lazy.LimaNotesBookmarks.createNote({ title: recipe.title, kind: "classic", markdown: recipeMarkdown(recipe) });
-    try { await lazy.LimaNotesBookmarks.organize(note.id, "Recipes"); } catch {}
-    if (browser) browser.limaRecipeNote = { url, id: note.id };
-    open(note.id);
-    return { note };
+    // The Cookbook draws each recipe; the page's photo stays on the page.
+    if (!/^lima-attachment:/.test(recipe.image ?? "")) recipe.image = "";
+    const { record, updated } = await lazy.LimaCookbook.save(recipe);
+    lazy.LimaCookbook.migrate(win).catch(error => Cu.reportError(error));
+    lazy.LimaCookbook.open(win, { recipeId: record.id });
+    lazy.showToast(win, { title: updated ? "Recipe updated in the Cookbook" : "Saved to the Cookbook", detail: record.title,
+      undo: updated ? null : async () => { await lazy.LimaCookbook.remove(null, record.id); } });
+    return { record };
   },
 };

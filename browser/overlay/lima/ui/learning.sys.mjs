@@ -72,6 +72,8 @@ export function itemText(model, { from, to }) {
     case "noteTag": return `${from} → tag ${to}`;
     case "revisit": return `You come back to ${from}`;
     case "session": return `You bring back ${from}`;
+    case "miniMode": return `${from} → ${to} in Mini Lima`;
+    case "routing": return `${from} → ${to}`;
     default: return `${from} → ${to}`;
   }
 }
@@ -86,6 +88,8 @@ export function habitText(model, { from, to }) {
     case "noteTag": return `Notes like ${from} get the tag ${to}`;
     case "revisit": return `You often come back to ${from}`;
     case "session": return `You often bring back ${from}`;
+    case "miniMode": return to === "Kept" ? `You keep Mini Lima pages from ${from}` : `You let Mini Lima pages from ${from} go`;
+    case "routing": return `You read ${from} in ${to}`;
     default: return `${from} → ${to}`;
   }
 }
@@ -156,6 +160,8 @@ export function reviewHabitText({ model, context = "", from, to }) {
     case "session": return `You bring back ${from}`;
     case "noteFolder": return `Notes about ${from} go in ${to}`;
     case "noteTag": return `Notes about ${from} get #${to}`;
+    case "miniMode": return to === "Kept" ? `Pages from ${from} stay in Mini Lima` : `Pages from ${from} are quick reads`;
+    case "routing": return `${from} links open in ${to}`;
     default: return `${from} → ${to}`;
   }
 }
@@ -193,6 +199,20 @@ export function learnedReview(snapshot, { now = Date.now(), filed = 0, limit = 5
   };
 }
 
+/** The habits the network draws: every kind of habit gets its strongest
+ * one first (so Mini Lima's and where links open show beside the many
+ * folder habits), then the strongest of the rest, up to `limit`. */
+export function networkItems(snapshot, limit = 9) {
+  const byStrength = (a, b) => (b.strength ?? 0) - (a.strength ?? 0) || String(a.context).localeCompare(String(b.context));
+  const all = (snapshot?.models ?? []).flatMap(model => (model.items ?? []).map(item => ({ ...item, kind: model.id, kindTitle: model.title })))
+    .sort(byStrength);
+  const picked = [];
+  const kinds = new Set();
+  for (const item of all) if (!kinds.has(item.kind) && picked.length < limit) { kinds.add(item.kind); picked.push(item); }
+  for (const item of all) if (picked.length < limit && !picked.includes(item)) picked.push(item);
+  return picked.sort(byStrength);
+}
+
 /** The living network: what Lima learned as a small neural-network picture.
  * Three layers, left to right: what it noticed (a site, a word, what you
  * typed), the kind of habit, and where it leads (a folder, a command). One
@@ -201,9 +221,7 @@ export function learnedReview(snapshot, { now = Date.now(), filed = 0, limit = 5
  * and the same snapshot always draws the same picture. */
 export function habitNetwork(snapshot, { now = Date.now(), limit = 9 } = {}) {
   const since = sinceYesterday(now);
-  const items = (snapshot?.models ?? []).flatMap(model => (model.items ?? []).map(item => ({ ...item, kind: model.id, kindTitle: model.title })))
-    .sort((a, b) => (b.strength ?? 0) - (a.strength ?? 0) || String(a.context).localeCompare(String(b.context)))
-    .slice(0, limit);
+  const items = networkItems(snapshot, limit);
   const nodes = new Map();
   const links = new Map();
   const node = (id, layer, label, item) => {
@@ -259,4 +277,38 @@ export function countFiled(record, day, yesterday, add = 1) {
   const kept = Object.fromEntries(Object.entries(record ?? {}).filter(([key]) => key === day || key === yesterday));
   kept[day] = (Number(kept[day]) || 0) + add;
   return kept;
+}
+
+// MARK: Where links open (auto-routing, suggestions only)
+
+/** What each place reads as. */
+export const ROUTE_NAMES = Object.freeze({ glance: "Glance", mini: "Mini Lima", tab: "a full tab" });
+
+/** The one suggestion for the page in front, from what Lima learned about
+ * where you read its site, or null. Never a move: the chip offers it and
+ * nothing happens until you choose.
+ *   where      "tab", "glance" or "mini": where the page is now
+ *   route      LimaLearning.route's answer ({ to, confidence }) or null
+ *   placement  a learned folder for a loose tab ({ folder, name, confidence }) or null
+ *   inFolder   the tab is already in a folder (no folder suggestion)
+ *   dismissed  sites you said "Not for This Site" to
+ * A place (Glance, Mini Lima) wins over a folder; a full tab is never
+ * suggested for a page that's already one. */
+export function routeSuggestion({ url, where = "tab", route = null, placement = null, inFolder = false, dismissed = [], minConfidence = 0.65 } = {}) {
+  let host = "";
+  try {
+    const parsed = new URL(String(url ?? ""));
+    if (!/^https?:$/.test(parsed.protocol)) return null;
+    host = parsed.hostname.replace(/^www\./, "");
+  } catch { return null; }
+  if (!host || dismissed.includes(host)) return null;
+  const to = route?.to;
+  if (to && to !== where && to !== "tab" && ROUTE_NAMES[to] && (Number(route.confidence) || 0) >= minConfidence && where === "tab") {
+    return { kind: to, host, name: ROUTE_NAMES[to], text: `${ROUTE_NAMES[to]}?`, why: `You usually read ${host} in ${ROUTE_NAMES[to]}` };
+  }
+  if (placement?.folder && !inFolder && where === "tab" && (Number(placement.confidence) || 0) >= minConfidence) {
+    const name = String(placement.name || "your folder");
+    return { kind: "folder", host, folder: placement.folder, name, text: `${name}?`, why: `You usually keep ${host} in ${name}` };
+  }
+  return null;
 }

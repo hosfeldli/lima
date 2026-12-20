@@ -28,6 +28,11 @@ public enum LearningModel: String, Codable, CaseIterable, Sendable {
     case noteTag
     /// Sites you bring back from Browsing Rewind.
     case session
+    /// Whether you keep Mini Lima pages or let them go, by the app a link
+    /// came from and its site.
+    case miniMode
+    /// Where you read a site's links: Glance, Mini Lima or a full tab.
+    case routing
 
     /// Days for a weight to halve without being used again.
     public var halfLifeDays: Double {
@@ -38,6 +43,8 @@ public enum LearningModel: String, Codable, CaseIterable, Sendable {
         case .command: 60
         case .noteFolder, .noteTag: 180
         case .session: 45
+        case .miniMode: 60
+        case .routing: 90
         }
     }
 
@@ -50,6 +57,8 @@ public enum LearningModel: String, Codable, CaseIterable, Sendable {
         case .noteFolder: "Where you file notes"
         case .noteTag: "How you tag notes"
         case .session: "Pages you bring back"
+        case .miniMode: "How you keep Mini Lima pages"
+        case .routing: "Where you read links"
         }
     }
 }

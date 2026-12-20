@@ -77,7 +77,7 @@ const report = where => error => log(`${where}: ${error}`);
 const isPrivate = win => lazy.PrivateBrowsingUtils.isWindowPrivate(win);
 const locked = win => {
   const root = win.document.documentElement;
-  return root.hasAttribute("lima-censor") || root.hasAttribute("lima-locked");
+  return root.hasAttribute("lima-censor");
 };
 
 function el(doc, tag, props = {}, ...children) {

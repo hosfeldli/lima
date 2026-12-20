@@ -1,6 +1,8 @@
 /* Sync between your Macs, for everything but the Notebook (which has its
  * own path, LimaNotebookSync): folders, Essentials, pinned tabs, folder
- * rules, Lima settings, learned habits and the container setup.
+ * rules, Lima settings, learned habits, the container setup and the
+ * Cookbook (whose recipes, like learned habits, the runtime gathers and
+ * applies itself).
  *
  * Same pairing, transport and sealing as Notebook sync (one code, iCloud
  * Drive, a key only your Macs know; never the Keychain). The runtime keeps
@@ -20,7 +22,7 @@
  * deleted stays (its sign-ins and data are this Mac's). Cookies, site data
  * and sign-ins never sync. */
 import { containerRecords, folderID, folderRecords, isSyncablePref, parseFolderID, planFolders, planList, prefRecord, RECORD_KINDS,
-  SYNC_PREFS, tabItems, tabKey } from "resource://lima/ui/sync-kinds.sys.mjs";
+  RUNTIME_KINDS, SYNC_PREFS, tabItems, tabKey } from "resource://lima/ui/sync-kinds.sys.mjs";
 
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
@@ -351,7 +353,7 @@ export const LimaSync = {
     for (const kind of RECORD_KINDS) {
       if (!status.kinds?.[kind]) continue;
       try {
-        const items = kind === "learning" ? [] : await collect[kind](win);
+        const items = RUNTIME_KINDS.includes(kind) ? [] : await collect[kind](win);
         sent += (await call("sync.publish", { kind, items })).sent ?? 0;
       } catch (error) {
         log(`${kind}: ${error.message ?? error}`);
@@ -370,7 +372,7 @@ export const LimaSync = {
         const { changes, token } = await call("sync.pull");
         const byKind = new Map();
         for (const change of changes) {
-          if (!status.kinds?.[change.k] || change.k === "learning") continue;
+          if (!status.kinds?.[change.k] || RUNTIME_KINDS.includes(change.k)) continue;
           if (!byKind.has(change.k)) byKind.set(change.k, []);
           byKind.get(change.k).push(change);
         }

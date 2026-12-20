@@ -2,7 +2,7 @@
 // and which check comes first.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { censorKeyAllowed, CHROME_BLUR_PX, cycleFocus, firstCheck, PAGE_BLUR_PX, SWIPE_EVENTS } from "../overlay/lima/ui/censor.sys.mjs";
+import { censorKeyAllowed, CHROME_BLUR_PX, cycleFocus, firstCheck, mergedLockPrefs, PAGE_BLUR_PX, SWIPE_EVENTS } from "../overlay/lima/ui/censor.sys.mjs";
 
 const key = (name, mods = {}) => ({ key: name, metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, ...mods });
 
@@ -65,4 +65,20 @@ test("digits, Delete and Return typed off the PIN field still go to it", async (
   assert.equal(keyForPIN({ key: "7", metaKey: true }), null);
   assert.equal(keyForPIN({ key: "a" }), null);
   assert.equal(keyForPIN(null), null);
+});
+
+test("App Lock's and Censor Mode's settings merge into the one Lock's", () => {
+  // Nothing set: nothing to move.
+  assert.deepEqual(mergedLockPrefs({}), { method: "", offered: false, awayMinutes: undefined, onSleep: undefined });
+  // How you unlocked last: App Lock's, else Censor Mode's; never anything else.
+  assert.equal(mergedLockPrefs({ lockMethod: "pin", censorMethod: "touchid" }).method, "pin");
+  assert.equal(mergedLockPrefs({ censorMethod: "touchid" }).method, "touchid");
+  assert.equal(mergedLockPrefs({ censorMethod: "1234" }).method, "");
+  assert.equal(mergedLockPrefs({ censorOffered: true }).offered, true);
+  // Away and sleep only worked with a PIN on open: kept then, cleared otherwise.
+  assert.deepEqual(mergedLockPrefs({ lockOnOpen: true, awayMinutes: 5, onSleep: true }), { method: "", offered: false, awayMinutes: undefined, onSleep: undefined });
+  const inert = mergedLockPrefs({ lockOnOpen: false, awayMinutes: 15, onSleep: true });
+  assert.equal(inert.awayMinutes, 0);
+  assert.equal(inert.onSleep, false);
+  assert.equal(mergedLockPrefs({ awayMinutes: 1 }).awayMinutes, 0);
 });

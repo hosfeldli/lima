@@ -203,3 +203,32 @@ test("a site announces a recipe at most once a day", () => {
   assert.equal(announceOnce(first.record, "food.example", "2026-12-05").allowed, true);
   assert.equal(announceOnce({}, "", "2026-12-04").allowed, false);
 });
+
+test("Cook along sizes a step by its length, so a long one wraps and scrolls in its card", async () => {
+  const { stepSize } = await import("../overlay/lima/ui/recipe.sys.mjs");
+  assert.equal(stepSize("Simmer for 20 minutes."), "short");
+  assert.equal(stepSize("x".repeat(260)), "long");
+  assert.equal(stepSize("x".repeat(900)), "very-long");
+  assert.equal(stepSize(undefined), "short");
+});
+
+test("steps without a time get a typical one from the test set of recipe steps", async () => {
+  const { typicalTimer, timeCue, recipeTimeline } = await import("../overlay/lima/ui/recipe.sys.mjs");
+  const { TYPICAL_TIMES } = await import("../overlay/lima/ui/recipe-typical-times.sys.mjs");
+  const { steps, source } = await import("../scripts/recipe_typical_times.mjs");
+  const set = steps();
+  assert.ok(set.length >= 300, `${set.length} steps in the set`);
+  assert.ok(set.every(step => step.source === "lima-written" || step.source.startsWith("fixture:")), "every step says where it came from");
+  assert.equal(readFileSync(new URL("../overlay/lima/ui/recipe-typical-times.sys.mjs", import.meta.url), "utf8"), source(set), "the table is up to date");
+  assert.equal(timeCue("Cook the onion until soft and translucent."), "translucent");
+  assert.equal(timeCue("Bake until golden."), "golden-bake");
+  const onion = typicalTimer("Cook the onion until soft and translucent.");
+  assert.ok(onion.typical && onion.minutes >= 4 && onion.minutes <= TYPICAL_TIMES.translucent.high, JSON.stringify(onion));
+  assert.equal(onion.cue, "translucent");
+  const rise = typicalTimer("Cover and leave until doubled.");
+  assert.ok(rise.passive && rise.minutes >= 30, "a rise is hands-off and long");
+  assert.equal(typicalTimer("Simmer for 20 minutes."), null, "a step that gives a time keeps its own");
+  assert.equal(typicalTimer("Serve with lemon wedges."), null, "no cue, no guess");
+  const timeline = recipeTimeline({ steps: [{ text: "Cook the onion until soft and translucent." }, { text: "Serve with lemon wedges." }] });
+  assert.equal(timeline.entries[0].duration, Math.round((onion.minutes + (onion.max ?? onion.minutes)) / 2), "the timeline uses the typical time");
+});

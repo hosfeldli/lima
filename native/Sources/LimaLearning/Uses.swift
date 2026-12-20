@@ -168,6 +168,77 @@ extension LearningEngine {
         return (folder, suggestions(.noteTag, features, minimum: 1.2).filter { !have.contains($0.label.lowercased()) })
     }
 
+    // MARK: Mini Lima: Quick or Kept
+
+    /// The least evidence (two choices) and share a Mini Lima mode needs
+    /// before Lima opens a page that way.
+    public static let miniModeEvidence = 1.8
+    public static let miniModeConfidence = 0.7
+
+    static func miniFeatures(app: String?, url: String) -> [Feature] {
+        var out: [Feature] = []
+        if let app, !app.isEmpty { out.append(Feature("app:\(String(app.prefix(120)))", 1)) }
+        let host = Features.host(url)
+        if !host.isEmpty { out.append(Feature("site:\(host)", 1)) }
+        return out
+    }
+
+    /// You chose Quick or Kept for a Mini Lima page (Keep, or Quick after
+    /// it opened Kept), or put a Quick page away with Esc (`amount` 0.25).
+    /// `corrected`: Lima had opened it the other way because of what it
+    /// learned, so that way loses what this page's app and site gave it.
+    @discardableResult
+    public func chooseMiniMode(app: String?, appName: String?, url: String, mode: String, amount: Double = 1, corrected: Bool = false) -> LearningEvent? {
+        guard mode == "quick" || mode == "kept" else { return nil }
+        let features = Self.miniFeatures(app: app, url: url)
+        guard !features.isEmpty else { return nil }
+        let other = mode == "kept" ? "quick" : "kept"
+        var changes = features.map { (context: $0.key, label: mode, amount: max(0.1, min(amount, 1))) }
+        if corrected { changes += features.map { (context: $0.key, label: other, amount: -1.0) } }
+        let source = appName.flatMap { $0.isEmpty ? nil : $0 } ?? Features.host(url)
+        var names: [String: String] = [:]
+        if let app, !app.isEmpty, let appName, !appName.isEmpty { names["app:\(String(app.prefix(120)))"] = appName }
+        let summary = mode == "kept" ? "Kept a Mini Lima page from \(source)" : "Let a Mini Lima page from \(source) go"
+        return learn(.miniMode, kind: corrected ? .corrected : .taught, summary: summary, changes, names: names)
+    }
+
+    /// How to open a Mini Lima page from `app` (bundle id) at `url`: "kept"
+    /// or "quick", when Lima is confident; nil means "your setting".
+    public func miniMode(app: String?, url: String) -> Placement? {
+        guard enabled else { return nil }
+        return predict(.miniMode, Self.miniFeatures(app: app, url: url), evidence: Self.miniModeEvidence, confidence: Self.miniModeConfidence)
+    }
+
+    // MARK: Where links open (routing)
+
+    /// What each routing label reads as.
+    public static let routeNames = ["glance": "Glance", "mini": "Mini Lima", "tab": "a full tab"]
+    public static let routeEvidence = 1.8
+    public static let routeConfidence = 0.65
+
+    /// You read a page from this site in Glance (and closed it there), kept
+    /// or saved it in Mini Lima, or made it a full tab (a Glance opened as a
+    /// tab, Open in Lima from Mini Lima). `from`: where it was before you
+    /// moved it, which loses what this site gave it.
+    @discardableResult
+    public func routed(url: String, to: String, from: String? = nil) -> LearningEvent? {
+        let host = Features.host(url)
+        guard !host.isEmpty, Self.routeNames[to] != nil else { return nil }
+        var changes = [(context: "site:\(host)", label: to, amount: 1.0)]
+        let moved = from.flatMap { Self.routeNames[$0] != nil && $0 != to ? $0 : nil }
+        if let moved { changes.append((context: "site:\(host)", label: moved, amount: -1.0)) }
+        let summary = moved == nil ? "Read \(host) in \(Self.routeNames[to]!)" : "Moved \(host) from \(Self.routeNames[moved!]!) to \(Self.routeNames[to]!)"
+        return learn(.routing, kind: moved == nil ? .taught : .corrected, summary: summary, changes)
+    }
+
+    /// Where you usually read this site's links, when Lima is confident.
+    public func route(url: String) -> Placement? {
+        guard enabled else { return nil }
+        let host = Features.host(url)
+        guard !host.isEmpty else { return nil }
+        return predict(.routing, [Feature("site:\(host)", 1)], evidence: Self.routeEvidence, confidence: Self.routeConfidence)
+    }
+
     // MARK: Earlier versions
 
     /// Search selection counts saved before learning was a choice. They're

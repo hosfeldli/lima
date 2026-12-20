@@ -15,11 +15,12 @@ Each kind has its own switch in Settings → Sync:
 - **Folder rules**: which tabs Cleanup files into each folder.
 - **Lima settings**: appearance, tab, search and sidebar choices.
 - **Learned habits**: what on-device learning learned, when learning is on on both Macs.
+- **Cookbook**: your saved recipes, their chapters, drawings, notes and photos.
 - **Container setup**: containers' names and colours.
 
 ## What never syncs
 - Cookies, site data, sign-ins and passwords. A container on your other Mac starts signed out.
-- Security and privacy settings: the app lock, Censor Mode, the vault, blocked sites, ad blocking's allow list, Google sign-in, connected apps and permissions.
+- Security and privacy settings: the Lock, the vault, blocked sites, ad blocking's allow list, Google sign-in, connected apps and permissions.
 - Your history, open tabs that aren't pinned, and anything from private windows.
 
 ## When two Macs change the same thing

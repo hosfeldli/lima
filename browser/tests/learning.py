@@ -6,6 +6,9 @@ you drag one of them out of Cleanup's group into your folder "Cooking";
 the next Cleanup files a similar tab (same words, another site) and a tab
 from the same site into Cooking, leaves an unrelated tab alone, and lets a
 Folder Rule win over what it learned. Undo teaches it the filing was wrong.
+A Glance you read and close teaches where that site's links are read, and
+the learned chip asks "Glance?" (nothing moves until you choose it, with
+Undo); two Keeps in Mini Lima from one app open its next page Kept.
 Private windows teach it nothing, turning it off stops it being used, and
 Reset forgets everything."""
 from pathlib import Path
@@ -147,11 +150,64 @@ const done = arguments[arguments.length - 1];
   await LimaBridge.request("learning.record", { kind: "revisit", url: "https://mail.example.com/inbox" });
   const revisits = (await LimaLearning.revisitScores(window, ["https://mail.example.com/x"]))["https://mail.example.com/x"] > 0;
 
+  // Where you read links: a Glance you read and closed teaches it; the
+  // learned chip then asks "Glance?" on that site's tabs, and nothing
+  // moves until you choose it (with Undo).
+  const system = Services.scriptSecurityManager.getSystemPrincipal();
+  const { LimaContainerRules } = ChromeUtils.importESModule("resource://lima/LimaContainerRules.sys.mjs");
+  const { LimaRouting } = ChromeUtils.importESModule("resource://lima/LimaRouting.sys.mjs");
+  const routedTo = async (host, to) => (await snapshot()).models.find(model => model.id === "routing")?.items.some(item => item.from === host && item.to === to);
+  const reader = gBrowser.addTab("https://news.example.net/front", { triggeringPrincipal: system });
+  gBrowser.selectedTab = reader;
+  await wait(400);
+  gZenGlanceManager.openGlance({ url: "https://news.example.net/story/1", triggeringPrincipal: system });
+  const glanced = await until(() => document.querySelector("tab[zen-glance-tab]"), 60);
+  await wait(5_400);
+  gZenGlanceManager.closeGlance();
+  const glanceTaught = !!await until(() => routedTo("news.example.net", "Glance"), 50);
+  const chipBefore = await LimaContainerRules.suggest(window);
+  await LimaLearning.routed(window, "https://news.example.net/story/2", "glance");
+  const story = gBrowser.addTab("https://news.example.net/story/3", { triggeringPrincipal: system });
+  gBrowser.selectedTab = story;
+  await wait(400);
+  const offer = await LimaContainerRules.suggest(window);
+  const chip = document.getElementById("lima-container-suggest");
+  const chipAsks = !chipBefore && offer?.kind === "glance" && !chip.hidden && chip.querySelector("label").getAttribute("value") === "Glance?"
+    && chip.getAttribute("lima-route") === "glance" && story.isConnected && !story.hasAttribute("zen-glance-tab");
+  await LimaRouting.accept(window, chip.limaSuggestion, story);
+  const reopened = !!await until(() => document.querySelector("tab[zen-glance-tab]"), 40);
+  const toasts = [...document.querySelectorAll(".lima-toast")].map(node => node.textContent);
+  const movedOnChoice = !story.isConnected && reopened && toasts.some(text => /Opened in Glance/.test(text) && /Undo/.test(text));
+  gZenGlanceManager.closeGlance();
+  await wait(600);
+  LimaRouting.dismiss("news.example.net");
+  const dismissedQuiet = !(await LimaContainerRules.suggest(window));
+  Services.prefs.clearUserPref(LimaRouting.DISMISSED_PREF ?? "lima.routing.dismissed");
+  gBrowser.removeTab(reader);
+
+  // Mini Lima: two Keeps from an app teach it, and the next page from that
+  // app opens Kept, saying why; a learned Quick never overrides Kept.
+  const { LimaMini } = ChromeUtils.importESModule("resource://lima/LimaMini.sys.mjs");
+  const chat = { name: "Chat", bundleId: "com.example.chat" };
+  for (const path of ["a", "b"]) await LimaLearning.choseMiniMode(window, { app: chat, url: `https://docs.example.com/${path}`, mode: "kept" });
+  const miniLearned = (await LimaLearning.miniMode("https://elsewhere.example.org/", { app: chat }))?.mode === "kept";
+  const mini = await LimaMini.open("https://elsewhere.example.org/page", { source: chat });
+  await until(() => mini.limaMiniControls, 40);
+  mini.limaMiniControls.paint?.();
+  const keepTitle = mini.document.querySelector(".lima-mini-mode-keep")?.title ?? "";
+  const miniKept = mini.limaMiniState?.mode === "kept" && mini.limaMiniState?.keptBy === "learned";
+  const miniSays = /usually keep pages from Chat/.test(keepTitle);
+  mini.close();
+  await wait(400);
+  const network = await snapshot();
+  const newModels = ["miniMode", "routing"].every(id => network.models.find(model => model.id === id)?.items.length > 0);
+
   // Reset forgets everything; the switch stays as you set it.
   const reset = await LimaBridge.request("learning.reset");
   const resetAll = reset.totals.associations === 0 && reset.recent.length === 0;
   const snapshotShape = ["version", "enabled", "models", "totals", "recent", "corrections"].every(key => key in reset);
-  return { meaning: !!meaning, searchRises, commandRises, revisits, offByDefault, offLearnsNothing, turnedOn, grouped, movedByHand, taught: !!taught, learnedFiling, unrelatedStays, ruleWins,
+  return { glanced: !!glanced, glanceTaught, chipAsks, movedOnChoice, dismissedQuiet, miniLearned, miniKept, miniSays, newModels, ...(!miniSays ? { keepTitle } : {}), ...(!movedOnChoice ? { storyGone: !story.isConnected, reopened, toasts } : {}),
+    meaning: !!meaning, searchRises, commandRises, revisits, offByDefault, offLearnsNothing, turnedOn, grouped, movedByHand, taught: !!taught, learnedFiling, unrelatedStays, ruleWins,
     toast: /filed the way you do/.test(toast), undone, correction, privateNothing, offNotUsed, resetAll, snapshotShape,
     ...(!learnedFiling ? { second, labelsBefore, items: taught?.models?.find(model => model.id === "placement")?.items?.map(item => item.from), urls: [sameWords, sameSite].map(row => row.linkedBrowser?.currentURI?.spec) } : {}),
     ...(!grouped ? { first } : {}) };
@@ -159,7 +215,8 @@ const done = arguments[arguments.length - 1];
 """
 
 EXPECTED = {"meaning", "searchRises", "commandRises", "revisits", "offByDefault", "offLearnsNothing", "turnedOn", "grouped", "movedByHand", "taught", "learnedFiling", "unrelatedStays",
-            "ruleWins", "toast", "undone", "correction", "privateNothing", "offNotUsed", "resetAll", "snapshotShape"}
+            "ruleWins", "toast", "undone", "correction", "privateNothing", "offNotUsed", "resetAll", "snapshotShape",
+            "glanced", "glanceTaught", "chipAsks", "movedOnChoice", "dismissedQuiet", "miniLearned", "miniKept", "miniSays", "newModels"}
 
 
 def main(app):
@@ -170,7 +227,7 @@ def main(app):
             result = lima.run(LEARNING)
             if not EXPECTED <= result.keys() or not all(result[key] for key in EXPECTED):
                 raise RuntimeError(result)
-            print("On-device learning: off by default; a correction files similar tabs on the next Cleanup; rules win; Undo corrects; search by meaning, chosen results and commands rise; private windows, off and Reset passed.")
+            print("On-device learning: off by default; a correction files similar tabs on the next Cleanup; rules win; Undo corrects; search by meaning, chosen results and commands rise; a Glance you read teaches where links open and the chip asks before moving anything; Mini Lima opens Kept for an app you keep pages from; private windows, off and Reset passed.")
         finally:
             if getattr(lima, "process", None) is not None:
                 lima.shut_down()
