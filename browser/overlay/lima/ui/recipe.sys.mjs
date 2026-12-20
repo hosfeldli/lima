@@ -8,6 +8,7 @@
  * linear except for seasoning and leavening (which scale more gently and say
  * so); temperatures and times in the steps are never changed. */
 import { linkTarget } from "./markdown-link.sys.mjs";
+import { TYPICAL_TIMES } from "./recipe-typical-times.sys.mjs";
 
 const FRACTIONS = { "½": 0.5, "⅓": 1 / 3, "⅔": 2 / 3, "¼": 0.25, "¾": 0.75, "⅕": 0.2, "⅛": 0.125, "⅜": 0.375, "⅝": 0.625, "⅞": 0.875, "⅙": 1 / 6 };
 
@@ -159,6 +160,67 @@ export function stepTimers(text) {
   return timers;
 }
 
+/* ---------- Typical times ---------- */
+
+/** What a step waits for when it gives no time ("until golden", "until
+ * doubled"), checked in this order: the first that matches is the step's
+ * cue. The typical time for each comes from a test set of recipe steps that
+ * do give a time (browser/tests/fixtures/recipes/step-times.json), worked
+ * out by browser/scripts/recipe_typical_times.mjs into
+ * recipe-typical-times.sys.mjs. */
+export const TIME_CUES = Object.freeze([
+  ["doubled", /\b(double[sd]?|doubled in (size|bulk)|until (puffy|risen)|rise|rises|proof|prove)\b/i, true],
+  ["overnight-chill", /\b(chill|refrigerate|fridge)\b.*\b(firm|set|cold)\b/i, true],
+  ["cool", /\b(cool|cools|cooled|cooling)\b/i, true],
+  ["rest", /\b(rest|resting|stand|let (it |them )?sit)\b/i, true],
+  ["marinate", /\b(marinate|marinade)\b/i, true],
+  ["boil", /\b(bring|come) (it |them |the \w+ )?to (a |the )?boil\b|\buntil boiling\b/i, false],
+  ["pasta", /\b(al dente|pasta|spaghetti|noodles)\b/i, false],
+  ["caramelized", /\b(carameli[sz]ed?|jammy|deep(ly)? brown)\b/i, false],
+  ["translucent", /\b(translucent|soft(ened)? (and|but) not browned|until soft\b|softened|soften)\b/i, false],
+  ["fragrant", /\b(fragrant|aromatic|until you can smell)\b/i, false],
+  ["wilted", /\b(wilt(ed|s)?)\b/i, false],
+  ["melted", /\b(melt(ed|s)?)\b/i, false],
+  ["thickened", /\b(thicken(ed|s)?|coats? the back of a spoon|thick)\b/i, false],
+  ["reduced", /\b(reduce[sd]?|reduced by|syrupy)\b/i, false],
+  ["simmer", /\b(simmer(ing)?)\b/i, false],
+  ["cooked-through", /\b(cooked through|no longer pink|juices run clear|internal temperature)\b/i, false],
+  ["seared", /\b(sear(ed)?|brown(ed)? on all sides|crust forms)\b/i, false],
+  ["crisp", /\b(crisp(y)?|crunchy)\b/i, false],
+  ["set", /\b(set|just set|wobble|jiggle)\b/i, false],
+  ["skewer", /\b(skewer|toothpick|cake tester) comes out clean\b|\bsprings back\b/i, true],
+  ["golden-bake", /\b(bake|baking|oven)\b.*\b(golden|brown(ed)?)\b|\b(golden|brown(ed)?)\b.*\b(bake|baking|oven)\b/i, true],
+  ["golden", /\b(golden|browned|lightly brown(ed)?)\b/i, false],
+  ["tender", /\b(tender|fork[- ]tender|soft when pierced)\b/i, false],
+  ["knead", /\b(knead(ed|ing)?)\b/i, false],
+  ["peaks", /\b(stiff|soft|firm) peaks\b|\bwhip(ped)?\b/i, false],
+  ["creamed", /\b(light and fluffy|pale and fluffy|creamy|cream(ed)? (the )?butter)\b/i, false],
+  ["smooth", /\b(smooth|combined|well mixed)\b/i, false],
+]);
+
+/** The cue a step waits for, or null. */
+export function timeCue(text) {
+  const source = String(text ?? "");
+  return TIME_CUES.find(([, pattern]) => pattern.test(source))?.[0] ?? null;
+}
+
+let typicalTable = TYPICAL_TIMES;
+/** Sets the table of typical times (recipe-typical-times.sys.mjs). */
+export function useTypicalTimes(table) { typicalTable = table && typeof table === "object" ? table : {}; }
+
+/** A typical time for a step that gives none ("Cook the onion until soft"),
+ * from the test set: the middle half of the times recipes give for the same
+ * cue. Null when the step gives a time itself or has no cue the set knows. */
+export function typicalTimer(text, table = typicalTable) {
+  if (stepTimers(text).length) return null;
+  const cue = timeCue(text);
+  const entry = cue && table[cue];
+  if (!entry || !(entry.minutes > 0) || entry.count < 3) return null;
+  const low = Math.max(1, Math.round(entry.low ?? entry.minutes)), high = Math.max(low, Math.round(entry.high ?? entry.minutes));
+  return { minutes: low, max: high > low ? high : null, label: high > low ? `about ${durationText(low)}–${durationText(high)}`.replace(/ min–/, "–") : `about ${durationText(low)}`,
+    typical: true, cue, passive: TIME_CUES.find(([id]) => id === cue)?.[2] ?? false, perSide: false };
+}
+
 /** ISO 8601 durations ("PT1H30M", "P0DT8H0M") or text ("1 hr 15 mins"), in minutes. */
 export function minutes(value) {
   if (typeof value === "number") return Number.isFinite(value) && value > 0 ? value : null;
@@ -199,12 +261,15 @@ export function recipeTimeline(recipe) {
     const lead = text.match(LEAD);
     const span = timers.reduce((sum, timer) => sum + ((timer.minutes + (timer.max ?? timer.minutes)) / 2) * (timer.perSide ? 2 : 1), 0);
     const passiveSpan = timers.filter(timer => timer.passive).reduce((sum, timer) => sum + ((timer.minutes + (timer.max ?? timer.minutes)) / 2), 0);
+    // A step without a time: what recipes typically take for its cue, else a guess from its length.
+    const typical = !span && !lead ? typicalTimer(text) : null;
     return {
       index, timers, overlap: index > 0 && OVERLAP.test(text.trim()),
       lead: lead ? Number(lead[2]) * unitMinutes(lead[3]) : 0,
       timed: span > 0, duration: span, estimated: !span && !lead,
-      passive: span > 0 && passiveSpan >= span / 2,
-      guess: Math.max(2, Math.min(10, Math.round(words(text) / 10))),
+      passive: span > 0 ? passiveSpan >= span / 2 : !!typical?.passive,
+      typical: typical ? (typical.minutes + (typical.max ?? typical.minutes)) / 2 : 0,
+      guess: typical ? Math.round((typical.minutes + (typical.max ?? typical.minutes)) / 2) : Math.max(2, Math.min(10, Math.round(words(text) / 10))),
     };
   });
   const schedule = estimate => {
@@ -225,9 +290,11 @@ export function recipeTimeline(recipe) {
   const given = Number(recipe?.totalMinutes) || 0;
   const unknown = base.filter(entry => entry.estimated);
   if (given && unknown.length) {
-    const fixed = schedule(() => 0).total;
-    const share = (given - fixed) / unknown.length;
-    if (share >= 1) plan = schedule(() => Math.min(30, Math.round(share)));
+    // Typical times stay; the rest share what's left of the total.
+    const guessed = unknown.filter(entry => !entry.typical);
+    const fixed = schedule(entry => entry.typical || 0).total;
+    const share = guessed.length ? (given - fixed) / guessed.length : 0;
+    if (share >= 1) plan = schedule(entry => entry.typical ? entry.guess : Math.min(30, Math.round(share)));
   }
   const active = plan.entries.reduce((sum, entry) => sum + (entry.passive ? Math.min(2, entry.duration) : entry.duration), 0);
   return { entries: plan.entries, total: Math.round(plan.total), active: Math.round(active), handsOff: Math.max(0, Math.round(plan.total - active)) };

@@ -830,7 +830,7 @@ export class LimaParent extends JSWindowActorParent {
       case "recipeTimers": {
         const { LimaRecipeTimers } = ChromeUtils.importESModule("resource://lima/LimaRecipeTimers.sys.mjs");
         const op = String(payload?.op ?? "list");
-        if (!["list", "start", "pause", "reset", "run"].includes(op)) throw new Error("Unknown timer request.");
+        if (!["list", "start", "pause", "add", "reset", "run"].includes(op)) throw new Error("Unknown timer request.");
         return LimaRecipeTimers[op](payload ?? {});
       }
       // Lima Search with some text already typed (from extracted text).
