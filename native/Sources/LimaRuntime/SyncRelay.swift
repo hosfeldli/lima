@@ -697,7 +697,7 @@ extension Runtime {
                          "used": .number(tab["used"]?.doubleValue ?? 0)])
             }
             let value: JSONValue = .object(["name": .string(String((params?["name"]?.stringValue ?? HandoffService.computerName()).prefix(80))),
-                                            "tabs": .array(tabs), "at": .number(Note.now()), "active": .bool(params?["active"]?.boolValue == true)])
+                                            "tabs": .array(tabs), "at": .number((Date().timeIntervalSince1970 * 1000).rounded()), "active": .bool(params?["active"]?.boolValue == true)])
             let data = tabs.isEmpty ? Data() : try SyncRelay.sealLive(value, credentials)
             try await relayed { try await relay.transport.putState(credentials, channel: credentials.channel(channel), device: credentials.handle(device),
                                                                    data: data, ttl: 6 * 3600) }
@@ -724,7 +724,7 @@ extension Runtime {
             let to = try params.string("to"), type = try params.string("type")
             guard ["takeover-request", "takeover-state", "takeover-refused"].contains(type) else { throw BridgeError(.badRequest, "Lima doesn't send that.") }
             let value: JSONValue = .object(["type": .string(type), "from": .string(credentials.handle(device)),
-                                            "name": .string(HandoffService.computerName()), "body": params?["body"] ?? .null, "at": .number(Note.now())])
+                                            "name": .string(HandoffService.computerName()), "body": params?["body"] ?? .null, "at": .number((Date().timeIntervalSince1970 * 1000).rounded())])
             let data = try SyncRelay.sealLive(value, credentials)
             guard data.count < 2_000_000 else { throw BridgeError(.badRequest, "That's too much to send at once.") }
             try await relayed { try await relay.transport.send(credentials, to: to, data: data) }
@@ -738,7 +738,7 @@ extension Runtime {
             var out: [JSONValue] = []
             for message in messages {
                 // Delivered once: a message this Mac can't open is dropped too.
-                if let value = SyncRelay.openLive(message.data, credentials), Note.now() - (value["at"]?.doubleValue ?? 0) < 10 * 60_000 { out.append(value) }
+                if let value = SyncRelay.openLive(message.data, credentials), (Date().timeIntervalSince1970 * 1000).rounded() - (value["at"]?.doubleValue ?? 0) < 10 * 60_000 { out.append(value) }
                 try? await relay.transport.acknowledge(credentials, device: handle, message: message.id)
             }
             return .object(["messages": .array(out)])
