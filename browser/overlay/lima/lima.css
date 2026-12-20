@@ -1995,3 +1995,7 @@
 #lima-teach-bar button:disabled { opacity: var(--lima-state-disabled); }
 @media (prefers-reduced-motion: reduce) { .lima-teach-dot { animation: none; } }
 
+
+/* Lima's folder icons in Zen's icon picker (LimaFolderIcons.offerLimaIcons):
+   the 16 px line set, drawn in the picker's ink. */
+#PanelUI-zen-emojis-picker-svgs > .lima-picker-icon { -moz-context-properties: stroke; stroke: currentColor; }

@@ -3,11 +3,8 @@
    tint. Loaded into each normal window; colours are the folder colours
    (sidebar-layouts.css), so a container looks the same everywhere. */
 
-[lima-container-color="red"], :root[lima-container-tint="red"] { --lima-container: light-dark(#ae3b50, #f08095); }
-[lima-container-color="orange"], :root[lima-container-tint="orange"] { --lima-container: light-dark(#9e4e15, #f7a66d); }
-[lima-container-color="green"], :root[lima-container-tint="green"] { --lima-container: light-dark(#2f7651, #7bd4a2); }
-[lima-container-color="blue"], :root[lima-container-tint="blue"] { --lima-container: light-dark(#315eb2, #90b8ff); }
-[lima-container-color="purple"], :root[lima-container-tint="purple"] { --lima-container: light-dark(#7850a4, #c9a3ef); }
+/* The colour itself is the folder palette (sidebar-layouts.css, theme.css). */
+[lima-container-color], :root[lima-container-tint] { --lima-container: var(--lima-folder-color); }
 
 /* The account chip beside "New tab" in Lima Search. */
 #lima-search-account {

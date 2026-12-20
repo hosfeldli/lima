@@ -3236,11 +3236,15 @@ body.note-focus .pm-note > .focus-current { opacity: 1; }
 .container-card > summary { display: flex; align-items: center; gap: 8px; font-weight: 600; cursor: default; }
 .container-card[open] { display: grid; gap: 8px; }
 .container-swatch { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--lima-ink-3, #8888); }
-.container-swatch[data-color="red"] { background: light-dark(#ae3b50, #f08095); }
-.container-swatch[data-color="orange"] { background: light-dark(#9e4e15, #f7a66d); }
-.container-swatch[data-color="green"] { background: light-dark(#2f7651, #7bd4a2); }
-.container-swatch[data-color="blue"] { background: light-dark(#315eb2, #90b8ff); }
-.container-swatch[data-color="purple"] { background: light-dark(#7850a4, #c9a3ef); }
+.container-swatch[data-color="red"] { background: var(--lima-folder-red); }
+.container-swatch[data-color="orange"] { background: var(--lima-folder-orange); }
+.container-swatch[data-color="yellow"] { background: var(--lima-folder-yellow); }
+.container-swatch[data-color="green"] { background: var(--lima-folder-green); }
+.container-swatch[data-color="turquoise"] { background: var(--lima-folder-turquoise); }
+.container-swatch[data-color="blue"] { background: var(--lima-folder-blue); }
+.container-swatch[data-color="purple"] { background: var(--lima-folder-purple); }
+.container-swatch[data-color="pink"] { background: var(--lima-folder-pink); }
+.container-swatch[data-color="grey"] { background: var(--lima-folder-grey); }
 .container-settings h3 { margin: 8px 0 0; font-size: 13px; }
 /* Settings → Privacy & Security → Extensions (extensions-view.js). */
 .extension-check { padding: 10px 0; border-top: 1px solid var(--line); }

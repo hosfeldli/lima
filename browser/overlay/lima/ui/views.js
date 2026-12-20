@@ -136,7 +136,7 @@ export async function renderIntegrations(app, section) {
       return [appearancePreview(), card("Theme", el("label", { class: "row" }, "Color scheme", theme)), card("Tab size", tabSizeSettings()), card("Sidebar shortcuts", sidebarSettings()),
         ...sidebarFeatureCards().map(([title, node]) => card(title, node)),
         advanced("Advanced", card("Toolbar", browsingToggle("tintToolbar", "Tint the toolbar to match the page", true)),
-          card("Folders", browsingToggle("folderStrips", "Show a thin colour strip beside coloured folders and their tabs", false)))];
+          card("Folders", browsingToggle("folderStrips", "Show a thin colour strip beside coloured folders' tabs", false)))];
     },
     browsing: () => [
       card("Tabs", unloadSettings()),

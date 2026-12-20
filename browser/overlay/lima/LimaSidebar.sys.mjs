@@ -6,7 +6,7 @@ import { UTILITY_SHORTCUTS, utilityLayout } from "resource://lima-ui/sidebar-app
  *    From a folder's menu, the new item goes into that folder.
  *  - The dock above Zen's footer: the now-playing pill (4.x music bar). */
 
-import { folderIconURL, paintFolderColor, paintFolderIcon, setFolderIcon } from "resource://lima/LimaFolderIcons.sys.mjs";
+import { folderIconURL, offerLimaIcons, paintFolderColor, paintFolderIcon, paintFolderTree, setFolderIcon } from "resource://lima/LimaFolderIcons.sys.mjs";
 import { GOOGLE_PREF, googleEnabled, googleEssentialTabs, refreshGoogleEssentials } from "resource://lima/LimaGoogleEssentials.sys.mjs";
 import { isLeaving, popIn, sinkAway } from "resource://lima/LimaMotion.sys.mjs";
 import { LISTEN_PREF, attachMusicNotes, openAudioSettings } from "resource://lima/LimaMusicNotes.sys.mjs";
@@ -1425,13 +1425,26 @@ function attachFolderBehaviour(win) {
   const doc = win.document;
   // Folder icons: Zen's Change Icon picker, with emoji too, drawn in Lima's
   // style. Zen stores the choice with the folder; it's painted on restore.
+  const privateWindow = lazy.PrivateBrowsingUtils.isWindowPrivate(win);
+  // A subfolder without a colour takes its parent's, so a folder's
+  // colours are painted with everything inside it.
   const paint = folder => {
     paintFolderIcon(folder);
-    if (!lazy.PrivateBrowsingUtils.isWindowPrivate(win)) paintFolderColor(folder);
+    if (!privateWindow) paintFolderTree(folder);
   };
   const paintAll = () => { for (const folder of doc.querySelectorAll("zen-folder")) paint(folder); };
   win.addEventListener("TabGroupUpdate", event => paint(event.target));
   win.addEventListener("TabGroupCreate", event => paint(event.target));
+  // A folder moved in or out of another may now inherit a different colour.
+  let colorFrame = 0;
+  const repaintColors = () => {
+    if (privateWindow || colorFrame) return;
+    colorFrame = win.requestAnimationFrame(() => {
+      colorFrame = 0;
+      for (const folder of doc.querySelectorAll("zen-folder")) paintFolderColor(folder);
+    });
+  };
+  for (const type of ["TabGroupMoved", "TabGrouped", "TabUngrouped", "TabGroupRemoved"]) win.addEventListener(type, repaintColors);
   win.gZenStartup?.promiseInitialized?.then(() => { paintAll(); win.setTimeout(paintAll, 1500); win.setTimeout(paintAll, 5000); }, () => {});
   const folderMenu = doc.getElementById("zenFolderActions");
   folderMenu?.addEventListener("command", event => {
@@ -1441,16 +1454,21 @@ function attachFolderBehaviour(win) {
     event.stopImmediatePropagation();
     let current = "";
     try { current = folder.iconURL; } catch {}
-    win.gZenEmojiPicker.open(folder.icon, {
+    const choose = icon => {
+      // An emoji arrives as the character itself; draw it as an image.
+      const url = !icon ? null : /^(chrome|resource|data|moz-extension):/.test(icon) ? icon : folderIconURL(icon);
+      setFolderIcon(win, folder, url);
+    };
+    // Lima's own line icons come first in Zen's icon page.
+    const withdraw = offerLimaIcons(doc.getElementById("PanelUI-zen-emojis-picker"), choose);
+    const picked = win.gZenEmojiPicker.open(folder.icon, {
       onlySvgIcons: false,
       allowNone: Boolean(current),
       closeOnSelect: true,
-      onSelect: icon => {
-        // An emoji arrives as the character itself; draw it as an image.
-        const url = !icon ? null : /^(chrome|resource|data|moz-extension):/.test(icon) ? icon : folderIconURL(icon);
-        setFolderIcon(win, folder, url);
-      },
+      onSelect: choose,
     });
+    if (picked) picked.catch(() => {});
+    else withdraw?.();
   }, true);
   // The tab list only scrolls up and down. Revealing a deeply nested tab
   // could scroll it sideways too, cutting off the start of every row.

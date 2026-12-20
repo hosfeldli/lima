@@ -1,3 +1,6 @@
+import { defaultLabel, effectiveColor, FOLDER_COLORS, FOLDER_ICONS, isFolderColor } from "resource://lima-ui/folder-colors.sys.mjs";
+import { CONTAINER_COLORS } from "resource://lima-ui/containers.sys.mjs";
+
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, { LimaContainers: "resource://lima/LimaContainers.sys.mjs" });
 
@@ -25,6 +28,41 @@ export function paintFolderIcon(folder) {
   }
 }
 
+/**
+ * Puts Lima's folder icons (ui/folder-colors.sys.mjs, icons.json) first on
+ * the icon page of Zen's picker the next time it opens. Choosing one calls
+ * `choose(url)` and closes the picker; Zen's own icons and emoji work as
+ * before (Zen empties the list when it closes). Returns a function that
+ * withdraws the offer if the picker didn't open.
+ */
+export function offerLimaIcons(panel, choose) {
+  const list = panel?.ownerDocument.getElementById("PanelUI-zen-emojis-picker-svgs");
+  if (!list) return;
+  const doc = panel.ownerDocument;
+  // After Zen's own popupshowing has filled the list.
+  const fill = event => {
+    if (event.target !== panel) return;
+    panel.removeEventListener("popupshowing", fill);
+    const icons = FOLDER_ICONS.map(name => {
+      const item = doc.createXULElement("toolbarbutton");
+      item.className = "toolbarbutton-1 zen-emojis-picker-svg lima-picker-icon";
+      item.setAttribute("label", name);
+      item.setAttribute("tooltiptext", name.replace(/-/g, " "));
+      item.style.listStyleImage = `url(${folderIconURL(name)})`;
+      item.addEventListener("command", command => {
+        // Zen would read this as one of its own files.
+        command.stopPropagation();
+        choose(folderIconURL(name));
+        panel.hidePopup();
+      });
+      return item;
+    });
+    list.prepend(...icons);
+  };
+  panel.addEventListener("popupshowing", fill);
+  return () => panel.removeEventListener("popupshowing", fill);
+}
+
 /** A Lima icon name or an emoji, as an image URL. */
 export function folderIconURL(icon) {
   if (!icon) return null;
@@ -33,30 +71,43 @@ export function folderIconURL(icon) {
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 }
 
-const COLORS = new Map([
-  ["default", "Default"],
-  ["red", "Red"],
-  ["orange", "Orange"],
-  ["green", "Green"],
-  ["blue", "Blue"],
-  ["purple", "Purple"],
-]);
+const COLORS = new Map([["default", "Default"], ...FOLDER_COLORS]);
 
 const colorPreference = folder => `lima.folders.color.${encodeURIComponent(folder.id)}`;
+const parentFolder = folder => folder?.parentElement?.closest?.("zen-folder") ?? null;
+
+/** The colour saved for this folder itself ("" for none). */
+export function ownFolderColor(folder) {
+  if (!folder?.id) return "";
+  const color = Services.prefs.getStringPref(colorPreference(folder), "");
+  return isFolderColor(color) ? color : "";
+}
 
 export function setFolderColor(folder, color) {
   if (!folder?.isZenFolder || !COLORS.has(color)) return;
   const pref = colorPreference(folder);
   if (color === "default") Services.prefs.clearUserPref(pref);
   else Services.prefs.setStringPref(pref, color);
-  paintFolderColor(folder);
+  paintFolderTree(folder);
 }
 
+/** Paints one folder: its own colour, or the nearest coloured folder's
+ * above it (ui/folder-colors.sys.mjs). */
 export function paintFolderColor(folder) {
   if (!folder?.isZenFolder) return;
-  const color = Services.prefs.getStringPref(colorPreference(folder), "");
-  if (color && color !== "default" && COLORS.has(color)) folder.setAttribute("lima-color", color);
+  const chain = [];
+  for (let node = folder; node; node = parentFolder(node)) chain.push(ownFolderColor(node));
+  const { color, inherited } = effectiveColor(chain);
+  if (color) folder.setAttribute("lima-color", color);
   else folder.removeAttribute("lima-color");
+  folder.toggleAttribute("lima-color-inherited", !!color && inherited);
+}
+
+/** Paints a folder and every folder inside it, which may inherit from it. */
+export function paintFolderTree(folder) {
+  if (!folder?.isZenFolder) return;
+  paintFolderColor(folder);
+  for (const inner of folder.querySelectorAll("zen-folder")) paintFolderColor(inner);
 }
 
 export function installFolderColors(popup, contextFolder) {
@@ -74,6 +125,7 @@ export function installFolderColors(popup, contextFolder) {
     item.setAttribute("name", menu.id);
     item.setAttribute("value", color);
     item.setAttribute("label", title);
+    item.classList.add("lima-color-option");
     item.addEventListener("command", () => {
       if (!target?.isConnected) return;
       // A container's colour is its identity's too (LimaContainers).
@@ -90,9 +142,14 @@ export function installFolderColors(popup, contextFolder) {
     if (menu.hidden) return;
     const container = target.hasAttribute("lima-container");
     menu.setAttribute("label", container ? "Container Color" : "Folder Color");
+    const own = ownFolderColor(target) || "default";
+    const parent = parentFolder(target);
     for (const item of options.children) {
-      item.hidden = container && item.getAttribute("value") === "default";
-      if (item.getAttribute("value") === (target.getAttribute("lima-color") || "default")) item.setAttribute("checked", "true");
+      const value = item.getAttribute("value");
+      // Containers take Firefox's colours, which have no grey and no default.
+      item.hidden = container && !CONTAINER_COLORS.includes(value);
+      if (value === "default") item.setAttribute("label", defaultLabel(parent?.getAttribute("lima-color"), parent?.label));
+      if (value === own) item.setAttribute("checked", "true");
       else item.removeAttribute("checked");
     }
   });

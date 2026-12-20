@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { CONTAINER_COLORS, containerColor, containerName, forgetPlan, movesIntoContainer, nextColor, parseContainers, siteKey }
   from "../overlay/lima/ui/containers.sys.mjs";
+import { isFolderColor } from "../overlay/lima/ui/folder-colors.sys.mjs";
 
 test("the saved map keeps folder ids with positive whole container ids", () => {
   assert.deepEqual(parseContainers('{"1796-12": 3, "1796-13": "4", "bad": 0, "neg": -2, "frac": 1.5, "": 7}'), { "1796-12": 3, "1796-13": 4 });
@@ -16,16 +17,19 @@ test("the saved map keeps folder ids with positive whole container ids", () => {
 test("a new container takes the colour fewest others use, in order", () => {
   assert.equal(nextColor([]), "blue");
   assert.equal(nextColor(["blue"]), "purple");
-  assert.equal(nextColor(["blue", "purple", "green", "orange", "red"]), "blue");
+  assert.equal(nextColor(["blue", "purple", "green", "orange", "red"]), "turquoise");
+  assert.equal(nextColor(["blue", "purple", "green", "orange", "red", "turquoise", "pink", "yellow"]), "blue");
   assert.equal(nextColor(["blue", "blue", "purple"]), "green");
   assert.equal(nextColor(["cyan", "toolbar"]), "blue");
   // Every container colour is also a folder colour Lima draws.
-  assert.deepEqual([...CONTAINER_COLORS].sort(), ["blue", "green", "orange", "purple", "red"]);
+  assert.deepEqual([...CONTAINER_COLORS].sort(), ["blue", "green", "orange", "pink", "purple", "red", "turquoise", "yellow"]);
+  for (const color of CONTAINER_COLORS) assert.ok(isFolderColor(color), color);
 });
 
 test("colours and names fall back to something Lima can show", () => {
   assert.equal(containerColor("green"), "green");
-  assert.equal(containerColor("pink"), "blue");
+  assert.equal(containerColor("pink"), "pink");
+  assert.equal(containerColor("toolbar"), "blue");
   assert.equal(containerName("  Work   account "), "Work account");
   assert.equal(containerName(""), "New Container");
   assert.equal(containerName("x".repeat(200)).length, 80);
