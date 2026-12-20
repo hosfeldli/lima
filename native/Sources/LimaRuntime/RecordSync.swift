@@ -7,7 +7,7 @@ import LimaStorage
 // MARK: Sync between Macs for everything but the Notebook
 //
 // Folders, Essentials, pinned tabs, folder rules, Lima settings, learned
-// habits and the container setup, each a kind of record. Same transport,
+// habits, the container setup and Cookbook recipes, each a kind of record. Same transport,
 // same pairing and same sealing as Notebook sync (NotebookSync.swift): the
 // iCloud Drive folder, one append-only log per Mac (`<device>.limarecords`),
 // a key derived from the code only your Macs know. Never the Keychain: the
@@ -28,7 +28,8 @@ import LimaStorage
 // store) is what publishing compares with: only what changed is appended.
 // Pulling merges the other Macs' logs and returns what changed; nothing is
 // recorded until the browser applied it and acknowledged. Learned habits
-// never leave the runtime: it publishes and applies them itself.
+// and Cookbook recipes never leave the runtime: it publishes and applies
+// them itself.
 // docs/architecture/sync.md has the format.
 
 struct SyncItem: Codable, Equatable, Sendable {
@@ -54,8 +55,10 @@ struct RecordSyncSettings: Codable, Equatable, Sendable {
 }
 
 actor RecordSync {
-    static let kinds = ["folders", "essentials", "pinned", "folderRules", "settings", "learning", "containers"]
+    static let kinds = ["folders", "essentials", "pinned", "folderRules", "settings", "learning", "containers", "cookbook"]
     static let collection = "syncRecords"
+    /// How many Cookbook recipes the last acknowledge changed here.
+    private(set) var cookbookAdopted = 0
     static let settingsID = "recordSync"
     static let magic = Data("LIMAREC1".utf8)
     static let logSuffix = ".limarecords"
@@ -301,12 +304,17 @@ actor RecordSync {
 
     /// The browser applied what `pull` returned: keep it, and move each
     /// log's cursor on. Learned habits are applied here.
-    func acknowledge(_ token: String, learning: LearningEngine?) async throws -> Int {
+    func acknowledge(_ token: String, learning: LearningEngine?, cookbook: Cookbook? = nil) async throws -> Int {
+        cookbookAdopted = 0
         guard let (items, cursors) = pending.removeValue(forKey: token) else { return 0 }
         for item in items { try await store.put(item, collection: Self.collection, id: item.key) }
         var adopted = 0
         if let learning, try await isOn("learning") {
             for item in items where item.k == "learning" { adopted += Self.adoptLearning(item, into: learning) }
+        }
+        // Cookbook recipes, like learned habits, are applied here.
+        if let cookbook, try await isOn("cookbook") {
+            cookbookAdopted = try await cookbook.adopt(items)
         }
         var settings = try await settings()
         for (device, cursor) in cursors { settings.cursors[device] = cursor }
@@ -404,6 +412,9 @@ extension Runtime {
                 // Learned habits come from the runtime itself, and only while learning is on.
                 guard self.learning.enabled else { return .object(["sent": .number(0)]) }
                 given = RecordSync.learningRecords(self.learning.current)
+            } else if kind == "cookbook" {
+                // So do Cookbook recipes, from its encrypted store.
+                given = try await self.cookbook.syncRecords()
             } else {
                 for item in (params?["items"]?.arrayValue ?? []).prefix(5_000) {
                     guard let id = item["i"]?.stringValue, !id.isEmpty, id.count <= 2_000, let value = item["v"], value != .null else {
@@ -422,9 +433,11 @@ extension Runtime {
         }
         register("sync.ack") { [unowned self] params, context in
             try userOnly(context)
-            let adopted = try await sync.acknowledge(try params.string("token"), learning: self.learning)
+            let adopted = try await sync.acknowledge(try params.string("token"), learning: self.learning, cookbook: self.cookbook)
             if adopted > 0 { try? await self.saveLearning() }
-            return .object(["learned": .number(Double(adopted))])
+            let recipes = await sync.cookbookAdopted
+            if recipes > 0 { self.broadcast("cookbook.changed", .object(["synced": .number(Double(recipes))])) }
+            return .object(["learned": .number(Double(adopted)), "recipes": .number(Double(recipes))])
         }
         register("sync.forget") { params, context in
             try userOnly(context)

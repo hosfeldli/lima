@@ -14,7 +14,7 @@
  * recipes. Works on any DOM-shaped tree with childNodes, nodeType,
  * localName and getAttribute, so `browser/tests` runs it in Node. */
 
-import { decodeEntities, recipeFrom } from "./recipe.sys.mjs";
+import { decodeEntities, looksLikeSectionLine, recipeFrom, sectionName } from "./recipe.sys.mjs";
 
 const SKIP_TAGS = new Set(["script", "style", "noscript", "template", "svg", "iframe", "button", "select", "textarea", "nav", "footer", "form", "aside", "canvas", "video", "audio", "object", "dialog"]);
 // Site furniture and reader comments: never part of the recipe.
@@ -273,74 +273,126 @@ function sectionAfter(blocks, index, level) {
   return out;
 }
 
-/** Ingredients and steps read from headings, plugin classes or quantities. */
+// "Cake ingredients", "Ingredients for the biscuits": an Ingredients heading for one part.
+const NAMED_INGREDIENTS_HEAD = /^(ingredients?\s+(for|of)\s+(the\s+)?[\p{L} ,&'’-]{2,40}|[\p{L},&'’-][\p{L} ,&'’-]{1,30}\s+ingredients?)$/iu;
+const isIngredientsHead = text => INGREDIENTS_HEAD.test(text) || NAMED_INGREDIENTS_HEAD.test(text);
+// Headings that end a section: the recipe's other sections and the page's furniture.
+const knownHead = text => isIngredientsHead(text) || STEPS_HEAD.test(text) || NOTES_HEAD.test(text) || EQUIPMENT_HEAD.test(text) || SWAPS_HEAD.test(text) ||
+  (STORAGE_HEAD.test(text) && text.length <= 40) || /^(nutrition|video|reviews?|comments?|faqs?|frequently asked|related|more |you may also|serving suggestions?)/i.test(text);
+
+/** The heading a section sits under ("For the crust" above its own
+ * "Ingredients"), when it names a part rather than the page or the recipe. */
+function parentHeading(blocks, index, title) {
+  const level = blocks[index].level;
+  for (let i = index - 1; i >= 0; i--) {
+    const block = blocks[i];
+    if (block.type !== "heading" || block.level >= level) continue;
+    if (block.level <= 1 || knownHead(block.text)) return "";
+    return sectionName(block.text, title);
+  }
+  return "";
+}
+
+/** The lines of one Ingredients or Method section, each with the part it's
+ * in. Parts are named by deeper headings, bold lines, heading lines in the
+ * list ("For the sauce:", "Biscuits:") and same-level headings followed by
+ * what the section holds ("Dough" then a list of quantities). */
+function readSection(blocks, headIndex, kind, title, part = "") {
+  const head = blocks[headIndex];
+  const fits = block => block && block.type === "item" && (kind === "ingredients" ? looksLikeIngredient(block.text) : looksLikeStep(block.text.replace(stepNumber, "")));
+  const out = [];
+  let name = "", open = null;
+  for (let i = headIndex + 1; i < blocks.length && out.length < 120; i++) {
+    const block = blocks[i];
+    if (block.type === "heading") {
+      // A "Step 2" heading opens a step; what follows it, until the next heading, is that step.
+      if (kind === "steps" && /^step\s*\d+/i.test(block.text)) {
+        const rest = block.text.replace(/^step\s*\d+\s*[:.–-]?\s*/i, "");
+        open = { text: rest.length > 40 ? rest : "", section: name || part };
+        out.push(open);
+        continue;
+      }
+      open = null;
+      if (knownHead(block.text)) break;
+      if (block.level <= head.level && !(block.level === head.level && block.text.length <= 40 && fits(blocks[i + 1]))) break;
+      name = sectionName(block.text, title);
+      continue;
+    }
+    const text = (kind === "steps" ? block.text.replace(stepNumber, "") : block.text).replace(/^[•·*–-]\s+/, "").trim();
+    if (!text) continue;
+    // A heading line in the list ("For the meatballs", "Biscuits:").
+    const next = blocks[i + 1];
+    if (looksLikeSectionLine(text, { ingredient: kind === "ingredients" }) && !(kind === "ingredients" && AMOUNT_START.test(text) && /\d/.test(text)) &&
+        next && next.type !== "heading") {
+      name = sectionName(text, title);
+      open = null;
+      continue;
+    }
+    if (kind === "ingredients") {
+      // An introduction ("You'll need a large pot.") isn't an ingredient.
+      if (block.type === "para" && !looksLikeIngredient(text) && text.length > 60) continue;
+      out.push({ text, group: name || part });
+    } else if (open) open.text = `${open.text} ${text}`.trim();
+    else out.push({ text, section: name || part });
+  }
+  return out.filter(line => line.text);
+}
+
+/** Ingredients and steps read from headings, plugin classes or quantities,
+ * each with the part of the recipe it belongs to. */
 export function recipeFromBlocks(page) {
   const blocks = page.blocks;
+  const title = blocks.find(block => block.type === "heading" && block.level === 1)?.text ?? "";
   let ingredients = [], steps = [], method = "";
-  // Recipe plugins mark their lists (WP Recipe Maker, Tasty, Mediavine…).
-  const plugin = (pattern, exclude) => blocks.filter(block => block.type !== "heading" && pattern.test(block.hint ?? "") && !exclude.test(block.hint ?? ""));
-  const pluginIngredients = plugin(/ingredient/i, /ingredient-group-name|ingredients?-header|equipment|nutrition|notes/i).filter(block => block.type === "item");
-  const pluginSteps = plugin(/instruction|direction|recipe-method|recipe-steps|preparation-steps/i, /instructions?-header|group-name|notes|equipment|nutrition/i);
+  // Recipe plugins mark their lists (WP Recipe Maker, Tasty, Mediavine…);
+  // their group headings (h4s, bold lines) name the parts.
+  const plugin = (pattern, exclude, headExclude, items) => {
+    const out = [];
+    let name = "";
+    blocks.forEach((block, index) => {
+      const hint = block.hint ?? "";
+      if (!pattern.test(hint)) return;
+      if (block.type === "heading") { if (!headExclude.test(hint)) name = sectionName(block.text, title); return; }
+      if (exclude.test(hint) || (items && block.type !== "item")) return;
+      out.push({ ...block, part: name, index });
+    });
+    return out;
+  };
+  const pluginIngredients = plugin(/ingredient/i, /ingredient-group-name|ingredients?-header|equipment|nutrition|notes/i, /equipment|nutrition|notes/i, true);
+  const pluginSteps = plugin(/instruction|direction|recipe-method|recipe-steps|preparation-steps/i, /instructions?-header|group-name|notes|equipment|nutrition/i, /notes|equipment|nutrition/i, false);
   if (pluginIngredients.length >= 2 && pluginSteps.length) {
-    ingredients = pluginIngredients.map(block => ({ text: block.text }));
+    ingredients = pluginIngredients.map(block => ({ text: block.text, group: block.part }));
     // One step per list item; a step's paragraphs join up.
     const byItem = new Map();
     for (const block of pluginSteps) {
-      const key = block.type === "item" ? `i${blocks.indexOf(block)}` : `p${block.para}`;
-      byItem.set(key, [...(byItem.get(key) ?? []), block.text]);
+      const key = block.type === "item" ? `i${block.index}` : `p${block.para}`;
+      const entry = byItem.get(key) ?? { lines: [], section: block.part };
+      entry.lines.push(block.text);
+      byItem.set(key, entry);
     }
-    steps = [...byItem.values()].map(lines => ({ text: lines.join(" ") }));
+    steps = [...byItem.values()].map(entry => ({ text: entry.lines.join(" "), section: entry.section }));
     method = "page";
   }
+  // Ingredients and Method headings: one of each, or one per part ("For the
+  // crust" with its own Ingredients and Method, "Cake ingredients" and
+  // "Frosting ingredients").
+  const heads = test => blocks.map((block, index) => block.type === "heading" && test(block.text) ? index : -1).filter(index => index >= 0);
+  const fromHeads = (indexes, kind) => {
+    if (!indexes.length) return [];
+    const named = indexes.map(index => (kind === "ingredients" && NAMED_INGREDIENTS_HEAD.test(blocks[index].text) ? sectionName(blocks[index].text, title) : "") || parentHeading(blocks, index, title));
+    // Several only when each names its part; else the first.
+    const parts = named.filter(Boolean).length >= 2 ? indexes.filter((_, position) => named[position]) : [indexes[0]];
+    const seen = new Set();
+    return parts.flatMap(index => readSection(blocks, index, kind, title, parts.length > 1 ? named[indexes.indexOf(index)] : ""))
+      .filter(line => !seen.has(line.text) && seen.add(line.text));
+  };
   if (!ingredients.length) {
-    const headIndex = blocks.findIndex(block => block.type === "heading" && INGREDIENTS_HEAD.test(block.text));
-    if (headIndex >= 0) {
-      const head = blocks[headIndex];
-      let group = "";
-      for (const block of sectionAfter(blocks, headIndex, Math.min(head.level, 6))) {
-        if (block.type === "heading") {
-          if (STEPS_HEAD.test(block.text) || NOTES_HEAD.test(block.text) || EQUIPMENT_HEAD.test(block.text)) break;
-          group = SECTION_HEAD.test(block.text) || block.level > head.level ? block.text : "";
-          if (!group) break;
-          continue;
-        }
-        // An introduction ("You'll need a large pot.") isn't an ingredient.
-        if (block.type === "para" && !looksLikeIngredient(block.text) && block.text.length > 60) continue;
-        ingredients.push({ text: block.text.replace(/^[•·*–-]\s*/, ""), group });
-      }
-      method = "page";
-    }
+    ingredients = fromHeads(heads(isIngredientsHead), "ingredients");
+    if (ingredients.length) method = "page";
   }
   if (!steps.length) {
-    const headIndex = blocks.findIndex(block => block.type === "heading" && STEPS_HEAD.test(block.text));
-    if (headIndex >= 0) {
-      const head = blocks[headIndex];
-      let section = "";
-      // A "Step 2" heading opens a step; what follows it, until the next heading, is that step.
-      let open = null;
-      for (const block of sectionAfter(blocks, headIndex, Math.min(head.level, 6))) {
-        if (block.type === "heading") {
-          if (NOTES_HEAD.test(block.text) || EQUIPMENT_HEAD.test(block.text) || STORAGE_HEAD.test(block.text) || SWAPS_HEAD.test(block.text)) break;
-          if (/^step\s*\d+/i.test(block.text)) {
-            const rest = block.text.replace(/^step\s*\d+\s*[:.–-]?\s*/i, "");
-            open = { text: "", section };
-            steps.push(open);
-            if (rest.length > 40) open.text = rest;
-            continue;
-          }
-          open = null;
-          section = SECTION_HEAD.test(block.text) || block.level > head.level ? block.text : "";
-          if (!section) break;
-          continue;
-        }
-        const text = block.text.replace(stepNumber, "").trim();
-        if (!text) continue;
-        if (open) open.text = `${open.text} ${text}`.trim();
-        else steps.push({ text, section });
-      }
-      steps = steps.filter(step => step.text);
-      method = "page";
-    }
+    steps = fromHeads(heads(text => STEPS_HEAD.test(text)), "steps");
+    if (steps.length) method = "page";
   }
   // No headings: a list that's mostly quantities, then the list or numbered
   // paragraphs of cooking after it.
@@ -367,10 +419,50 @@ export function recipeFromBlocks(page) {
   return {
     "@type": "Recipe",
     recipeIngredient: ingredients.map(item => item.text).slice(0, 80),
-    ingredientGroups: ingredients.map(item => item.group ?? ""),
+    ingredientGroups: ingredients.map(item => item.group ?? "").slice(0, 80),
     recipeInstructions: steps.slice(0, 60).map(step => ({ "@type": "HowToStep", text: step.text, section: step.section || undefined })),
     method: method || "page",
   };
+}
+
+/** Text compared loosely: case, spaces and punctuation aside. */
+const loose = text => String(text ?? "").toLowerCase().normalize("NFKD").replace(/[^\p{L}\d]/gu, "");
+
+/** For each target line, the name of the page line it matches (in order),
+ * and how many matched. Unmatched lines take the name before them. */
+function alignNames(targets, sources) {
+  const names = [];
+  let at = 0, matched = 0, last = "";
+  for (const target of targets) {
+    const want = loose(target);
+    let found = -1;
+    for (let j = at; j < sources.length && want; j++) {
+      const have = loose(sources[j].text);
+      if (have && (have === want || (want.length >= 16 && have.length >= 16 && (have.startsWith(want.slice(0, 24)) || want.startsWith(have.slice(0, 24)))))) { found = j; break; }
+    }
+    if (found >= 0) { last = sources[found].name ?? ""; at = found + 1; matched += 1; }
+    names.push(last);
+  }
+  return { names, matched };
+}
+
+/** Structured data often leaves out a recipe's parts that its page shows
+ * (WP Recipe Maker's ingredient groups, Tasty's instruction headings): the
+ * page's parts, matched line by line, fill them in. */
+export function pageParts(recipe, fromPage) {
+  if (!fromPage || !recipe) return recipe;
+  const groups = (fromPage.recipeIngredient ?? []).map((text, index) => ({ text, name: fromPage.ingredientGroups?.[index] ?? "" }));
+  const real = recipe.ingredients.filter(item => item.kind !== "group");
+  if (groups.some(entry => entry.name) && !real.some(item => item.group)) {
+    const { names, matched } = alignNames(real.map(item => item.text), groups);
+    if (matched >= Math.max(2, real.length * 0.6)) real.forEach((item, index) => { if (names[index]) item.group = names[index]; });
+  }
+  const sections = (fromPage.recipeInstructions ?? []).map(step => ({ text: step.text, name: step.section ?? "" }));
+  if (sections.some(entry => entry.name) && !recipe.steps.some(step => step.section)) {
+    const { names, matched } = alignNames(recipe.steps.map(step => step.text), sections);
+    if (matched >= Math.max(2, recipe.steps.length * 0.6)) recipe.steps.forEach((step, index) => { if (names[index]) step.section = names[index]; });
+  }
+  return recipe;
 }
 
 const DURATION_TEXT = String.raw`(\d+(?:[.,]\d+)?\s*(?:-|–|to)?\s*\d*\s*(?:hours?|hrs?|h|minutes?|mins?|m)\b(?:\s*(?:and\s*)?\d+\s*(?:minutes?|mins?|m)\b)?)`;
@@ -477,7 +569,7 @@ export function recipeFromPage(page) {
     data = { ...fromPage, name: best?.recipe?.name };
     method = "page";
   } else return null;
-  return { data, method };
+  return { data, method, fromPage };
 }
 
 /** The recipe on `doc`, ready for a note, or null when it has none. */
@@ -498,7 +590,7 @@ export function detectRecipe(doc, { url = "" } = {}) {
   data.recipeCategory ||= details.course;
   data.recipeCuisine ||= details.cuisine;
   if (!data.nutrition && details.calories) data.nutrition = { calories: details.calories };
-  const recipe = recipeFrom(data, url, { ...details, method: found.method, site: page.meta["og:site_name"] });
+  const recipe = pageParts(recipeFrom(data, url, { ...details, method: found.method, site: page.meta["og:site_name"] }), found.method === "page" ? null : found.fromPage);
   if (!recipe.ingredients.length || !recipe.steps.length) return null;
   return recipe;
 }
@@ -517,7 +609,7 @@ export function recipeHint(doc) {
   for (const heading of doc.querySelectorAll("h2, h3, h4, p > strong:only-child")) {
     const text = (heading.textContent ?? "").replace(/\s+/g, " ").trim().replace(/:$/, "");
     if (text.length > 40) continue;
-    if (INGREDIENTS_HEAD.test(text)) ingredients = true;
+    if (isIngredientsHead(text)) ingredients = true;
     else if (ingredients && STEPS_HEAD.test(text)) steps = true;
     if (ingredients && steps) return true;
   }
