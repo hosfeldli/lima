@@ -113,3 +113,37 @@ final class HeardEvents: @unchecked Sendable {
     var all: [RelayEvent] { lock.withLock { list } }
     func add(_ event: RelayEvent) { lock.withLock { list.append(event) } }
 }
+
+@Test(.timeLimit(.minutes(1))) func tabsOpenOnAnotherMacAndTakeOverTravelSealed() async throws {
+    let (a, dirA) = try await openRuntime(), (b, dirB) = try await openRuntime()
+    defer { try? FileManager.default.removeItem(at: dirA); try? FileManager.default.removeItem(at: dirB) }
+    let folder = dirA.appendingPathComponent("no-icloud")
+    for runtime in [a, b] {
+        runtime.notebookSync = NotebookSync(store: runtime.store, folder: folder, relay: TestRelays.relay(for: folder))
+    }
+    #expect(await call(a, "sync.tabs.others").error != nil, "needs pairing")
+    let code = try await a.notebookSync.pair(code: nil)
+    _ = try await b.notebookSync.pair(code: code)
+    let tabs: JSONValue = .array([.object(["key": .string("https://docs.example/plan"), "url": .string("https://docs.example/plan"),
+                                           "title": .string("Quarterly plan"), "selected": .bool(true), "used": .number(5)])])
+    #expect(await call(a, "sync.tabs.publish", ["tabs": tabs, "name": .string("Studio Mac"), "active": .bool(true)]).ok)
+    let others = await call(b, "sync.tabs.others").result
+    let mac = try #require(others?["macs"]?.arrayValue?.first)
+    #expect(mac["name"]?.stringValue == "Studio Mac")
+    #expect(mac["tabs"]?.arrayValue?.first?["title"]?.stringValue == "Quarterly plan")
+    #expect(await call(a, "sync.tabs.others").result?["macs"]?.arrayValue?.isEmpty == true, "a Mac doesn't list itself")
+    #expect(TestRelays.memory(for: folder).everything.range(of: Data("Quarterly".utf8)) == nil)
+
+    // B asks A for the tab; A's inbox has it once.
+    let to = try #require(mac["device"]?.stringValue)
+    #expect(await call(b, "sync.message.send", ["to": .string(to), "type": .string("takeover-request"),
+                                                "body": .object(["key": .string("https://docs.example/plan")])]).ok)
+    #expect(await call(b, "sync.message.send", ["to": .string(to), "type": .string("run-script")]).error != nil, "only Take Over messages")
+    let inbox = await call(a, "sync.message.inbox").result?["messages"]?.arrayValue ?? []
+    #expect(inbox.count == 1 && inbox[0]["type"]?.stringValue == "takeover-request")
+    #expect(inbox[0]["body"]?["key"]?.stringValue == "https://docs.example/plan")
+    #expect(await call(a, "sync.message.inbox").result?["messages"]?.arrayValue?.isEmpty == true)
+    for method in ["sync.tabs.publish", "sync.tabs.others", "sync.message.send", "sync.message.inbox"] {
+        #expect(await call(a, method, origin: .mcp).error?.code == .notAuthorized, "\(method)")
+    }
+}

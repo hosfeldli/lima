@@ -667,3 +667,81 @@ public enum ICloudAccountHelper {
         }
     }
 }
+
+// MARK: Bridge: tabs open on your other Macs, and Take Over
+
+extension Runtime {
+    func registerSyncLive() {
+        @Sendable func userOnly(_ context: CallContext) throws {
+            guard context.origin == .browser else { throw BridgeError(.notAuthorized, "Only you can do this, in Lima.") }
+        }
+        // Looked up per call, so the relay is the one this runtime uses now.
+        @Sendable func paired(_ runtime: Runtime) async throws -> (RelayCredentials, String, SyncRelay) {
+            let pairing = runtime.notebookSync
+            guard let credentials = try await pairing.credentials() else { throw BridgeError(.badRequest, "Pair your Macs in Settings → Sync first.") }
+            return (credentials, try await pairing.deviceID(), pairing.relay)
+        }
+        @Sendable func relayed<T>(_ body: () async throws -> T) async throws -> T {
+            do { return try await body() } catch let error as RelayError { throw BridgeError(.badRequest, error.description) }
+        }
+        let channel = "tabs"
+
+        // This Mac's open tabs (web pages only, never private windows; the
+        // browser decides), sealed, for your other Macs to show as in use.
+        register("sync.tabs.publish") { [unowned self] params, context in
+            try userOnly(context)
+            let (credentials, device, relay) = try await paired(self)
+            let tabs = Array((params?["tabs"]?.arrayValue ?? []).prefix(500)).map { tab -> JSONValue in
+                .object(["key": .string(String((tab["key"]?.stringValue ?? "").prefix(2_100))), "url": .string(String((tab["url"]?.stringValue ?? "").prefix(2_048))),
+                         "title": .string(String((tab["title"]?.stringValue ?? "").prefix(300))), "selected": .bool(tab["selected"]?.boolValue == true),
+                         "used": .number(tab["used"]?.doubleValue ?? 0)])
+            }
+            let value: JSONValue = .object(["name": .string(String((params?["name"]?.stringValue ?? HandoffService.computerName()).prefix(80))),
+                                            "tabs": .array(tabs), "at": .number(Note.now()), "active": .bool(params?["active"]?.boolValue == true)])
+            let data = tabs.isEmpty ? Data() : try SyncRelay.sealLive(value, credentials)
+            try await relayed { try await relay.transport.putState(credentials, channel: credentials.channel(channel), device: credentials.handle(device),
+                                                                   data: data, ttl: 6 * 3600) }
+            return .object(["sent": .number(Double(tabs.count))])
+        }
+        register("sync.tabs.others") { [unowned self] params, context in
+            try userOnly(context)
+            let (credentials, device, relay) = try await paired(self)
+            let mine = credentials.handle(device)
+            let live = Dictionary((try? await relay.transport.devices(credentials)) ?? [], uniquingKeysWith: { first, _ in first })
+            let states = try await relayed { try await relay.transport.states(credentials, channel: credentials.channel(channel)) }
+            let macs: [JSONValue] = states.filter { $0.device != mine }.compactMap { state in
+                guard case .object(var value)? = SyncRelay.openLive(state.data, credentials) else { return nil }
+                value["device"] = .string(state.device)
+                value["connected"] = .bool(live[state.device] ?? false)
+                return .object(value)
+            }
+            return .object(["macs": .array(macs), "me": .string(mine)])
+        }
+        // A sealed message to one of your Macs (Take Over), and this Mac's.
+        register("sync.message.send") { [unowned self] params, context in
+            try userOnly(context)
+            let (credentials, device, relay) = try await paired(self)
+            let to = try params.string("to"), type = try params.string("type")
+            guard ["takeover-request", "takeover-state", "takeover-refused"].contains(type) else { throw BridgeError(.badRequest, "Lima doesn't send that.") }
+            let value: JSONValue = .object(["type": .string(type), "from": .string(credentials.handle(device)),
+                                            "name": .string(HandoffService.computerName()), "body": params?["body"] ?? .null, "at": .number(Note.now())])
+            let data = try SyncRelay.sealLive(value, credentials)
+            guard data.count < 2_000_000 else { throw BridgeError(.badRequest, "That's too much to send at once.") }
+            try await relayed { try await relay.transport.send(credentials, to: to, data: data) }
+            return .null
+        }
+        register("sync.message.inbox") { [unowned self] params, context in
+            try userOnly(context)
+            let (credentials, device, relay) = try await paired(self)
+            let handle = credentials.handle(device)
+            let messages = try await relayed { try await relay.transport.inbox(credentials, device: handle) }
+            var out: [JSONValue] = []
+            for message in messages {
+                // Delivered once: a message this Mac can't open is dropped too.
+                if let value = SyncRelay.openLive(message.data, credentials), Note.now() - (value["at"]?.doubleValue ?? 0) < 10 * 60_000 { out.append(value) }
+                try? await relay.transport.acknowledge(credentials, device: handle, message: message.id)
+            }
+            return .object(["messages": .array(out)])
+        }
+    }
+}

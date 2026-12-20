@@ -728,6 +728,11 @@ export class LimaParent extends JSWindowActorParent {
         if (!isSettingsPage(pageSpec) || lazy.PrivateBrowsingUtils.isWindowPrivate(win)) throw new Error("Sync from Lima Settings.");
         return ChromeUtils.importESModule("resource://lima/LimaSync.sys.mjs").LimaSync.syncNow(win);
       }
+      // Settings → Sync → Containers and open tabs: each container's choice, sign-ins, tabs in use (LimaSync).
+      case "syncContainers": {
+        if (!isSettingsPage(pageSpec) || lazy.PrivateBrowsingUtils.isWindowPrivate(win)) throw new Error("Choose from Lima Settings → Sync.");
+        return ChromeUtils.importESModule("resource://lima/LimaSync.sys.mjs").LimaSync.containerSettings(win, payload && typeof payload === "object" ? payload : {});
+      }
       // Settings → Data → Storage cleanup (LimaAutoCleanup).
       case "cleanupNow": {
         if (!isSettingsPage(pageSpec)) throw new Error("Clean up from Lima Settings.");

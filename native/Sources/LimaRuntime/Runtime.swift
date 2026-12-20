@@ -227,6 +227,7 @@ public final class Runtime: @unchecked Sendable {
         registerRecall()
         await relockIfPINSet()
         registerRecordSync()
+        registerSyncLive()
         registerSelfRepair()
         registerAutoCleanup()
         await buildSearchIndex()
