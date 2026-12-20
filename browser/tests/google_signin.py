@@ -133,6 +133,7 @@ const [base, done] = arguments;
   out.readingSignedOut = await LimaGoogleAccount.reading();
   await LimaGoogleAccount.setClient({ id: "test-client.apps.googleusercontent.com", secret: "not-secret" });
   const tabsBefore = gBrowser.tabs.length;
+  const startTab = gBrowser.selectedTab;
   const signing = LimaGoogleAccount.signIn(window);
   // The sign-in tab shows within a few seconds even on a busy Mac.
   const signInShown = () => { const spec = gBrowser.selectedTab.linkedBrowser.currentURI.spec; return spec.startsWith(base + "/auth") || spec.startsWith("http://127.0.0.1"); };
@@ -142,6 +143,8 @@ const [base, done] = arguments;
   out.stored = JSON.parse(await LimaBridge.request("google.tokens.get"));
   await wait(2000);
   out.tabClosed = gBrowser.tabs.length === tabsBefore;
+  // Back on the tab you started from, not whichever Firefox picks next.
+  out.backOnStart = gBrowser.selectedTab === startTab;
   out.reading = await LimaGoogleAccount.reading({ force: true });
   // Essentials for Gmail and Calendar that were never loaded, added once signed in, they get badges without loading.
   const principal = Services.scriptSecurityManager.getSystemPrincipal();
@@ -169,6 +172,22 @@ const [base, done] = arguments;
   out.statusAfter = await google.refreshGoogleEssentials(window, new Set());
   out.latestAfter = Object.values(google.googleLatest()).map(entry => entry.source ?? "tab");
   out.mailLoadingAfter = !mailTab.hasAttribute("pending") || !!mailTab.linkedPanel;
+  // The Gmail tab you aren't on stays quiet: its title changing leaves no
+  // mark, and a dialog it opens waits there instead of selecting it.
+  const here = gBrowser.selectedTab;
+  google.hushGoogleTabs(window);
+  out.quiet = mailTab.hasAttribute("lima-quiet-tab") && calendarTab.hasAttribute("lima-quiet-tab") && !here.hasAttribute("lima-quiet-tab");
+  mailTab.setAttribute("titlechanged", "true");
+  google.hushGoogleTabs(window);
+  out.noTitleMark = !mailTab.hasAttribute("titlechanged");
+  for (let i = 0; i < 60 && !mailTab.linkedBrowser?.browsingContext; i++) await wait(50);
+  const alerting = Services.prompt.asyncAlert(mailTab.linkedBrowser.browsingContext, Ci.nsIPrompt.MODAL_TYPE_CONTENT, "Gmail", "Still there?").catch(() => {});
+  await wait(600);
+  out.dialogWaits = gBrowser.selectedTab === here && mailTab.hasAttribute("lima-waiting-dialog");
+  out.dialogDetail = { selected: gBrowser.selectedTab === mailTab, waiting: mailTab.hasAttribute("lima-waiting-dialog"), attention: mailTab.hasAttribute("attention") };
+  gBrowser.getTabDialogBox(mailTab.linkedBrowser).abortAllDialogs();
+  await Promise.race([alerting, wait(2000)]);
+  gBrowser.removeTabs([mailTab, calendarTab], { animate: false });
   return out;
 })().then(done, error => done({ error: String(error), stack: error.stack }));
 """
@@ -227,6 +246,7 @@ def main(app):
             check(failures, exchange.get("client_secret") == ["not-secret"] and "code_verifier" in exchange, "code exchanged with the PKCE verifier")
             check(failures, out["stored"]["refreshToken"] == "refresh-1", "tokens kept by the runtime")
             check(failures, out["tabClosed"], "the sign-in tab closes")
+            check(failures, out["backOnStart"], "you're back on the tab you started from")
             check(failures, any(entry[0] == "token" and entry[1]["grant_type"] == ["refresh_token"] for entry in log)
                   and any(entry[0] == "api" and entry[2] == "Bearer access-2" for entry in log), "the expiring token was refreshed")
             reading = out["reading"]
@@ -242,6 +262,8 @@ def main(app):
             check(failures, revoked == [{"token": ["refresh-1"]}], f"Sign Out revokes the refresh token ({revoked})")
             check(failures, not out["signedOut"]["signedIn"] and out["storedAfter"] is None and out["readingAfter"] is None, "Sign Out forgets the tokens")
             check(failures, "account" not in out["latestAfter"] and out["mailLoadingAfter"], f"after Sign Out, back to reading the Essential tabs ({out['latestAfter']})")
+            check(failures, out["quiet"] and out["noTitleMark"], "the Gmail and Calendar tabs are quiet: no title-changed mark")
+            check(failures, out["dialogWaits"], f"a dialog in the background Gmail tab waits there instead of selecting it ({out['dialogDetail']})")
             configured = settings(lima)
             check(failures, "Sign in with Google" in configured.get("buttons", []) and "Sign In with This Client…" in configured.get("buttons", []),
                   f"Settings offers Sign in with Google, and your own client under Advanced ({configured})")
