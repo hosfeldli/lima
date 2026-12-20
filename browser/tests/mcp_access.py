@@ -369,10 +369,15 @@ def main(app):
 
             # The removed tools still change nothing: every tab stays open.
             before = open_tab_count(lima, base)
-            for name in ("tabs_close", "tabs_switch", "tabs_move", "timeline_reopen", "folders_create"):
+            for name in ("tabs_close", "tabs_switch", "timeline_reopen"):
                 reply = sock.tool(name, ids=[by_url[base + "page1"]])
                 assert (reply.get("error") or {}).get("message", "").startswith(f"removed tool {name}"), reply
-            assert open_tab_count(lima, base) == before, "a removed tool changed the browser"
+            # Arranging (moving tabs, making folders) has its own switch, off
+            # until the user turns it on in Settings: refused, nothing changes.
+            for name, args in (("tabs_move", {"tab": by_url[base + "page1"], "folder": "none"}), ("folders_create", {"name": "Fixture"})):
+                reply = sock.send("mcp.tool", name=name, arguments=args)
+                assert "hasn't let apps arrange" in (reply.get("error") or {}).get("message", ""), reply
+            assert open_tab_count(lima, base) == before, "a refused tool changed the browser"
             # Read-only Cleanup describes without applying.
             assert "suggestions" in data(sock.tool("cleanup_preview"))
             assert open_tab_count(lima, base) == before
