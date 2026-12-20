@@ -484,6 +484,9 @@ class Panel {
    * once per open, for the rows' meta and the note preview. */
   loadNoteFolders() {
     if (this.private) { this.noteFolders = new Map(); return; }
+    // Only once the Notebook has its Notes folder: asking for folders makes
+    // one, and opening Search shouldn't change anything.
+    if (!Services.prefs.getStringPref("lima.notes.defaultFolderGuid", "")) { this.noteFolders ??= new Map(); return; }
     const generation = this.openGeneration;
     lazy.LimaBridge.request("notes.folders").then(folders => {
       const map = new Map();
