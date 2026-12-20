@@ -62,6 +62,8 @@ public final class Runtime: @unchecked Sendable {
     lazy var clipboardHistory = ClipboardHistory(store: store)
     /// Lima's global shortcuts helper (clipboard, text extraction).
     lazy var shortcuts = ClipboardShortcutProcess()
+    lazy var grammar = GrammarService()
+    lazy var grammarTargetBox = GrammarTargetBox()
     public let notes: NotesService
     public let search: SearchService
     /// On-device learning (Settings → Privacy, off until you turn it on).
@@ -189,6 +191,7 @@ public final class Runtime: @unchecked Sendable {
         registerMCPTools()
         registerMCPAccess()
         registerKeySentences()
+        registerGrammar()
         registerGoogleTokens()
         registerResearch()
         registerNoteRelations()

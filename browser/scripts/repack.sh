@@ -308,6 +308,12 @@ cp "$R/lima.icns" "$HELPER/Contents/Resources/lima.icns"
 # signed before the app by lima_codesign.py.
 "$BROWSER/scripts/share_extension.sh" "$ROOT/native" "$APP" "$BUNDLE_ID" "$VERSION" "$BUILD_NUMBER" \
   || fail "the Share extension didn't build"
+# Harper, the grammar engine, runs from the helper (bundle_harper.sh; needs
+# Rust, so development builds without cargo go on without grammar).
+HARPER_REQUIRED=""
+if [[ "$RELEASE" == 1 && -n "${LIMA_REQUIRE_GRAMMAR:-}" ]]; then HARPER_REQUIRED="--required"; fi
+"$BROWSER/scripts/bundle_harper.sh" "$HELPER/Contents/Resources/grammar" ${HARPER_REQUIRED:+"$HARPER_REQUIRED"} \
+  || fail "the grammar engine didn't bundle"
 mkdir -p "$R/lima-runtime"
 cp "$ROOT/native/Sources/LimaRuntime/Resources/emoji-test.txt" "$R/lima-runtime/"
 # Google's gws, which Sign in with Google runs (signed with the app below).

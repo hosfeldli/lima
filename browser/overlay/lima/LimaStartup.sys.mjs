@@ -15,6 +15,7 @@ ChromeUtils.defineESModuleGetters(lazy, {
   LimaNotebook: "resource://lima/LimaNotebook.sys.mjs",
   migrateWorkspaceFolders: "resource://lima/LimaWorkspaceMigration.sys.mjs",
   startBrowserRequests: "resource://lima/LimaBrowserRequests.sys.mjs",
+  LimaGrammar: "resource://lima/LimaGrammar.sys.mjs",
   LimaUpdates: "resource://lima/LimaUpdates.sys.mjs",
   LimaRetiredFeatures: "resource://lima/LimaRetiredFeatures.sys.mjs",
   LimaAppLock: "resource://lima/LimaAppLock.sys.mjs",
@@ -351,6 +352,7 @@ export const LimaStartup = {
         await lazy.LimaCensor.reconcile().catch(error => log(`censor: ${error.message ?? error}`));
         await lazy.LimaNotesBookmarks.start();
         lazy.startBrowserRequests();
+        lazy.LimaGrammar.start().catch(error => log(`grammar: ${error.message ?? error}`));
         lazy.LimaUpdates.start().catch(error => log(`updates unavailable: ${error}`));
         // An update that keeps failing to start or freezing goes back (E2).
         lazy.LimaSafeStart.checkRollback().catch(error => log(`rollback check: ${error}`));

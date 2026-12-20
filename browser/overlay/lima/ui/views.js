@@ -177,6 +177,7 @@ export async function renderIntegrations(app, section) {
         el("p", { class: "muted", text: "No shortcut opens Firefox's bookmark or Library windows: ⌘D, ⌘B, ⇧⌘B, ⇧⌘O, ⌘Y and ⇧⌘H do nothing. Bookmark a page from the Bookmarks menu or Lima Search, and find bookmarks and history by typing in Lima Search." }),
         el("button", { class: "ghost", onclick: () => bridge.openTab("about:keyboard") }, "Change shortcuts…")),
       extractionSettings(),
+      grammarSettings(),
     ],
     integrations: () => [...appAccessSettings(),
       card("Google Mail & Calendar", googleSettings()), card("Today", todaySettings()), card("Automations", automationsLink()), card("Download rules", downloadRuleSettings())],
@@ -371,7 +372,8 @@ function unloadSettings() {
 }
 
 const SHORTCUT_LABELS = { "cmd+space": "⌘Space", "alt+space": "⌥Space", "ctrl+space": "⌃Space", "alt+cmd+space": "⌥⌘Space",
-  "cmd+shift+2": "⇧⌘2", "ctrl+cmd+e": "⌃⌘E", "alt+cmd+t": "⌥⌘T", "ctrl+shift+cmd+x": "⌃⇧⌘X" };
+  "cmd+shift+2": "⇧⌘2", "ctrl+cmd+e": "⌃⌘E", "alt+cmd+t": "⌥⌘T", "ctrl+shift+cmd+x": "⌃⇧⌘X",
+  "ctrl+cmd+g": "⌃⌘G", "ctrl+alt+cmd+g": "⌃⌥⌘G", "ctrl+shift+cmd+g": "⌃⇧⌘G" };
 
 /** Says whether a global shortcut works, and what to do when it doesn't. */
 function shortcutStatus(node, state, { fallback = null, use = null } = {}) {
@@ -429,6 +431,36 @@ function extractionSettings() {
     el("label", { class: "row" }, "Shortcut, in any app", select),
     el("p", { class: "muted", text: "Press it, or choose Scan Text on Screen in Lima Search, and drag over any part of the screen. Lima reads the text there on your Mac, ready to copy or save to your Notebook." }),
     status, permission);
+}
+
+/** Grammar: underlines as you type in Lima, and a shortcut for any app
+ * (⌃⌘G: ⌘G is Find Next everywhere). Harper runs on this Mac. */
+function grammarSettings() {
+  const choices = [["ctrl+cmd+g", "⌃⌘G"], ["ctrl+alt+cmd+g", "⌃⌥⌘G"], ["ctrl+shift+cmd+g", "⌃⇧⌘G"], ["", "Off"]];
+  const body = el("div", {});
+  const status = el("div", { class: "shortcut-status", role: "status" });
+  const asYouType = el("input", { type: "checkbox" });
+  asYouType.addEventListener("change", () => call("grammar.settings", { asYouType: asYouType.checked }).catch(error => alert(errorText(error))));
+  const select = el("select", { "aria-label": "Grammar shortcut", onchange: () => call("shortcuts.grammar", { value: select.value })
+    .then(() => call("shortcuts.status", {})).then(state => shortcutStatus(status, state.grammar)).catch(error => alert(errorText(error))) },
+    choices.map(([value, text]) => el("option", { value, text })));
+  call("grammar.status", {}).then(state => {
+    if (!state.available) {
+      body.replaceChildren(el("p", { class: "muted", text: "This build of Lima doesn't include the grammar engine (Harper), so grammar checking is off." }));
+      return;
+    }
+    asYouType.checked = state.asYouType !== false;
+    select.value = state.shortcut ?? "";
+    call("shortcuts.status", {}).then(shortcuts => shortcutStatus(status, shortcuts.grammar)).catch(() => {});
+    body.replaceChildren(
+      el("label", { class: "row appearance-checkbox setting-check" }, asYouType,
+        el("span", {}, el("strong", { text: "Check grammar as I type" }),
+          el("small", { class: "muted", text: "Underlines spelling and grammar in text fields; click one for fixes. Fields with spellcheck off, passwords and emails are never read." }))),
+      el("label", { class: "row" }, "Check in any app", select),
+      el("p", { class: "muted", text: "Select text in any app and press the shortcut: Lima shows what to fix and puts the corrected text back. Without a selection it checks the whole field. Reading other apps needs Accessibility. ⌘G stays Find Next." }),
+      status);
+  }).catch(error => body.replaceChildren(el("p", { class: "muted", text: errorText(error) })));
+  return card("Grammar", body, el("p", { class: "muted", text: "Lima checks with Harper, an open source grammar checker that runs on your Mac. Nothing you write leaves it, and nothing is generated." }));
 }
 
 /** Clipboard history: off until you turn it on; kept encrypted on this Mac. */
