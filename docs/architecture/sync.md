@@ -1,4 +1,4 @@
-# Sync between Macs: folders, tabs, rules, settings, habits and containers
+# Sync between Macs: folders, tabs, rules, settings, habits, containers and sign-ins
 
 The Notebook syncs on its own path (`notebook-sync.md`). Everything else that a person sets up once and expects on every Mac syncs as sealed **records** through the same transport, the same pairing and the same sealing, with no Keychain anywhere.
 
@@ -14,11 +14,11 @@ The Notebook syncs on its own path (`notebook-sync.md`). Everything else that a 
 
 ## Transport, pairing and sealing
 
-- Folder: the Notebook's iCloud Drive folder (`Lima Notebook Sync`, or `LIMA_SYNC_DIR`). Each Mac appends to its own `<device>.limarecords` log, beside the Notebook's `<device>.limasync`.
-- Pairing: one 26-character code per set of Macs (`notes.sync.enable` or `sync.pair`). The code lives in the encrypted store, sealed to the Secure Enclave key; never the Keychain.
-- Key: HKDF-SHA256(code, salt `Lima Sync v1`, info `lima-records`), separate from the Notebook's key. Each record is a ChaChaPoly box, length-prefixed; the log header is `LIMAREC1` and a 36-byte generation. Apple sees sealed bytes, sizes and times.
-- Writes go through `JournaledFile` (intent, fsync, rename or journalled append), with the journal on this Mac (`sync-journal/`), so a kill mid-append never leaves a torn record.
-- A log past 4 MB is rewritten as one record per id under a new generation; readers start it again.
+- Transport: Lima's relay (`sync-relay.md`), not iCloud Drive any more. Each Mac appends sealed records to its own log on the `records` channel; Macs paired through iCloud Drive move on their own and read what's left there until every Mac moved.
+- Pairing: one 26-character code per set of Macs (`notes.sync.enable` or `sync.pair`), and only Macs signed in to the same iCloud account (CloudKit's user record ID, hashed, in the sealed pairing record). The code lives in the encrypted store, sealed to the Secure Enclave key; never the Keychain.
+- Key: HKDF-SHA256(code, salt `Lima Sync v1`, info `lima-records`), separate from the Notebook's key and from the relay's ids and token. Each record is a ChaChaPoly box, length-prefixed. The relay sees sealed bytes, sizes and times.
+- A Mac's first log on the relay, and its log past 4 MB, is every record it knows under a new generation; readers start it again, so a Mac that joins later gets the whole state from any one Mac.
+- Pushed: the relay tells connected Macs a log changed; they pull 0.6 s later.
 
 ## The record format
 
@@ -36,6 +36,8 @@ The Notebook syncs on its own path (`notebook-sync.md`). Everything else that a 
 | `learning` | the model (`search`, `placement`, …) | list: items `{ key: context U+001F label, w, u, c, n? }`; a placement names its folder `@name` |
 | `cookbook` | the recipe's id | the whole Cookbook record (`Cookbook.swift`, docs/architecture/cookbook.md) |
 | `containers` | the container's name | `{ name, color, icon }` |
+| `containerTabs` | the channel: `c:<container name, lower case>` or `main` | list: items `{ key, url, title }` (no container: the other Mac puts them in its own) |
+| `cookies` (off by default) | channel U+0001 host U+0001 path U+0001 name U+0001 partition key | `{ host, path, name, value, secure, httpOnly, session, expiry (ms; 0 for a session cookie), sameSite, schemeMap, partitioned }` |
 
 A list item's `key` is the address plus U+0001 and the container's name. Only `http` and `https` addresses without a user name or password travel.
 
@@ -51,7 +53,9 @@ A list item's `key` is the address plus U+0001 and the container's name. Only `h
 - Folders are made parents first; a deleted folder goes only when it's empty here.
 - A pinned tab or Essential from another Mac opens unloaded; one removed there is unpinned (or stops being an Essential) here but stays open. A tab in a call is never touched (nothing is closed).
 - Settings: only the allow-list, never anything matching `NEVER_SYNC` (locks, Censor Mode, the vault, passwords, Google, blocked sites, ad blocking's allow list, privacy, learning's own switch, Handoff, Focus, downloads, Rewind, containers' map, folder rules' pref, connected apps, permissions, files). A synced setting of another type here is skipped.
-- Containers: names, colours and icons. A container another Mac deleted stays (its sign-ins and data are this Mac's). Cookies, site data and sign-ins never sync. `LimaContainers.exportSetup(win)` / `importSetup(win, list)` are used when they exist (stream S10); until then `LimaSync.containerSetup` reads and makes containers itself through `LimaContainers.create` and `recolor`.
+- Containers: names, colours and icons. A container another Mac deleted stays (its sign-ins and data are this Mac's).
+- Containers you share (Settings → Sync → Containers, `lima.sync.containers`, by userContextId, never synced): off by default; "the same container" uses the channel `c:<its name>`, "another container" `c:<that name>` (so Personal here and Work there share), "the main Space" `main`. A container's tabs stay out of `pinned` (Space-to-Space). A Mac that receives `main` without a container on it sets `lima.sync.mainLinked` and shares its first Space's pinned tabs on `main` too. Tabs another Mac added open unloaded in the container's folder; one removed there closes here only if it was never opened here. Turning sharing on takes in what's there (`sync.records`) before sending.
+- Sign-ins (`cookies`): only with the kind's own confirmed switch on and the container's "Share sign-ins" ticked, only `c:` channels (never the main Space), never the vault or private windows. A cookie change in such a container publishes 1.5 s later; the relay pushes it. Publishing is scoped (`sync.publish` `scope`) to channels the Mac still shares, so turning sharing off deletes nothing elsewhere. Site data and passwords never sync. `LimaContainers.exportSetup(win)` / `importSetup(win, list)` are used when they exist (stream S10); until then `LimaSync.containerSetup` reads and makes containers itself through `LimaContainers.create` and `recolor`.
 - Learned habits are applied by the runtime itself, and only when learning is on on that Mac.
 - Cookbook recipes are gathered and applied by the runtime too (the browser publishes `cookbook` with no items); a recipe deleted on one Mac is a tombstone, so it stays deleted. The Cookbook's page hears `cookbook.changed { synced }` and redraws.
 
@@ -64,7 +68,7 @@ Once after startup (idle dispatch), when a Lima window comes to the front (at mo
 ```
 swift test --package-path native --filter RecordSyncTests   # LWW, tombstones, list merge, two Macs, switches, habits, permissions
 node --test browser/tests/sync-kinds.test.mjs                # allow-list, list and folder plans
-python3 browser/tests/sync_everything.py build/Lima.app      # two profiles, one transport folder, every kind
+python3 browser/tests/sync_everything.py build/Lima.app      # two profiles, a local relay, every kind
 ```
 
-**Needs a person:** two physical Macs on one Apple Account with real iCloud Drive.
+**Needs a person:** two physical Macs on one Apple Account, with the helper's iCloud profile (`sync-relay.md`).

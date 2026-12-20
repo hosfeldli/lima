@@ -2,13 +2,15 @@
 // how a Mac applies lists and folders another Mac changed.
 import assert from "node:assert/strict";
 import test from "node:test";
-import { containerRecords, folderID, folderRecords, isSyncablePref, NEVER_SYNC, parseFolderID, planFolders, planList, prefRecord,
+import { containerChannel, containerRecords, containersForChannel, containerTabRecords, cookieRecords, folderID, normalizeContainerChoice,
+  OFF_BY_DEFAULT, parseCookieID, folderRecords, isSyncablePref, NEVER_SYNC, parseFolderID, planFolders, planList, prefRecord,
   RECORD_KINDS, SYNC_KINDS, SYNC_PREFS, syncableURL, syncStatusText, tabItems, tabKey } from "../overlay/lima/ui/sync-kinds.sys.mjs";
 
 test("every kind has a switch, and the record kinds are the runtime's", () => {
-  assert.deepEqual(SYNC_KINDS.map(kind => kind.id), ["notebook", "folders", "essentials", "pinned", "folderRules", "settings", "learning", "containers", "cookbook"]);
+  assert.deepEqual(SYNC_KINDS.map(kind => kind.id), ["notebook", "folders", "essentials", "pinned", "folderRules", "settings", "learning", "containers", "cookbook", "containerTabs", "cookies"]);
   // The same list as RecordSync.kinds in native/Sources/LimaRuntime/RecordSync.swift.
-  assert.deepEqual(RECORD_KINDS, ["folders", "essentials", "pinned", "folderRules", "settings", "learning", "containers", "cookbook"]);
+  assert.deepEqual(RECORD_KINDS, ["folders", "essentials", "pinned", "folderRules", "settings", "learning", "containers", "cookbook", "containerTabs", "cookies"]);
+  assert.deepEqual(OFF_BY_DEFAULT, ["cookies"]);
   for (const kind of SYNC_KINDS) assert.ok(kind.title && kind.detail, kind.id);
   assert.match(SYNC_KINDS.find(kind => kind.id === "containers").detail, /never their cookies/i);
 });
@@ -85,8 +87,48 @@ test("containers travel as names, colours and icons only", () => {
 });
 
 test("Settings → Sync says where things stand", () => {
-  assert.match(syncStatusText({ available: false }), /iCloud Drive/);
+  assert.match(syncStatusText({ available: false }), /iCloud/);
+  assert.match(syncStatusText({ paired: true, reachable: false }), /sync server/);
+  assert.match(syncStatusText({ migrating: true }), /iCloud Drive to Lima/);
   assert.match(syncStatusText({ paired: false }), /off/);
   assert.match(syncStatusText({ paired: true, otherMacs: 1 }), /1 other Mac\./);
   assert.match(syncStatusText({ paired: true, otherMacs: 2, lastPull: 1000 }, 1000 + 5 * 60_000), /2 other Macs\. Last checked 5 min ago/);
+});
+
+test("containers stay out of sync until you choose, then share tabs on a channel", () => {
+  assert.equal(containerChannel("Work", undefined), null);
+  assert.equal(containerChannel("Work", { mode: "off" }), null);
+  assert.equal(containerChannel("Work", { mode: "same" }), "c:work");
+  assert.equal(containerChannel("Personal", { mode: "other", target: "Work" }), "c:work", "container to container");
+  assert.equal(containerChannel("Work", { mode: "other", target: "" }), null, "another container needs its name");
+  assert.equal(containerChannel("Work", { mode: "main" }), "main");
+  assert.deepEqual(normalizeContainerChoice({ mode: "main", cookies: true }), { mode: "main", target: "", cookies: false }, "the main Space never shares sign-ins");
+  assert.deepEqual(normalizeContainerChoice({ mode: "bogus" }), { mode: "off", target: "", cookies: false });
+  const records = containerTabRecords([
+    { name: "Work", choice: { mode: "same" }, tabs: [{ url: "https://a.example/", title: "A" }, { url: "file:///etc/passwd", title: "no" }] },
+    { name: "Clients", choice: { mode: "other", target: "work" }, tabs: [{ url: "https://b.example/", title: "B" }] },
+    { name: "Home", choice: { mode: "off" }, tabs: [{ url: "https://home.example/", title: "H" }] },
+  ]);
+  assert.deepEqual(records.map(record => record.i), ["c:work"]);
+  assert.deepEqual(records[0].v.items.map(item => item.url), ["https://a.example/", "https://b.example/"]);
+  assert.ok(records[0].l);
+  assert.equal(records[0].v.items[0].container, undefined, "tabs travel without this Mac's container");
+  assert.deepEqual(containerTabRecords([], [{ url: "https://m.example/", title: "M" }]).map(record => record.i), ["main"]);
+  assert.deepEqual(containersForChannel([{ name: "Work", choice: { mode: "same" } }, { name: "x", choice: {} }], "c:work").map(c => c.name), ["Work"]);
+});
+
+test("sign-ins travel only for a shared container, and never expired or private cookies", () => {
+  const now = 1_700_000_000_000;
+  const cookies = [
+    { host: ".example.com", path: "/", name: "sid", value: "s", secure: true, httpOnly: true, session: false, expiry: now + 60_000, sameSite: 1, schemeMap: 2, originAttributes: { userContextId: 3 } },
+    { host: ".old.example", path: "/", name: "gone", value: "x", session: false, expiry: (now - 1000) / 1000 },
+    { host: ".private.example", path: "/", name: "p", value: "x", session: true, originAttributes: { privateBrowsingId: 1 } },
+    { host: ".part.example", path: "/", name: "q", value: "x", session: true, partitioned: true, originAttributes: { partitionKey: "(https,top.example)" } },
+  ];
+  assert.deepEqual(cookieRecords("main", cookies, { now }), [], "the main Space's sign-ins stay");
+  const records = cookieRecords("c:work", cookies, { now });
+  assert.deepEqual(records.map(record => record.v.name), ["sid", "q"]);
+  assert.equal(records[0].v.expiry, now + 60_000);
+  assert.deepEqual(parseCookieID(records[1].i), { channel: "c:work", host: ".part.example", path: "/", name: "q", partition: "(https,top.example)" });
+  assert.equal(cookieRecords("c:work", cookies, { now, limit: 1 }).length, 1);
 });

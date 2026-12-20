@@ -1,0 +1,19 @@
+# TLS in front of the relay (Let's Encrypt, renewed by Caddy). deploy.sh
+# writes the real host name over SYNC_HOST. No access log: Caddy keeps none
+# unless a `log` directive asks for one.
+SYNC_HOST {
+	request_body {
+		max_size 17MB
+	}
+	reverse_proxy 127.0.0.1:8080 {
+		# Server-sent events: pass each one on at once.
+		flush_interval -1
+		transport http {
+			read_timeout 70m
+		}
+	}
+	header {
+		Strict-Transport-Security "max-age=63072000"
+		-Server
+	}
+}

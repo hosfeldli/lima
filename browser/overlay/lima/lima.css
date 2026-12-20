@@ -2141,6 +2141,10 @@
 /* The Shelf (Zen's Essentials, LimaShelf): a tile that starts a row begins
    a new line of the grid, so tiles group into rows. */
 .zen-essentials-container > .tabbrowser-tab[zen-essential][lima-shelf-row] { grid-column-start: 1; }
+/* A tab in use on another Mac (LimaTabHandoff): a small lock; opening it offers Take Over. */
+#navigator-toolbox .tabbrowser-tab[lima-elsewhere]:not([lima-kept]) > .tab-stack > .tab-content::after {
+  content: ""; order: 1; flex: none; inline-size: 12px; block-size: 12px; margin-inline: 4px 2px;
+  background: var(--lima-ink-3); mask: url("resource://lima-ui/icons/lock.svg") center / contain no-repeat;
 
 /* Today's greeting on the day's first open (LimaToday.greet): it covers the
  * window, the greeting rises in, the day at a glance fades up under it, and

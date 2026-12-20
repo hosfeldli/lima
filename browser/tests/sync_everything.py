@@ -2,18 +2,23 @@
 """Sync between Macs for folders, Essentials, pinned tabs, folder rules,
 settings, learned habits and the container setup, in packaged Lima.
 
-Two Macs are two profiles and runtimes sharing one stand-in iCloud Drive
-folder (LIMA_SYNC_DIR):
+Two Macs are two profiles and runtimes, signed in to one stand-in iCloud
+account (LIMA_ICLOUD_ACCOUNT), syncing through Lima's relay
+(services/sync-relay/relay.py, run here on a free local port):
 
   1. Mac A makes a folder with a pinned tab in it and a rule, an Essential,
      a container, changes two synced settings and one security setting,
-     learns a command, sets a cookie, and turns sync on (a code). The
-     shared folder holds only sealed bytes.
+     learns a command, sets a cookie, and turns sync on (a code). It shares
+     the container with the same container elsewhere, with its sign-ins: a
+     tab in it and a cookie in it. The relay's database holds only sealed
+     bytes.
   2. Mac B joins with the code in Settings → Sync, which lists every kind
      with a switch. It receives the folder, the pinned tab in it, the rule,
      the Essential, the container (no cookie), the two settings (not the
-     security one) and the learned command. Then B turns "Lima settings"
-     off, changes the theme, and removes the Essential.
+     security one) and the learned command. Sharing the container there too
+     brings its tab and its cookie into B's container, and never the plain
+     cookie. Then B turns "Lima settings" off, changes the theme, and
+     removes the Essential.
   3. Mac A again: the Essential is no longer one (its tab stays open) and
      the theme stays A's, since B's settings no longer sync.
 
@@ -22,8 +27,11 @@ folder (LIMA_SYNC_DIR):
 import json
 import os
 from pathlib import Path
+import socket
+import subprocess
 import sys
 import tempfile
+import time
 
 from lima_fixture import Lima
 from source_smoke import run_script
@@ -62,11 +70,27 @@ def content(lima, script, args=None):
         lima.send("Marionette:SetContext", {"value": "chrome"})
 
 
+RELAY = Path(__file__).resolve().parents[2] / "services" / "sync-relay" / "relay.py"
+
+
+def start_relay(base):
+    """Lima's relay on a free local port, its database in `base`."""
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+    process = subprocess.Popen([sys.executable, str(RELAY)], env=dict(os.environ, RELAY_DB=str(base / "relay.db"), HOST="127.0.0.1", PORT=str(port)),
+                               stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+    process.stdout.readline()
+    return process, f"http://127.0.0.1:{port}"
+
+
 def start(root, sync_dir, again=None):
     """A Lima in `root`; `again` reopens an earlier one's profile and runtime."""
     root.mkdir()
     lima = Lima(APP, root)
     lima.environment["LIMA_SYNC_DIR"] = str(sync_dir)
+    lima.environment["LIMA_RELAY_URL"] = RELAY_URL
+    lima.environment["LIMA_ICLOUD_ACCOUNT"] = "fixture-account"
     if again:
         lima.profile = again / "profile"
         lima.environment["LIMA_DATA_DIR"] = str(again / "runtime")
@@ -93,6 +117,15 @@ win.gZenPinnedTabManager.addToEssentials(essential);
 const { LimaContainers } = ChromeUtils.importESModule("resource://lima/LimaContainers.sys.mjs");
 LimaContainers.create(win, { label: "Sync Work", rename: false });
 Services.cookies.add("example.com", "/", "lima_sync_secret", "do-not-sync", false, false, false, Date.now() / 1000 + 3600, {}, Ci.nsICookie.SAMESITE_LAX, Ci.nsICookie.SCHEME_HTTPS);
+// Shared with the same container on other Macs, with its sign-ins: a tab and a cookie in it.
+const { LimaSync: Sync } = ChromeUtils.importESModule("resource://lima/LimaSync.sys.mjs");
+const work = [...win.gBrowser.tabGroups].find(group => group.isZenFolder && group.label === "Sync Work");
+const workId = LimaContainers.containerOfFolder(work);
+LimaContainers.openURL(win, "https://example.org/in-container", workId, { background: true });
+Services.cookies.add("example.org", "/", "lima_shared_sid", "shared-sign-in", true, false, false, Date.now() + 3600_000, { userContextId: workId },
+  Ci.nsICookie.SAMESITE_LAX, Ci.nsICookie.SCHEME_HTTPS);
+await call("sync.setKind", { kind: "cookies", on: true });
+await Sync.containerSettings(win, { action: "set", id: workId, choice: { mode: "same", cookies: true } });
 // A learned habit.
 await call("learning.setEnabled", { enabled: true });
 Services.prefs.setBoolPref("lima.learning.enabled", true);
@@ -123,11 +156,23 @@ const { ContextualIdentityService } = ChromeUtils.importESModule("moz-src:///too
 const containers = ContextualIdentityService.getPublicIdentities().map(identity => identity.name);
 const cookies = Services.cookies.getCookiesFromHost("example.com", {}).map(cookie => cookie.name);
 const boosts = await call("learning.commandBoosts", { query: "sync check" });
+// Share the container that came over, with its sign-ins.
+const work = [...win.gBrowser.tabGroups].find(group => group.isZenFolder && group.label === "Sync Work");
+const { LimaContainers } = ChromeUtils.importESModule("resource://lima/LimaContainers.sys.mjs");
+const workId = work ? LimaContainers.containerOfFolder(work) : 0;
+let shared = { tabs: [], cookies: [] };
+if (workId) {
+  await call("sync.setKind", { kind: "cookies", on: true });
+  await LimaSync.containerSettings(win, { action: "set", id: workId, choice: { mode: "same", cookies: true } });
+  await LimaSync.containersChanged(win);
+  await until(() => (work.tabs ?? []).some(tab => tabURL(tab) === "https://example.org/in-container"), 10000);
+  shared = { tabs: (work.tabs ?? []).map(tabURL), cookies: Services.cookies.getCookiesWithOriginAttributes(JSON.stringify({ userContextId: workId })).map(cookie => cookie.name) };
+}
 return {
   theme: Services.prefs.getStringPref("lima.theme", ""), height: Services.prefs.getIntPref("lima.tabs.height", 0),
   allow: Services.prefs.getStringPref("lima.adblock.allow", ""), essentials: essentials(), folder: !!folder,
   pinnedInFolder: !!pinned && pinned.group === folder, pinnedUnloaded: !!pinned && !pinned.linkedPanel ? true : !!pinned?.hasAttribute("pending"),
-  rule: rules.find(([id]) => id === folder?.id)?.[1] ?? null, containers, cookies, boost: boosts["cmd-sync-check"] ?? 0,
+  rule: rules.find(([id]) => id === folder?.id)?.[1] ?? null, containers, cookies, boost: boosts["cmd-sync-check"] ?? 0, workId, shared,
 };
 """
 
@@ -178,8 +223,10 @@ def main(app):
         if not ok:
             problems.append(message)
 
+    global RELAY_URL
     with tempfile.TemporaryDirectory(prefix="lse-", dir="/tmp") as base:
         base = Path(base)
+        relay, RELAY_URL = start_relay(base)
         drive = base / "CloudDocs"
         drive.mkdir()
         sync_dir = drive / "Lima Notebook Sync"
@@ -193,12 +240,12 @@ def main(app):
             check(a["result"].get("sent", 0) >= 6, f"Mac A should send its records: {a['result']}")
             check(a["folder"] and a["pinnedInFolder"], "Mac A's folder holds its pinned tab")
             check(a["status"]["paired"], "Mac A is paired")
-            logs = [path for path in sync_dir.iterdir() if path.name.endswith(".limarecords")]
-            check(len(logs) == 1, f"one records log for Mac A: {[p.name for p in sync_dir.iterdir()]}")
-            for path in sync_dir.iterdir():
-                raw = path.read_bytes()
-                for secret in (b"Sync Folder", b"essential-a", b"pinned-a", b"lima.theme", b"Sync Work", b"example.net", b"do-not-sync", b"cmd-sync-check"):
-                    check(secret not in raw, f"{path.name} holds readable {secret!r}")
+            check(not sync_dir.exists(), "nothing goes to iCloud Drive any more")
+            raw = b"".join(path.read_bytes() for path in base.glob("relay.db*"))
+            check(len(raw) > 4096, "the relay holds Mac A's records")
+            for secret in (b"Sync Folder", b"essential-a", b"pinned-a", b"lima.theme", b"Sync Work", b"example.net", b"do-not-sync", b"cmd-sync-check",
+                           b"shared-sign-in", b"in-container", b"fixture-account"):
+                check(secret not in raw, f"the relay holds readable {secret!r}")
             lima.quit()
             lima = None
 
@@ -212,7 +259,7 @@ def main(app):
             if not joined or "error" in joined:
                 raise RuntimeError(f"joining: {joined}")
             kinds = [entry["kind"] for entry in joined["before"]]
-            check(kinds == ["notebook", "folders", "essentials", "pinned", "folderRules", "settings", "learning", "containers"],
+            check(kinds == ["notebook", "folders", "essentials", "pinned", "folderRules", "settings", "learning", "containers", "cookbook", "containerTabs", "cookies"],
                   f"Settings → Sync should list every kind: {kinds}")
             check(all(entry["disabled"] for entry in joined["before"]), "the switches wait for pairing")
             check(all(not entry["disabled"] for entry in joined["after"]), f"after joining the switches work: {joined['after']}")
@@ -229,6 +276,10 @@ def main(app):
             check("Sync Work" in b["containers"], f"B gets the container: {b['containers']}")
             check("lima_sync_secret" not in b["cookies"], "cookies never sync")
             check(b["boost"] > 0, f"B gets the learned command: {b['boost']}")
+            check(b["workId"], "B has the container")
+            check("https://example.org/in-container" in b["shared"]["tabs"], f"B's shared container gets A's tab: {b['shared']}")
+            check("lima_shared_sid" in b["shared"]["cookies"], f"B's shared container gets A's sign-in: {b['shared']}")
+            check("lima_sync_secret" not in b["shared"]["cookies"], "a cookie outside a shared container never travels")
             # B turns "Lima settings" off, then changes things.
             off = content(lima, SETTINGS_OFF)
             check(off is False, f"the settings switch turns off: {off}")
@@ -252,10 +303,11 @@ def main(app):
         finally:
             if lima is not None and getattr(lima, "process", None) is not None:
                 lima.shut_down()
+            relay.terminate()
     if problems:
         raise SystemExit("sync everything:\n  " + "\n  ".join(problems))
-    print("sync everything: folders, pinned tabs, Essentials, rules, settings, habits and containers went between two Macs, sealed; "
-          "no cookies or security settings; switches and removals held")
+    print("sync everything: folders, pinned tabs, Essentials, rules, settings, habits, containers and a shared container's tab and sign-in "
+          "went between two Macs through the relay, sealed; no other cookies or security settings; switches and removals held")
 
 
 if __name__ == "__main__":

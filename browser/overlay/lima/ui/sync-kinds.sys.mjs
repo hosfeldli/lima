@@ -9,8 +9,9 @@
  * tabs, learned habits) merge instead: items from both Macs stay, in the
  * newer Mac's order, unless one Mac removed them.
  *
- * Never synced: cookies, site data, sign-ins, passwords, history, open tabs
- * that aren't pinned, private windows, and any setting about security or
+ * Never synced: site data, passwords, history, open tabs that aren't pinned
+ * or in a container you share, private windows, the vault, cookies unless
+ * you let a shared container share sign-ins, and any setting about security or
  * privacy (locks, Censor Mode, blocked sites, ad blocking's allow list,
  * Google sign-in, connected apps). */
 
@@ -24,7 +25,12 @@ export const SYNC_KINDS = Object.freeze([
   { id: "learning", title: "Learned habits", detail: "What on-device learning learned, when it's on on both Macs." },
   { id: "containers", title: "Container setup", detail: "Containers' names and colours. Never their cookies, site data or sign-ins." },
   { id: "cookbook", title: "Cookbook", detail: "Your saved recipes, their chapters, drawings, notes and photos." },
+  { id: "containerTabs", title: "Containers you share", detail: "The tabs in each container you choose below. Containers stay out of sync until you choose." },
+  { id: "cookies", title: "Sign-ins in shared containers", detail: "Cookies of the containers you let share sign-ins, sealed, within seconds. Off until you turn it on. Never the vault or private windows." },
 ]);
+
+/** Kinds off until you turn them on (the runtime agrees: RecordSync.offByDefault). */
+export const OFF_BY_DEFAULT = Object.freeze(["cookies"]);
 
 /** Kinds the runtime gathers and applies itself, from its own store. */
 export const RUNTIME_KINDS = Object.freeze(["learning", "cookbook"]);
@@ -149,10 +155,98 @@ export function containerRecords(containers) {
       ...(container.setup ? { setup: container.setup } : {}) } }));
 }
 
+// MARK: Containers you share (Settings → Sync → Containers)
+
+/** How a container syncs. Off by default: a container stays on this Mac. */
+export const CONTAINER_SYNC_MODES = Object.freeze([
+  { id: "off", title: "Only on this Mac" },
+  { id: "same", title: "With the same container on your other Macs" },
+  { id: "other", title: "With another container on your other Macs" },
+  { id: "main", title: "With the main Space on your other Macs" },
+]);
+
+/** The pref holding each container's choice, by userContextId (choices are
+ * this Mac's own; the pref never syncs: NEVER_SYNC has "containers"). */
+export const CONTAINER_SYNC_PREF = "lima.sync.containers";
+
+export function normalizeContainerChoice(choice) {
+  const mode = CONTAINER_SYNC_MODES.some(item => item.id === choice?.mode) ? choice.mode : "off";
+  const target = mode === "other" ? String(choice?.target ?? "").trim().slice(0, 60) : "";
+  return { mode: mode === "other" && !target ? "off" : mode, target, cookies: mode !== "off" && mode !== "main" && choice?.cookies === true };
+}
+
+/** The channel a container's tabs travel on, or null: the same container
+ * by name, another container by its name, or the main Space. Two Macs whose
+ * containers name one channel share its tabs. */
+export function containerChannel(name, choice) {
+  const { mode, target } = normalizeContainerChoice(choice);
+  const own = String(name ?? "").trim();
+  if (mode === "same" && own) return `c:${own.toLowerCase()}`;
+  if (mode === "other") return `c:${target.toLowerCase()}`;
+  if (mode === "main") return "main";
+  return null;
+}
+
+/** Records for the containers you share: one list per channel, merged when
+ * two containers here name one. `containers` is [{ name, choice, tabs }]
+ * with plain tabs ({ url, title }); `main` the main Space's pinned tabs when
+ * this Mac takes part in a main-Space link. Tabs travel without their
+ * container (the other Mac puts them in its own). */
+export function containerTabRecords(containers, main = null) {
+  const byChannel = new Map();
+  const add = (channel, tabs) => {
+    if (!byChannel.has(channel)) byChannel.set(channel, []);
+    byChannel.get(channel).push(...(tabs ?? []).map(tab => ({ url: tab.url, title: tab.title })));
+  };
+  for (const container of containers ?? []) {
+    const channel = containerChannel(container.name, container.choice);
+    if (channel) add(channel, container.tabs);
+  }
+  if (main && !byChannel.has("main")) add("main", main);
+  return [...byChannel].map(([channel, tabs]) => ({ i: channel, v: { items: tabItems(tabs) }, l: true }));
+}
+
+/** Which of this Mac's containers take in a channel's tabs. */
+export function containersForChannel(containers, channel) {
+  return (containers ?? []).filter(container => containerChannel(container.name, container.choice) === channel);
+}
+
+/** A container's cookies as records, on its channel, when it shares sign-ins.
+ * Never the vault, never a private window's cookies, never expired ones. */
+export function cookieRecords(channel, cookies, { now = Date.now(), limit = 3000 } = {}) {
+  if (!channel?.startsWith("c:")) return [];
+  const out = [];
+  for (const cookie of cookies ?? []) {
+    if (!cookie?.host || typeof cookie.name !== "string" || cookie.originAttributes?.privateBrowsingId) continue;
+    const expiry = Number(cookie.expiry) || 0;
+    const ms = expiry && expiry < 1e11 ? expiry * 1000 : expiry;
+    if (!cookie.session && ms && ms <= now) continue;
+    if (String(cookie.value ?? "").length > 8192) continue;
+    const partition = cookie.originAttributes?.partitionKey ?? "";
+    out.push({ i: cookieID(channel, cookie.host, cookie.path || "/", cookie.name, partition), v: {
+      host: String(cookie.host), path: String(cookie.path || "/"), name: cookie.name, value: String(cookie.value ?? ""),
+      secure: !!cookie.secure, httpOnly: !!cookie.httpOnly, session: !!cookie.session, expiry: cookie.session ? 0 : ms,
+      sameSite: cookie.sameSite ?? 0, schemeMap: cookie.schemeMap ?? 0, partitioned: !!cookie.partitioned, ...(partition ? { partitionKey: partition } : {}) } });
+    if (out.length >= limit) break;
+  }
+  return out;
+}
+
+export function cookieID(channel, host, path, name, partition = "") {
+  return [channel, host, path, name, partition].join("\u0001");
+}
+
+export function parseCookieID(id) {
+  const [channel, host, path, name, partition = ""] = String(id).split("\u0001");
+  return { channel, host, path, name, partition };
+}
+
 /** Plain words for Settings → Sync. */
-export function syncStatusText({ paired = false, available = true, otherMacs = 0, lastPull = null } = {}, now = Date.now()) {
-  if (!available) return "Turn on iCloud Drive in System Settings → Apple Account → iCloud to sync between your Macs.";
-  if (!paired) return "Sync is off. Turn it on here, then enter the code on your other Mac.";
+export function syncStatusText({ paired = false, available = true, otherMacs = 0, lastPull = null, reachable = true, migrating = false, problem = null } = {}, now = Date.now()) {
+  if (migrating) return problem ? `Moving sync to Lima's server: ${problem}` : "Moving sync from iCloud Drive to Lima's server…";
+  if (!available) return "Sign in to iCloud on this Mac to sync between your Macs.";
+  if (!paired) return "Sync is off. Turn it on here, then enter the code on your other Mac (signed in to the same iCloud account).";
+  if (!reachable) return "Lima can't reach its sync server right now. Changes wait on this Mac and go when it's back.";
   const macs = otherMacs ? `Syncing with ${otherMacs} other ${otherMacs === 1 ? "Mac" : "Macs"}.` : "On. Enter the code below on your other Mac.";
   if (!lastPull) return macs;
   const minutes = Math.round((now - lastPull) / 60_000);
