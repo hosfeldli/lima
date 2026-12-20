@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { HINT_USES, KEY_HINTS, fanLayout, joinedHint, keyHints, modeView, navShown, siteName, sourceName, stackView } from "../overlay/lima/ui/mini-view.sys.mjs";
+import { HINT_USES, KEY_HINTS, joinedHint, keyHints, modeView, navShown, pageForDigit, pageTooltip, pagesView, siteName, sourceName, stepPage } from "../overlay/lima/ui/mini-view.sys.mjs";
 import { BEHAVIOR, LEVEL, panelBehavior, parseHandle } from "../overlay/lima/ui/mini-panel.sys.mjs";
 
 test("the header shows the site's name, not the address", () => {
@@ -18,11 +18,36 @@ test("back, forward and reload appear only after navigating inside the card", ()
   assert.equal(navShown({ canGoForward: true }), true);
 });
 
-test("pages stack as cards: the one before peeks with +1, at most two peeking", () => {
-  assert.deepEqual(stackView(1), { peeks: 0, badge: "" });
-  assert.deepEqual(stackView(2), { peeks: 1, badge: "+1" });
-  assert.deepEqual(stackView(5), { peeks: 2, badge: "+4" });
-  assert.deepEqual(stackView(0), { peeks: 0, badge: "" });
+test("the pages row shows from two pages, every page in it", () => {
+  assert.deepEqual(pagesView(0), { shown: false, label: "0 pages" });
+  assert.deepEqual(pagesView(1), { shown: false, label: "1 page" });
+  assert.deepEqual(pagesView(2), { shown: true, label: "2 pages" });
+  assert.deepEqual(pagesView(7), { shown: true, label: "7 pages" });
+});
+
+test("⌃Tab and the arrow keys step through the pages, wrapping round", () => {
+  assert.equal(stepPage(0, 3, 1), 1);
+  assert.equal(stepPage(2, 3, 1), 0);
+  assert.equal(stepPage(0, 3, -1), 2);
+  assert.equal(stepPage(5, 3, 0), 2, "an index past the end is the last page");
+  assert.equal(stepPage(0, 0, 1), -1);
+});
+
+test("⌘1–8 pick that page and ⌘9 the last", () => {
+  assert.equal(pageForDigit(1, 3), 0);
+  assert.equal(pageForDigit(3, 3), 2);
+  assert.equal(pageForDigit(4, 3), -1);
+  assert.equal(pageForDigit(9, 3), 2);
+  assert.equal(pageForDigit(9, 12), 11);
+  assert.equal(pageForDigit(0, 3), -1);
+  assert.equal(pageForDigit(1, 0), -1);
+});
+
+test("a page pill's tooltip names the page, its site and its key", () => {
+  assert.equal(pageTooltip({ title: "Q4 plan", spec: "https://docs.example.com/x", index: 0, count: 2 }), "Q4 plan · docs.example.com · ⌘1");
+  assert.equal(pageTooltip({ title: "", spec: "https://example.com/", index: 1, count: 2 }), "example.com · ⌘2");
+  assert.equal(pageTooltip({ title: "Last", spec: "https://a.org/", index: 10, count: 11 }), "Last · a.org · ⌘9");
+  assert.equal(pageTooltip({ title: "Middle", spec: "https://a.org/", index: 9, count: 11 }), "Middle · a.org");
 });
 
 test("the key hints line shows for the first few uses only", () => {
@@ -40,19 +65,6 @@ test("Quick or Kept is always visible, with why it was kept", () => {
   assert.match(modeView("kept", "typing").keepTitle, /typed/);
   assert.match(modeView("kept", "media").keepTitle, /playing/);
   assert.match(modeView("kept").keepTitle, /stays until you close it/);
-});
-
-test("fanned-out cards sit side by side, centred, turned a little", () => {
-  const two = fanLayout(2, 900);
-  assert.equal(two.length, 2);
-  assert.equal(two[0].x, -two[1].x);
-  assert.ok(two[0].rotate < 0 && two[1].rotate > 0);
-  const one = fanLayout(1, 900);
-  assert.deepEqual(one, [{ x: 0, y: 0, rotate: 0 }]);
-  const seven = fanLayout(7, 760);
-  assert.equal(seven.length, 7);
-  assert.ok(new Set(seven.map(place => place.y)).size >= 2, "more than fit go on a second row");
-  assert.deepEqual(fanLayout(0, 900), []);
 });
 
 test("notes name where a page came from", () => {

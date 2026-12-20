@@ -15,8 +15,10 @@
   B4      Save (⌘S) offers Read Later, a folder and a note; Read Later and
           Save to Folder work; Keep glows lime; Open in Lima is outlined and
           moves the page into the main window, whose row flashes lime.
-  B5      a second page stacks on top with "+1"; the peek fans the cards
-          out; a card can be picked or closed there.
+  B5      a second page shows the pages row: every page as a pill, the
+          one you're on selected, the new one flashing; a click, ⌘1–9,
+          ⌃Tab and the arrow keys in the row switch pages, × closes one,
+          + adds one.
   B6      the key hints line shows the first few times only.
   B7      Esc puts a page from another app away into Browsing Rewind,
           listed under From other apps with its app.
@@ -169,23 +171,53 @@ const [base, done] = [arguments[0], arguments[arguments.length - 1]];
   const reader = doc.querySelector('.lima-mini-icon[aria-label="Reader"]');
   out.reader = { present: visible(reader), disabledOnPlainPage: reader.disabled };
 
-  // B5: a second link stacks on top with +1; the peek fans the cards out.
+  // B5: a second link joins the pages row; every way to switch works.
   await LimaMini.open(`${base}/article?t=Long%20read`, { source: slack, external: true });
   await until(() => mini.gBrowser.tabs.length >= 2);
-  await wait(900);
-  const stack = doc.getElementById("lima-mini-stack");
-  out.stack = { shown: visible(stack), badge: doc.querySelector(".lima-mini-peek-count").textContent,
-    reused: all().filter(win => win.limaMini).length === 1, strip: !!doc.getElementById("lima-mini-tabs") };
+  await wait(200);
+  const row = doc.getElementById("lima-mini-pages");
+  const pills = () => [...doc.querySelectorAll(".lima-mini-page")];
+  const selectedURL = () => mini.gBrowser.selectedTab.linkedBrowser.currentURI.spec;
+  const press = init => mini.dispatchEvent(new mini.KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init }));
+  out.stack = { shown: visible(row), pills: pills().length, reused: all().filter(win => win.limaMini).length === 1,
+    selected: pills().map(pill => pill.getAttribute("aria-selected")), titles: pills().map(pill => pill.textContent.trim()),
+    flashed: LimaSignal.of(pills().at(-1)) === "flash" || pills().at(-1)?.getAttribute("lima-signal") === "flash",
+    roles: pills().every(pill => pill.getAttribute("role") === "tab") && doc.querySelector(".lima-mini-pages-list").getAttribute("role") === "tablist",
+    pageBelowRow: doc.getElementById("tabbrowser-tabbox").getBoundingClientRect().top >= row.getBoundingClientRect().bottom - 1 };
+  await wait(700);
   await until(() => !reader.disabled, 60);
   out.reader.enabledOnArticle = !reader.disabled;
-  doc.querySelector("button.lima-mini-peek").click();
-  await until(() => !doc.getElementById("lima-mini-fan").hidden);
-  await wait(400);
-  const cards = () => [...doc.querySelectorAll(".lima-mini-card")];
-  out.stack.fan = { open: visible(doc.getElementById("lima-mini-fan")), cards: cards().length };
-  cards()[0].click();
-  await wait(300);
-  out.stack.picked = doc.getElementById("lima-mini-fan").hidden && mini.gBrowser.selectedTab === [...mini.gBrowser.tabs].find(tab => tab.linkedBrowser.currentURI.spec.includes("/plan"));
+  // Click a pill.
+  pills()[0].click();
+  await wait(200);
+  out.stack.click = selectedURL().includes("/plan") && pills()[0].getAttribute("aria-selected") === "true";
+  // ⌘2, then ⌃Tab wraps round, ⌃⇧Tab back.
+  press({ code: "Digit2", key: "2", metaKey: true });
+  await wait(150);
+  out.stack.cmd2 = selectedURL().includes("/article");
+  press({ code: "Tab", key: "Tab", ctrlKey: true });
+  await wait(150);
+  out.stack.ctrlTab = selectedURL().includes("/plan");
+  press({ code: "Tab", key: "Tab", ctrlKey: true, shiftKey: true });
+  await wait(150);
+  out.stack.ctrlShiftTab = selectedURL().includes("/article");
+  // ⇧⌘\ puts the keyboard in the row; the arrows move, Return picks.
+  press({ code: "Backslash", key: "\\", metaKey: true, shiftKey: true });
+  await wait(100);
+  const focused = doc.activeElement;
+  out.stack.focusRow = !!focused?.classList?.contains("lima-mini-page") && focused.getAttribute("aria-selected") === "true";
+  focused?.dispatchEvent(new mini.KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true, cancelable: true }));
+  await wait(50);
+  doc.activeElement?.dispatchEvent(new mini.KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+  await wait(150);
+  out.stack.arrows = selectedURL().includes("/plan");
+  // + adds a page; its × closes it.
+  doc.querySelector(".lima-mini-pages-add").click();
+  await until(() => pills().length === 3, 30);
+  out.stack.add = pills().length === 3 && pills()[2].getAttribute("aria-selected") === "true";
+  pills()[2].querySelector(".lima-mini-page-close").click();
+  await until(() => pills().length === 2, 30);
+  out.stack.close = pills().length === 2 && cardCount(mini) === 2;
   mini.gBrowser.selectedTab = [...mini.gBrowser.tabs].find(tab => tab.linkedBrowser.currentURI.spec.includes("/article"));
   await wait(300);
   if (!reader.disabled) {
@@ -201,7 +233,7 @@ const [base, done] = [arguments[0], arguments[arguments.length - 1]];
   const topURL = mini.gBrowser.currentURI.spec;
   escapeKey.dispatchEvent(new mini.Event("command"));
   await until(() => cardCount(mini) === 1);
-  out.escape = { popped: cardCount(mini) === 1 && !mini.closed, stackGone: !visible(stack) };
+  out.escape = { popped: cardCount(mini) === 1 && !mini.closed, stackGone: !visible(row) };
   await wait(900);
   const timeline = await LimaBrowsingRewind.timeline(main, { limit: 200 });
   const shelf = fromOtherApps(timeline.entries);
@@ -380,10 +412,12 @@ def main(app, shots=None):
                 problems.append(f"B4: Keep should glow when on and switch back to Quick: {m}")
             # B5
             s = i["stack"]
-            if not (s["shown"] and s["badge"] == "+1" and s["reused"] and not s["strip"]):
-                problems.append(f"B5: a second page stacks with +1, no tab strip: {s}")
-            if not (s["fan"]["open"] and s["fan"]["cards"] == 2 and s["picked"]):
-                problems.append(f"B5: the peek fans the cards out and a card can be picked: {s}")
+            if not (s["shown"] and s["pills"] == 2 and s["reused"] and s["roles"] and s["pageBelowRow"]
+                    and s["selected"] == ["false", "true"] and s["flashed"]):
+                problems.append(f"B5: a second page shows the pages row, the new page selected and flashing: {s}")
+            switching = {key: s[key] for key in ("click", "cmd2", "ctrlTab", "ctrlShiftTab", "focusRow", "arrows", "add", "close")}
+            if not all(switching.values()):
+                problems.append(f"B5: every way to switch pages works: {switching}")
             # B7
             e = i["escape"]
             if not (e["popped"] and e["stackGone"] and e["rewind"] and e["rewind"]["app"] == "Slack"):

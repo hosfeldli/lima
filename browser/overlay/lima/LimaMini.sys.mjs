@@ -21,7 +21,8 @@
  * full address on click or ⌘L), back, forward and reload once you've
  * navigated (swipes and ⌘[ ⌘] always work), Reader, Quick/Keep, Save (⌘S:
  * Read Later, a folder, a note), Open in Lima (⌘O) and a menu for the rest.
- * Several pages stack as cards (LimaMiniStack); a line of key hints shows
+ * Several pages show as a row of page pills under the header
+ * (LimaMiniStack): click one, or ⌘1–9 and ⌃Tab. A line of key hints shows
  * the first few times. */
 
 import { AppConstants } from "resource://gre/modules/AppConstants.sys.mjs";
@@ -303,7 +304,8 @@ export const LimaMini = {
 
   /** Opens `url` (or the quick search) in Mini Lima: a page arriving while
    * one is open goes on top of its cards. `source` stands in for the app a
-   * link came from (tests). */
+   * link came from (tests). A page that arrives while one is open joins its
+   * pages, at the end of the row. */
   async open(url = START, { triggeringPrincipal = system(), external = false, pinned = bool(PREFS.pinned, false), source, userContextId = 0 } = {}) {
     const from = source !== undefined ? source : await sourceOf(external);
     let reusable = bool(PREFS.reuse, true) && miniWindows().find(win => win.limaMiniState && !win.limaMiniState.closing);
@@ -593,18 +595,15 @@ export const LimaMini = {
       win.close();
       if (giveBack) lazy.LimaBridge.request("system.activatePrevious").catch(() => {});
     }
-    /** Esc: the top card goes (to Browsing Rewind), and Mini Lima with the last. */
+    /** Esc: the page you're on goes (to Browsing Rewind), the one after it
+     * (or before it) comes up, and Mini Lima goes with the last. */
     function dismissCard() {
       const cards = cardsOf(gBrowser);
       if (cards.length <= 1) { close(); return; }
-      const top = gBrowser.selectedTab;
-      const below = cards.filter(tab => tab !== top).at(-1);
-      if (below) gBrowser.selectedTab = below;
-      gBrowser.removeTab(top, { animate: false });
+      stack.closePage(gBrowser.selectedTab);
       stack.paint();
     }
     function dismiss(how) {
-      if (how === "escape" && stack.fanOpen) { stack.closeFan(); return; }
       if (safeToDismiss()) { if (how === "escape") dismissCard(); else close(); return; }
       if (how === "escape") showHint(state.dirty ? "This page has your input, so it's kept. ⌘W closes it." : `${modeView("kept", state.keptBy).keepTitle}`);
     }
@@ -733,7 +732,6 @@ export const LimaMini = {
     function openMoreMenu(anchor) {
       menu(anchor, popup => popup.append(
         menuItem("Find in Page…", () => win.gLazyFindCommand("onFindCommand"), { key: "⌘F" }),
-        menuItem("Show All Pages", () => stack.openFan(), { key: "⇧⌘\\" }),
         doc.createXULElement("menuseparator"),
         menuItem("Zoom In", () => win.FullZoom.enlarge(), { key: "⌘+" }),
         menuItem("Zoom Out", () => win.FullZoom.reduce(), { key: "⌘−" }),
@@ -819,7 +817,11 @@ export const LimaMini = {
       if (meta && !event.shiftKey && event.code === "KeyO") { event.preventDefault(); moveToMain(); }
       else if (meta && !event.shiftKey && event.code === "KeyS") { event.preventDefault(); event.stopPropagation(); openSaveMenu(); }
       else if (meta && !event.shiftKey && event.code === "KeyL") { event.preventDefault(); editAddress(); }
-      else if (meta && event.shiftKey && event.code === "Backslash") { event.preventDefault(); stack.fanOpen ? stack.closeFan() : stack.openFan(); }
+      else if (meta && event.shiftKey && event.code === "Backslash") { event.preventDefault(); stack.focusRow(); }
+      // Between pages: ⌘1–9, ⌃Tab and ⌃⇧Tab, ⌘⇧[ and ⌘⇧].
+      else if (meta && !event.shiftKey && /^Digit[1-9]$/.test(event.code)) { if (stack.pick(Number(event.code.slice(5)))) { event.preventDefault(); event.stopPropagation(); } }
+      else if (event.ctrlKey && !event.metaKey && !event.altKey && event.key === "Tab") { if (stack.step(event.shiftKey ? -1 : 1)) { event.preventDefault(); event.stopPropagation(); } }
+      else if (meta && event.shiftKey && (event.code === "BracketLeft" || event.code === "BracketRight")) { if (stack.step(event.code === "BracketRight" ? 1 : -1)) { event.preventDefault(); event.stopPropagation(); } }
       else if (meta && !event.shiftKey && event.code === "KeyT") {
         event.preventDefault();
         gBrowser.selectedTab = gBrowser.addTrustedTab(START);
