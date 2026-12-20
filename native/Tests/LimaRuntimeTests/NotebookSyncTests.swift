@@ -5,11 +5,11 @@ import Testing
 @testable import LimaRuntime
 
 /// Two Macs: their own stores, one shared "iCloud Drive" folder.
-private func mac(_ root: URL, _ name: String, folder: URL) throws -> NotebookSync {
+private func mac(_ root: URL, _ name: String, folder: URL, account: String = "same-account") throws -> NotebookSync {
     let dir = root.appendingPathComponent(name)
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
     let store = try EncryptedStore(directory: dir.appendingPathComponent("store"), keyProvider: FileKeyProvider(url: dir.appendingPathComponent("key")))
-    return NotebookSync(store: store, folder: folder)
+    return NotebookSync(store: store, folder: folder, relay: TestRelays.relay(for: folder, account: account))
 }
 
 private func sandbox() throws -> (root: URL, folder: URL) {
@@ -36,21 +36,32 @@ private func record(_ note: String, _ update: String, title: String? = nil) -> S
     #expect(throws: (any Error).self) { try NotebookSync.open(sealed, NotebookSync.key(NotebookSync.newCode())) }
 }
 
-@Test func aSecondMacJoinsOnlyWithTheFirstMacsCode() async throws {
+@Test func aSecondMacJoinsOnlyWithTheFirstMacsCodeAndTheSameICloudAccount() async throws {
     let (root, folder) = try sandbox()
     defer { try? FileManager.default.removeItem(at: root) }
     let first = try mac(root, "first", folder: folder), second = try mac(root, "second", folder: folder)
+    let stranger = try mac(root, "stranger", folder: folder, account: "someone-else")
     let code = try await first.enable(code: nil)
     // Turning it on again keeps the same code.
     #expect(try await first.enable(code: nil) == code)
-    await #expect(throws: NotebookSyncError.self) { _ = try await second.enable(code: nil) }
-    await #expect(throws: NotebookSyncError.self) { _ = try await second.enable(code: NotebookSync.newCode()) }
+    await #expect(throws: NotebookSyncError.wrongCode) { _ = try await second.enable(code: NotebookSync.newCode()) }
+    await #expect(throws: NotebookSyncError.otherAccount) { _ = try await stranger.enable(code: code) }
     #expect(try await second.enable(code: code.lowercased()) == code)
-    // Nothing in the folder is readable without the code.
-    for name in try FileManager.default.contentsOfDirectory(atPath: folder.path) {
-        let data = try Data(contentsOf: folder.appendingPathComponent(name))
-        #expect(!String(decoding: data, as: UTF8.self).contains("Lima Notebook sync key check"))
-    }
+    // The relay holds nothing readable: not the key check, not the account.
+    let relayed = TestRelays.memory(for: folder).everything
+    #expect(relayed.range(of: Data("Lima sync pairing".utf8)) == nil && relayed.range(of: Data("same-account".utf8)) == nil)
+    #expect(!FileManager.default.fileExists(atPath: folder.path), "nothing goes to iCloud Drive")
+}
+
+@Test func withoutAnICloudAccountAMacCantPair() async throws {
+    let (root, folder) = try sandbox()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = try EncryptedStore(directory: root.appendingPathComponent("s"), keyProvider: FileKeyProvider(url: root.appendingPathComponent("k")))
+    let signedOut = NotebookSync(store: store, folder: folder, relay: SyncRelay(transport: TestRelays.memory(for: folder), account: FixedICloudAccount(answer: .signedOut)))
+    await #expect(throws: NotebookSyncError.noAccount) { _ = try await signedOut.enable(code: nil) }
+    let unchecked = NotebookSync(store: store, folder: folder, relay: SyncRelay(transport: TestRelays.memory(for: folder),
+                                                                                  account: FixedICloudAccount(answer: .unavailable("no entitlement"))))
+    await #expect(throws: NotebookSyncError.accountUnchecked("no entitlement")) { _ = try await unchecked.enable(code: nil) }
 }
 
 @Test func whatOneMacPushesTheOtherPullsOnceAcknowledged() async throws {
@@ -71,32 +82,61 @@ private func record(_ note: String, _ update: String, title: String? = nil) -> S
     #expect(try await second.pull().records.isEmpty)
     try await first.push([record("n1", "BwgJ")])
     #expect(try await second.pull().records.map(\.u) == ["BwgJ"])
-    // The log holds only sealed bytes.
-    let log = try FileManager.default.contentsOfDirectory(atPath: folder.path).first { $0.hasSuffix(".limasync") }!
-    let bytes = String(decoding: try Data(contentsOf: folder.appendingPathComponent(log)), as: UTF8.self)
-    #expect(!bytes.contains("Lisbon") && !bytes.contains("AQID"))
-}
-
-@Test func aLogStillSyncingIsReadUpToItsLastWholeRecordAndCompactionStartsItAgain() async throws {
-    let (root, folder) = try sandbox()
-    defer { try? FileManager.default.removeItem(at: root) }
-    let first = try mac(root, "first", folder: folder), second = try mac(root, "second", folder: folder)
-    let code = try await first.enable(code: nil)
-    _ = try await second.enable(code: code)
-    try await first.push([record("n1", "AQ"), record("n1", "Ag")])
-    let log = folder.appendingPathComponent(try FileManager.default.contentsOfDirectory(atPath: folder.path).first { $0.hasSuffix(".limasync") }!)
-    // iCloud has delivered only part of the second record.
-    let whole = try Data(contentsOf: log)
-    try whole.prefix(whole.count - 5).write(to: log)
-    let partial = try await second.pull()
-    #expect(partial.records.map(\.u) == ["AQ"])
-    try await second.acknowledge(partial.cursors)
-    try whole.write(to: log)
-    #expect(try await second.pull().records.map(\.u) == ["Ag"])
-    try await second.acknowledge(try await second.pull().cursors)
+    // The relay holds only sealed bytes.
+    let relayed = TestRelays.memory(for: folder).everything
+    #expect(relayed.range(of: Data("Lisbon".utf8)) == nil && relayed.range(of: Data("AQID".utf8)) == nil)
     // Compacted: a new generation, read from the start (Yjs ignores what it has).
+    try await second.acknowledge(try await second.pull().cursors)
     try await first.compact([record("n1", "AwQ")])
     #expect(try await second.pull().records.map(\.u) == ["AwQ"])
+    // The relay unreachable: a push fails plainly, and nothing is lost.
+    TestRelays.memory(for: folder).offline = true
+    await #expect(throws: NotebookSyncError.self) { try await first.push([record("n3", "CQ")]) }
+    TestRelays.memory(for: folder).offline = false
+}
+
+/// A Mac's iCloud Drive log, as Lima 6.4 wrote it.
+private func legacyLog(_ records: [SyncRecord], code: String, generation: String = "gen-legacy") throws -> Data {
+    var data = NotebookSync.header(generation: generation)
+    for record in records { data += NotebookSync.frame(try NotebookSync.seal(try JSONEncoder().encode(record), NotebookSync.key(code))) }
+    return data
+}
+
+@Test func macsPairedThroughICloudDriveMoveToTheRelayAndReadWhatsLeftThere() async throws {
+    let (root, folder) = try sandbox()
+    defer { try? FileManager.default.removeItem(at: root) }
+    // Lima 6.4: two Macs paired through iCloud Drive; "old" hasn't updated yet.
+    let code = NotebookSync.newCode()
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    try NotebookSync.seal(NotebookSync.checkText, try NotebookSync.key(code)).write(to: folder.appendingPathComponent("key.check"))
+    let whole = try legacyLog([record("n1", "AQ"), record("n1", "Ag")], code: code)
+    let oldLog = folder.appendingPathComponent("OLD-MAC.limasync")
+    // iCloud has delivered only part of the second record.
+    try whole.prefix(whole.count - 5).write(to: oldLog)
+    let dir = root.appendingPathComponent("updated")
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    let store = try EncryptedStore(directory: dir.appendingPathComponent("store"), keyProvider: FileKeyProvider(url: dir.appendingPathComponent("key")))
+    var saved = NotebookSyncSettings(enabled: true, code: code)
+    saved.cursors = [:]
+    try await store.put(saved, collection: "settings", id: NotebookSync.settingsID)
+    let updated = NotebookSync(store: store, folder: folder, relay: TestRelays.relay(for: folder))
+    // The first pull moves the pairing to the relay, and reads the old Mac's log up to its last whole record.
+    let partial = try await updated.pull()
+    #expect(partial.records.map(\.u) == ["AQ"])
+    #expect(try await updated.settings().relayPaired)
+    try await updated.acknowledge(partial.cursors)
+    try whole.write(to: oldLog)
+    let rest = try await updated.pull()
+    #expect(rest.records.map(\.u) == ["Ag"])
+    try await updated.acknowledge(rest.cursors)
+    // The old Mac updates: it joins the relay pairing with the same code.
+    let old = try mac(root, "old", folder: folder)
+    #expect(try await old.enable(code: code) == code)
+    try await old.push([record("n2", "Aw")])
+    // Every Mac moved: its iCloud Drive log is read no more, and the old files go.
+    try FileManager.default.removeItem(at: oldLog)
+    #expect(try await updated.pull().records.map(\.u) == ["Aw"])
+    #expect(!FileManager.default.fileExists(atPath: folder.appendingPathComponent("key.check").path))
 }
 
 @Test func exportsOpenOnlyWithTheirCode() throws {

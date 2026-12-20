@@ -1,0 +1,45 @@
+# Lima's sync relay on its VM (deploy.sh installs this as
+# /etc/systemd/system/lima-sync-relay.service). Listens on 127.0.0.1:8080
+# only; Caddy in front terminates TLS. No access log is kept anywhere.
+[Unit]
+Description=Lima sync relay (stores and forwards sealed records)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 /opt/lima-sync-relay/relay.py
+Environment=PYTHONUNBUFFERED=1 HOST=127.0.0.1 PORT=8080 PROXY_HOPS=1 RELAY_DB=/var/lib/lima-sync-relay/relay.db
+DynamicUser=yes
+StateDirectory=lima-sync-relay
+StateDirectoryMode=0700
+Restart=always
+RestartSec=2
+# Hardening: nothing but its own state folder is writable; no devices, no
+# privileges, no other users' files, IPv4/IPv6 sockets only.
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+CapabilityBoundingSet=
+MemoryMax=600M
+TasksMax=2600
+LimitNOFILE=8192
+
+[Install]
+WantedBy=multi-user.target

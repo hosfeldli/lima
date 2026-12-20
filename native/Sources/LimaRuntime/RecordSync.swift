@@ -7,10 +7,12 @@ import LimaStorage
 // MARK: Sync between Macs for everything but the Notebook
 //
 // Folders, Essentials, pinned tabs, folder rules, Lima settings, learned
-// habits, the container setup and Cookbook recipes, each a kind of record. Same transport,
-// same pairing and same sealing as Notebook sync (NotebookSync.swift): the
-// iCloud Drive folder, one append-only log per Mac (`<device>.limarecords`),
-// a key derived from the code only your Macs know. Never the Keychain: the
+// habits, the container setup, Cookbook recipes, the containers you chose to
+// share and (only if you turn it on) their sign-ins, each a kind of record.
+// Same transport, same pairing and same sealing as Notebook sync
+// (NotebookSync.swift): Lima's relay (SyncRelay.swift), one append-only log
+// per Mac, a key derived from the code only your Macs know, so the relay
+// sees sealed bytes only. Never the Keychain: the
 // code is kept in Lima's encrypted store, sealed to the Secure Enclave key.
 //
 // A record is { k: kind, i: id, v: value or none, t: when (ms), d: device,
@@ -52,10 +54,28 @@ struct RecordSyncSettings: Codable, Equatable, Sendable {
     var cursors: [String: String] = [:]
     var lastPull: Double?
     var lastPush: Double?
+    /// This Mac's records log on the relay: its generation and size.
+    var generation: String?
+    var logBytes = 0
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        kinds = try container.decodeIfPresent([String: Bool].self, forKey: .kinds) ?? [:]
+        cursors = try container.decodeIfPresent([String: String].self, forKey: .cursors) ?? [:]
+        lastPull = try container.decodeIfPresent(Double.self, forKey: .lastPull)
+        lastPush = try container.decodeIfPresent(Double.self, forKey: .lastPush)
+        generation = try container.decodeIfPresent(String.self, forKey: .generation)
+        logBytes = try container.decodeIfPresent(Int.self, forKey: .logBytes) ?? 0
+    }
 }
 
 actor RecordSync {
-    static let kinds = ["folders", "essentials", "pinned", "folderRules", "settings", "learning", "containers", "cookbook"]
+    static let kinds = ["folders", "essentials", "pinned", "folderRules", "settings", "learning", "containers", "cookbook", "containerTabs", "cookies"]
+    /// Kinds that stay off until you turn them on: sign-ins are the most
+    /// sensitive thing Lima moves.
+    static let offByDefault: Set<String> = ["cookies"]
     static let collection = "syncRecords"
     /// How many Cookbook recipes the last acknowledge changed here.
     private(set) var cookbookAdopted = 0
@@ -106,11 +126,12 @@ actor RecordSync {
     }
 
     /// Kinds are on by default once your Macs are paired; each has a switch.
-    func isOn(_ kind: String) async throws -> Bool { try await settings().kinds[kind] ?? true }
+    /// Kinds are on by default once your Macs are paired (sign-ins aren't); each has a switch.
+    func isOn(_ kind: String) async throws -> Bool { try await settings().kinds[kind] ?? !Self.offByDefault.contains(kind) }
 
-    private func active() async throws -> (device: String, key: SymmetricKey) {
+    private func active() async throws -> (device: String, key: SymmetricKey, credentials: RelayCredentials) {
         guard let code = try await pairing.pairedCode() else { throw NotebookSyncError.off }
-        return (try await pairing.deviceID(), try Self.key(code))
+        return (try await pairing.deviceID(), try Self.key(code), try RelayCredentials(code: code))
     }
 
     private func log(_ device: String) -> URL { folder.appendingPathComponent("\(device)\(Self.logSuffix)") }
@@ -121,17 +142,27 @@ actor RecordSync {
         JournaledFile.recover(journal: journal)
     }
 
-    func status() async throws -> JSONValue {
+    /// Where sync stands. `quick` skips asking the relay how many Macs are
+    /// there (publishing asks often).
+    func status(quick: Bool = false) async throws -> JSONValue {
         let settings = try await settings()
         let code = try await pairing.pairedCode()
         let device = try await pairing.deviceID()
-        let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
-        let others = Set(names.filter { !$0.hasPrefix(".") && !$0.hasPrefix(device) && ($0.hasSuffix(Self.logSuffix) || $0.hasSuffix(".limasync")) }
-            .map { $0.components(separatedBy: ".").first ?? $0 })
+        var others = 0, reachable = true
+        if !quick, let code, let credentials = try? RelayCredentials(code: code) {
+            do {
+                let mine = credentials.handle(device)
+                others = try await pairing.relay.transport.devices(credentials).filter { $0.device != mine }.count
+            } catch { reachable = false }
+        }
         var kinds: [String: JSONValue] = [:]
-        for kind in Self.kinds { kinds[kind] = .bool(settings.kinds[kind] ?? true) }
-        return .object(["paired": .bool(code != nil), "available": .bool(await pairing.available), "code": code.map { .string($0) } ?? .null,
-                        "kinds": .object(kinds), "otherMacs": .number(Double(others.count)),
+        for kind in Self.kinds { kinds[kind] = .bool(settings.kinds[kind] ?? !Self.offByDefault.contains(kind)) }
+        let notebook = try await pairing.settings()
+        return .object(["paired": .bool(code != nil), "available": .bool(true), "reachable": .bool(reachable), "code": code.map { .string($0) } ?? .null,
+                        "kinds": .object(kinds), "otherMacs": .number(Double(others)), "relay": .bool(true),
+                        "connected": .bool(await pairing.relay.connected),
+                        "migrating": .bool(notebook.code != nil && !notebook.relayPaired),
+                        "problem": await pairing.migrationProblem.map { .string($0) } ?? .null,
                         "lastPull": settings.lastPull.map { .number($0) } ?? .null, "lastPush": settings.lastPush.map { .number($0) } ?? .null])
     }
 
@@ -194,10 +225,13 @@ actor RecordSync {
     /// tombstones for ones gone are appended to this Mac's log. Returns how
     /// many were sent.
     @discardableResult
-    func publish(kind: String, items given: [(id: String, value: JSONValue, list: Bool)], now: Date = Date()) async throws -> Int {
+    /// `scope`, when given, limits tombstones to ids starting with one of
+    /// its prefixes: a container you stopped sharing here, or whose sign-ins
+    /// you stopped sharing, isn't deleted on your other Macs.
+    func publish(kind: String, items given: [(id: String, value: JSONValue, list: Bool)], scope: [String]? = nil, now: Date = Date()) async throws -> Int {
         guard Self.kinds.contains(kind) else { throw BridgeError(.badRequest, "Lima doesn't sync that.") }
         guard try await isOn(kind) else { return 0 }
-        let (device, key) = try await active()
+        let (device, key, credentials) = try await active()
         let known = try await table(kind: kind)
         let time = now.timeIntervalSince1970 * 1000
         var changed: [SyncItem] = []
@@ -221,11 +255,12 @@ actor RecordSync {
             if let old { record.t = max(time, old.t + 1) }
             changed.append(record)
         }
-        for (recordKey, old) in known where !present.contains(recordKey) && old.v != nil {
+        for (recordKey, old) in known where !present.contains(recordKey) && old.v != nil
+            && (scope.map { prefixes in prefixes.contains { old.i.hasPrefix($0) } } ?? true) {
             changed.append(SyncItem(k: kind, i: old.i, v: nil, t: max(time, old.t + 1), d: device, l: old.l))
         }
         guard !changed.isEmpty else { return 0 }
-        try await append(changed, device: device, key: key)
+        try await append(changed, device: device, key: key, credentials: credentials)
         for record in changed { try await store.put(record, collection: Self.collection, id: record.key) }
         var settings = try await settings()
         settings.lastPush = time
@@ -233,25 +268,28 @@ actor RecordSync {
         return changed.count
     }
 
-    private func append(_ records: [SyncItem], device: String, key: SymmetricKey) async throws {
-        recoverOnce()
-        let file = log(device)
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        if !FileManager.default.fileExists(atPath: file.path) {
-            try JournaledFile.write(Self.header(), to: file, journal: journal)
+    /// Appends to this Mac's log on the relay. The first time (a new
+    /// pairing, or a Mac moving from iCloud Drive) and past 4 MB, the log is
+    /// rewritten as every record this Mac knows, under a new generation, so
+    /// a Mac that joins later gets the whole state from any one Mac.
+    private func append(_ records: [SyncItem], device: String, key: SymmetricKey, credentials: RelayCredentials) async throws {
+        var settings = try await settings()
+        let seal = { (record: SyncItem) throws -> Data in NotebookSync.frame(try NotebookSync.seal(try JSONEncoder().encode(record), key)) }
+        var frames: [Data]
+        if settings.generation == nil || settings.logBytes > Self.compactAfter {
+            var all = try await table()
+            for record in records { all[record.key] = record }
+            frames = try all.values.sorted { $0.key < $1.key }.map(seal)
+            settings.generation = UUID().uuidString
+            settings.logBytes = 0
+        } else {
+            frames = try records.map(seal)
         }
-        var data = Data()
-        for record in records { data += NotebookSync.frame(try NotebookSync.seal(try JSONEncoder().encode(record), key)) }
-        try JournaledFile.append(data, to: file, journal: journal)
-        // A log past 4 MB is rewritten as one record per id, under a new generation.
-        let size = ((try? FileManager.default.attributesOfItem(atPath: file.path))?[.size] as? Int) ?? 0
-        if size > Self.compactAfter {
-            var compacted = Self.header()
-            for record in try await table().values where record.d == device {
-                compacted += NotebookSync.frame(try NotebookSync.seal(try JSONEncoder().encode(record), key))
-            }
-            try JournaledFile.write(compacted, to: file, journal: journal)
+        let generation = settings.generation!
+        settings.logBytes += try await NotebookSync.relayCall {
+            try await pairing.relay.appendFrames(credentials, channel: "records", device: device, generation: generation, frames: frames)
         }
+        try await save(settings)
     }
 
     static func header() -> Data {
@@ -265,27 +303,13 @@ actor RecordSync {
     /// Mac's table: the ones that changed, for the browser to apply. Nothing
     /// is kept until `acknowledge(token)`.
     func pull() async throws -> (changes: [SyncItem], token: String) {
-        let (device, key) = try await active()
-        recoverOnce()
+        let (device, key, credentials) = try await active()
         let settings = try await settings()
         var cursors = settings.cursors
         var table = try await table()
         var changed = Set<String>()
-        for name in (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? [] {
-            if name.hasPrefix("."), name.hasSuffix("\(Self.logSuffix).icloud") {
-                NotebookSync.requestDownload(folder.appendingPathComponent(name))
-                continue
-            }
-            guard name.hasSuffix(Self.logSuffix) else { continue }
-            let other = String(name.dropLast(Self.logSuffix.count))
-            guard other != device, let data = try? Data(contentsOf: folder.appendingPathComponent(name)),
-                  data.count >= NotebookSync.headerSize, data.prefix(8) == Self.magic else { continue }
-            let generation = String(decoding: data[data.startIndex + 8..<data.startIndex + NotebookSync.headerSize], as: UTF8.self)
-                .trimmingCharacters(in: .whitespaces)
-            let parts = (settings.cursors[other] ?? "").split(separator: ":")
-            let offset = parts.count == 2 && String(parts[0]) == generation ? Int(parts[1]) ?? 0 : 0
-            let (sealed, next) = NotebookSync.records(in: data, from: offset)
-            for box in sealed {
+        func take(_ boxes: [Data]) {
+            for box in boxes {
                 guard let plain = try? NotebookSync.open(box, key), let record = try? JSONDecoder().decode(SyncItem.self, from: plain),
                       Self.kinds.contains(record.k) else { continue }
                 let merged = Self.merge(table[record.key], record)
@@ -294,6 +318,31 @@ actor RecordSync {
                     changed.insert(record.key)
                 }
             }
+        }
+        let mine = credentials.handle(device)
+        let streams = try await NotebookSync.relayCall { try await pairing.relay.readAll(credentials, channel: "records", cursors: settings.cursors) }
+        for stream in streams where stream.device != mine {
+            take(NotebookSync.unframe(stream.frames).records)
+            cursors[stream.device] = "\(stream.generation):\(stream.next)"
+        }
+        // Macs still on iCloud Drive (Lima 6.4 and earlier), until they move.
+        recoverOnce()
+        let moved = Set((try? await pairing.relay.transport.devices(credentials))?.map(\.device) ?? [])
+        for name in (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? [] {
+            if name.hasPrefix("."), name.hasSuffix("\(Self.logSuffix).icloud") {
+                NotebookSync.requestDownload(folder.appendingPathComponent(name))
+                continue
+            }
+            guard name.hasSuffix(Self.logSuffix) else { continue }
+            let other = String(name.dropLast(Self.logSuffix.count))
+            guard other != device, !moved.contains(credentials.handle(other)), let data = try? Data(contentsOf: folder.appendingPathComponent(name)),
+                  data.count >= NotebookSync.headerSize, data.prefix(8) == Self.magic else { continue }
+            let generation = String(decoding: data[data.startIndex + 8..<data.startIndex + NotebookSync.headerSize], as: UTF8.self)
+                .trimmingCharacters(in: .whitespaces)
+            let parts = (settings.cursors[other] ?? "").split(separator: ":")
+            let offset = parts.count == 2 && String(parts[0]) == generation ? Int(parts[1]) ?? 0 : 0
+            let (sealed, next) = NotebookSync.records(in: data, from: offset)
+            take(sealed)
             cursors[other] = "\(generation):\(next)"
         }
         let token = UUID().uuidString
@@ -329,6 +378,9 @@ actor RecordSync {
         for info in try await store.info(collection: Self.collection) { try await store.delete(collection: Self.collection, id: info.id) }
         try await save(RecordSyncSettings())
         try? FileManager.default.removeItem(at: log(try await pairing.deviceID()))
+        if let credentials = try await pairing.credentials() {
+            try? await pairing.relay.transport.forget(credentials, device: credentials.handle(try await pairing.deviceID()))
+        }
     }
 
     // MARK: Learned habits
@@ -391,7 +443,7 @@ extension Runtime {
 
         register("sync.status") { params, context in
             try userOnly(context)
-            return try await sync.status()
+            return try await sync.status(quick: params.bool("quick", default: false))
         }
         // Pairs this Mac (the Notebook's code and key check), without turning the Notebook on.
         register("sync.pair") { [unowned self] params, context in
@@ -423,7 +475,8 @@ extension Runtime {
                     given.append((id, value, item["l"]?.boolValue == true))
                 }
             }
-            let sent = try await syncError { try await sync.publish(kind: kind, items: given) }
+            let scope = params?["scope"]?.arrayValue.map { $0.compactMap(\.stringValue) }
+            let sent = try await syncError { try await sync.publish(kind: kind, items: given, scope: scope) }
             return .object(["sent": .number(Double(sent))])
         }
         register("sync.pull") { params, context in
@@ -438,6 +491,15 @@ extension Runtime {
             let recipes = await sync.cookbookAdopted
             if recipes > 0 { self.broadcast("cookbook.changed", .object(["synced": .number(Double(recipes))])) }
             return .object(["learned": .number(Double(adopted)), "recipes": .number(Double(recipes))])
+        }
+        // What this Mac knows of a kind (ids starting with `prefix`): a
+        // container you just started sharing takes in what's there.
+        register("sync.records") { params, context in
+            try userOnly(context)
+            let kind = try params.string("kind"), prefix = params.optionalString("prefix") ?? ""
+            guard ["containerTabs", "cookies"].contains(kind) else { throw BridgeError(.badRequest, "Lima doesn't list that.") }
+            let items = try await sync.table(kind: kind).values.filter { $0.i.hasPrefix(prefix) && $0.v != nil }.sorted { $0.i < $1.i }
+            return .object(["records": encode(items)])
         }
         register("sync.forget") { params, context in
             try userOnly(context)

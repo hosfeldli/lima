@@ -70,7 +70,7 @@ private func recipe(_ id: String, _ title: String, secret: String = "") -> JSONV
         let dir = root.appendingPathComponent(name)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let store = try EncryptedStore(directory: dir.appendingPathComponent("store"), keyProvider: FileKeyProvider(url: dir.appendingPathComponent("key")))
-        let pairing = NotebookSync(store: store, folder: folder, journal: dir.appendingPathComponent("journal"))
+        let pairing = NotebookSync(store: store, folder: folder, journal: dir.appendingPathComponent("journal"), relay: TestRelays.relay(for: folder))
         return (store, pairing, RecordSync(store: store, pairing: pairing, journal: dir.appendingPathComponent("journal")))
     }
     let a = try mac("a"), b = try mac("b")

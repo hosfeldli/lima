@@ -6,7 +6,7 @@ import Testing
 @testable import LimaRuntime
 
 /// Sync of folders, Essentials, pinned tabs, rules, settings, habits and
-/// containers: two Macs with their own stores and one shared folder.
+/// containers: two Macs with their own stores and one relay.
 private struct Mac {
     let store: EncryptedStore
     let pairing: NotebookSync
@@ -17,7 +17,7 @@ private func mac(_ root: URL, _ name: String, folder: URL) throws -> Mac {
     let dir = root.appendingPathComponent(name)
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
     let store = try EncryptedStore(directory: dir.appendingPathComponent("store"), keyProvider: FileKeyProvider(url: dir.appendingPathComponent("key")))
-    let pairing = NotebookSync(store: store, folder: folder, journal: dir.appendingPathComponent("journal"))
+    let pairing = NotebookSync(store: store, folder: folder, journal: dir.appendingPathComponent("journal"), relay: TestRelays.relay(for: folder))
     return Mac(store: store, pairing: pairing, sync: RecordSync(store: store, pairing: pairing, journal: dir.appendingPathComponent("journal")))
 }
 
@@ -107,11 +107,11 @@ private func exchange(_ mac: Mac, learning: LearningEngine? = nil) async throws 
     #expect(try await b.sync.publish(kind: "settings", items: [("lima.theme", setting("light"), false), ("lima.tabs.height", setting("28"), false)]) == 1)
     #expect(try await exchange(a).map(\.v) == [setting("light")])
 
-    // The shared folder holds no readable values.
-    for name in try FileManager.default.contentsOfDirectory(atPath: a.sync.folder.path) {
-        let data = try Data(contentsOf: a.sync.folder.appendingPathComponent(name))
-        #expect(data.range(of: Data("lima.theme".utf8)) == nil && data.range(of: Data("Recipes".utf8)) == nil, "\(name) is sealed")
-    }
+    // The relay holds no readable values, and nothing went to iCloud Drive.
+    let relayed = TestRelays.memory(for: a.sync.folder).everything
+    #expect(!relayed.isEmpty)
+    #expect(relayed.range(of: Data("lima.theme".utf8)) == nil && relayed.range(of: Data("Recipes".utf8)) == nil, "the relay sees sealed bytes only")
+    #expect(!FileManager.default.fileExists(atPath: a.sync.folder.path))
 }
 
 @Test func twoMacsChangingOneRecordAgreeOnTheLaterChange() async throws {
@@ -156,7 +156,7 @@ private func exchange(_ mac: Mac, learning: LearningEngine? = nil) async throws 
     #expect(try await lone.sync.status()["paired"] == .bool(true))
     // Pairing doesn't turn the Notebook's own sync on.
     #expect(try await lone.pairing.settings().enabled == false)
-    await #expect(throws: BridgeError.self) { try await lone.sync.setKind("cookies", on: true) }
+    await #expect(throws: BridgeError.self) { try await lone.sync.setKind("passwords", on: true) }
 }
 
 @Test func learnedHabitsTravelAndFolderPlacementsFindTheFolderByName() async throws {
@@ -189,4 +189,59 @@ private func exchange(_ mac: Mac, learning: LearningEngine? = nil) async throws 
         #expect(await call(runtime, method, origin: .mcp).error != nil, "\(method) refuses connected apps")
     }
     #expect(await call(runtime, "sync.status").result?["paired"] == .bool(false))
+}
+
+@Test func signInsStayOffUntilTurnedOnAndContainerTabsAreAKind() async throws {
+    let (root, a, b) = try await paired()
+    defer { try? FileManager.default.removeItem(at: root) }
+    #expect(try await a.sync.isOn("cookies") == false, "sign-ins never travel until you turn them on")
+    #expect(try await a.sync.isOn("containerTabs"))
+    let cookie: JSONValue = .object(["host": .string(".example.com"), "name": .string("sid"), "value": .string("secret-session")])
+    #expect(try await a.sync.publish(kind: "cookies", items: [("work\u{1}.example.com\u{1}/\u{1}sid", cookie, false)]) == 0)
+    try await a.sync.setKind("cookies", on: true)
+    try await b.sync.setKind("cookies", on: true)
+    #expect(try await a.sync.publish(kind: "cookies", items: [("work\u{1}.example.com\u{1}/\u{1}sid", cookie, false)]) == 1)
+    #expect(try await exchange(b).first?.v == cookie)
+    #expect(TestRelays.memory(for: a.sync.folder).everything.range(of: Data("secret-session".utf8)) == nil)
+}
+
+@Test func aMacThatJoinsLaterGetsEverythingFromTheFirstLog() async throws {
+    let (root, folder) = try sandbox()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let a = try mac(root, "a", folder: folder)
+    let code = try await a.pairing.pair(code: nil)
+    try await a.sync.publish(kind: "settings", items: [("lima.theme", setting("dark"), false)])
+    try await a.sync.publish(kind: "folders", items: [("Home\u{1}Work", .object(["space": .string("Home")]), false)])
+    let c = try mac(root, "c", folder: folder)
+    _ = try await c.pairing.pair(code: code)
+    #expect(Set(try await exchange(c).map(\.i)) == ["lima.theme", "Home\u{1}Work"])
+}
+
+@Test func whatAPushSaysChangedReachesTheBrowser() async throws {
+    let (root, folder) = try sandbox()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let heard = Heard()
+    let dir = root.appendingPathComponent("b")
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    let a = try mac(root, "a", folder: folder)
+    let code = try await a.pairing.pair(code: nil)
+    let store = try EncryptedStore(directory: dir.appendingPathComponent("store"), keyProvider: FileKeyProvider(url: dir.appendingPathComponent("key")))
+    let relay = SyncRelay(transport: TestRelays.memory(for: folder), account: FixedICloudAccount("same-account")) { event, data in heard.add(event, data) }
+    let pairing = NotebookSync(store: store, folder: folder, journal: dir.appendingPathComponent("journal"), relay: relay)
+    _ = try await pairing.pair(code: code)
+    try await Task.sleep(for: .milliseconds(200))
+    try await a.sync.publish(kind: "settings", items: [("lima.theme", setting("dark"), false)])
+    for _ in 0..<40 where !heard.events.contains(where: { $0 == "records" }) { try await Task.sleep(for: .milliseconds(50)) }
+    #expect(heard.events.contains("records"))
+    await relay.disconnect()
+}
+
+final class Heard: @unchecked Sendable {
+    private let lock = NSLock()
+    private var list: [String] = []
+    var events: [String] { lock.withLock { list } }
+    func add(_ event: String, _ data: JSONValue) {
+        guard event == "sync.remote", let what = data["what"]?.stringValue else { return }
+        lock.withLock { list.append(what) }
+    }
 }

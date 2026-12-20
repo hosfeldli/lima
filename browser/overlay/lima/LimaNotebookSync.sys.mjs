@@ -11,9 +11,10 @@
  *
  * Sync (Settings → Data → "Sync the Notebook between your Macs", off by
  * default): after a note's history moves, what's new goes, sealed with your
- * sync code, to this Mac's log in iCloud Drive (NotebookSync.swift). When
- * the Notebook opens, the other Macs' logs are read and merged by Yjs, and
- * each note that changed is saved. Nothing runs on a timer and nothing runs
+ * sync code, to this Mac's log on Lima's relay (NotebookSync.swift,
+ * SyncRelay.swift), which can't read it. When the Notebook opens, or the
+ * relay says another Mac changed a note, the other Macs' logs are read and
+ * merged by Yjs, and each note that changed is saved. Nothing runs on a timer and nothing runs
  * while Lima is closed. Locked notes never sync. */
 import { parseNote, SCHEMA_SPEC, serializeNote } from "resource://lima/ui/note-format.sys.mjs";
 import { adoptStored, changes, COMPACT_AFTER, fromBase64, keepUntouched, NoteCRDT, toBase64 } from "resource://lima/ui/note-crdt.sys.mjs";
@@ -163,6 +164,13 @@ export const LimaNotebookSync = {
     if (listening) return;
     listening = true;
     lazy.LimaBridge.onEvent(message => {
+      // Lima's relay says another Mac changed a note: merge it in a moment.
+      if (message?.event === "sync.remote" && message.data?.what === "notebook") {
+        lazy.clearTimeout(soon.get("\u0000pull"));
+        soon.set("\u0000pull", lazy.setTimeout(() => { soon.delete("\u0000pull"); this.pull().catch(error => log(`pull: ${error}`)); }, 800));
+      }
+    });
+    lazy.LimaBridge.onEvent(message => {
       if (message?.event !== "notes.changed" || !message.data?.id || message.data.secured) return;
       const id = message.data.id;
       // Saves come in bursts while you type; the editor commits its own first.
@@ -182,13 +190,29 @@ export const LimaNotebookSync = {
     return queued(id, async () => { await adoptNow(id); return true; });
   },
 
-  /** Reads the other Macs' logs and merges them. */
+  /** Reads the other Macs' logs and merges them. A Mac that just moved
+   * from iCloud Drive to Lima's relay first sends every note's state once,
+   * so a Mac that joins later finds the whole Notebook there. */
   async pull() {
     if (!(await enabled())) return { changed: 0 };
+    const status = await call("notes.sync.status").catch(() => ({}));
+    if (status.needsSnapshot) await this.snapshot().catch(error => log(`snapshot: ${error}`));
     const { records, cursors } = await call("notes.sync.pull");
     const changed = await mergeRecords(records);
     await call("notes.sync.ack", { cursors });
     return { changed, records: records.length };
+  },
+
+  /** Every note's whole state as this Mac's log, under a new generation. */
+  async snapshot() {
+    const records = [];
+    for (const note of await call("notes.list")) {
+      if (note.secured || note.trashedAt) continue;
+      const adopted = await queued(note.id, () => adoptNow(note.id));
+      if (adopted) records.push({ n: note.id, u: toBase64(adopted.crdt.state()), t: note.title });
+    }
+    await call("notes.sync.compact", { records });
+    return records.length;
   },
 
   async status() {

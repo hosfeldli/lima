@@ -269,11 +269,23 @@ def helper_grants_from(profile, helper_id, now=None):
     group = team + KEY_GROUP_SUFFIX
     if not group_allowed(group, allowed.get("keychain-access-groups", [])):
         sys.exit(f"error: the helper's provisioning profile doesn't allow the keychain group {group}")
-    return {
+    grants = {
         "com.apple.application-identifier": app_id,
         "com.apple.developer.team-identifier": team,
         "keychain-access-groups": [group],
     }
+    # Sync pairing checks that two Macs share an iCloud account through
+    # CloudKit's user record ID (native/Sources/LimaRuntime/SyncRelay.swift,
+    # `lima-helper.app … icloud-account`). Signed in only when the helper's
+    # profile has the iCloud capability with Lima's container; without it
+    # the helper says "unavailable" and Macs can't pair.
+    container = "iCloud." + helper_id.removesuffix(".helper")
+    if container in allowed.get("com.apple.developer.icloud-container-identifiers", []) and \
+            "CloudKit" in allowed.get("com.apple.developer.icloud-services", []):
+        grants["com.apple.developer.icloud-container-identifiers"] = [container]
+        grants["com.apple.developer.icloud-services"] = ["CloudKit"]
+        grants["com.apple.developer.icloud-container-environment"] = "Production"
+    return grants
 
 
 def helper_profile_grants(app):

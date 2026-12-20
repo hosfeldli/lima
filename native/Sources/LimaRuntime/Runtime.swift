@@ -95,9 +95,11 @@ public final class Runtime: @unchecked Sendable {
     let notebookState = NotebookState()
     /// Notes you chose to show in Spotlight (Spotlight.swift).
     lazy var spotlightNotes = SpotlightNotes(store: store)
+    /// Lima's sync relay: the transport between your Macs (SyncRelay.swift).
+    lazy var syncRelay = SyncRelay.standard { [weak self] event, data in self?.broadcast(event, data) }
     /// The Notebook's CRDT journal, and sync between Macs (off until you turn it on).
     lazy var notebookSync = NotebookSync(store: store, folder: NotebookSync.defaultFolder(),
-                                         journal: paths.data.appendingPathComponent("sync-journal", isDirectory: true))
+                                         journal: paths.data.appendingPathComponent("sync-journal", isDirectory: true), relay: syncRelay)
     /// Folders, Essentials, pinned tabs, rules, settings, habits and containers between Macs (RecordSync.swift).
     lazy var recordSync = RecordSync(store: store, pairing: notebookSync, journal: paths.data.appendingPathComponent("sync-journal", isDirectory: true))
     /// Items shared to Lima from other apps, waiting for the Notebook (ShareInbox.swift).
