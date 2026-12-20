@@ -1202,13 +1202,23 @@ function attachServices(win, dock, rail, spotify, hideSpotify) {
     ...(!privateMode ? [["Browsing Rewind", "history", () => launch("about:lima?view=rewind")]] : []),
     ["Show All History", "history", () => win.PlacesCommandHook.showPlacesOrganizer("History")],
   ]));
-  const more = control("More", "more", () => openUtilities(more, [...Object.keys(extra).filter(id => !privateMode || id === "bookmarks")
-    .map(id => [UTILITY_SHORTCUTS[id], extra[id][0], extra[id][1]]),
-  // Automations, a tool of its own (round 7).
-  ...(!privateMode ? [["Automations", "bolt", () => launch("about:lima?view=automations")]] : []),
-  // Lock Lima (LimaCensor); also ⌘K and ⌃⌘H.
-  lazy.LimaCensor.on ? ["Unlock Lima…", "lock", () => lazy.LimaCensor.set(false, { win })]
-    : ["Lock Lima", "lock", () => lazy.LimaCensor.set(true, { win })]]));
+  // More: the tools that live only here, then any other tool you took out
+  // of the bar. Each can be dragged out of the menu to wherever it should
+  // sit (LimaCustomizeDrag); one of the others can also be chosen to go back.
+  const more = control("More", "more", () => {
+    const { hidden } = layout();
+    const showing = id => (!hidden.has(id) || !!lazy.LimaCustomizeDrag.placedShortcut(doc, id));
+    const allowed = id => !privateMode || ["downloads", "history", "more", "bookmarks"].includes(id);
+    const away = Object.keys(CORE_ICONS).filter(id => allowed(id) && !showing(id));
+    openUtilities(more, [...Object.keys(extra).filter(id => !privateMode || id === "bookmarks")
+      .map(id => [UTILITY_SHORTCUTS[id], extra[id][0], extra[id][1], id]),
+    // Automations, a tool of its own (round 7).
+    ...(!privateMode ? [["Automations", "bolt", () => launch("about:lima?view=automations")]] : []),
+    // Lock Lima (LimaCensor); also ⌘K and ⌃⌘H.
+    lazy.LimaCensor.on ? ["Unlock Lima…", "lock", () => lazy.LimaCensor.set(false, { win })]
+      : ["Lock Lima", "lock", () => lazy.LimaCensor.set(true, { win })]],
+    away.map(id => [UTILITY_SHORTCUTS[id], CORE_ICONS[id], () => lazy.LimaCustomizeDrag.restoreShortcut(win, id), id]));
+  });
   history.setAttribute("aria-haspopup", "menu");
   more.setAttribute("aria-haspopup", "menu");
   const extra = {
@@ -1222,17 +1232,37 @@ function attachServices(win, dock, rail, spotify, hideSpotify) {
   const popup = doc.createElementNS(XUL, "menupopup");
   popup.id = "lima-utility-menu";
   (doc.getElementById("mainPopupSet") ?? doc.documentElement).append(popup);
-  function openUtilities(anchor, actions) {
-    popup.replaceChildren(...actions.map(([label, icon, run]) => {
-      const item = doc.createElementNS(XUL, "menuitem");
-      item.className = "menuitem-iconic lima-menuitem";
-      item.setAttribute("label", label);
-      item.setAttribute("image", MENU_ICON(icon));
-      item.addEventListener("command", run);
-      return item;
-    }));
-    popup.openPopup(anchor, "before_start", 0, 0, false, false);
+  /** A tool's menu, opened from where the tool sits now (above it in the
+   * bar, below it at the top of the sidebar or in the toolbar). Items with
+   * a tool id can be dragged out to place that tool; `away` are tools you
+   * took out, listed under "Add to the bar". */
+  function openUtilities(anchor, actions, away = []) {
+    const item = ([label, icon, run, id]) => {
+      const node = doc.createElementNS(XUL, "menuitem");
+      node.className = "menuitem-iconic lima-menuitem";
+      node.setAttribute("label", label);
+      node.setAttribute("image", MENU_ICON(icon));
+      if (id) {
+        node.setAttribute("data-lima-shortcut", id);
+        node.setAttribute("tooltiptext", "Drag to place it in the bar, the top of the sidebar or the toolbar");
+      }
+      node.addEventListener("command", run);
+      return node;
+    };
+    const nodes = actions.map(item);
+    if (away.length) {
+      const heading = doc.createElementNS(XUL, "menuitem");
+      heading.className = "lima-menu-caption";
+      heading.setAttribute("label", "Add to the bar");
+      heading.disabled = true;
+      nodes.push(doc.createElementNS(XUL, "menuseparator"), heading, ...away.map(item));
+    }
+    popup.replaceChildren(...nodes);
+    popup.openPopup(anchor, lazy.LimaCustomizeDrag.popupPosition(anchor), 0, 0, false, false);
   }
+  // The tools More can bring back once you've taken them out.
+  const CORE_ICONS = { notes: "notebook", downloads: "download", history: "history", tools: "app", inbox: "inbox", calendar: "calendar",
+    spotify: "audio", grammar: "grammar" };
   const buttons = { notes, downloads, history, more, tools, inbox, calendar, spotify, grammar,
     ...Object.fromEntries(Object.entries(extra).map(([id, [icon, run]]) => [id, control(UTILITY_SHORTCUTS[id], icon, run)])) };
 

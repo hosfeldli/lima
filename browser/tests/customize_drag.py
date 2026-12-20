@@ -13,7 +13,14 @@ With real mouse events in the browser window:
 - the keyboard way: the toolbar menu's Move To → Top of Sidebar moves History;
 - after a restart everything is where it was left, and Notes drags back into
   the bar;
-- under Reduce Motion the glow is still.
+- under Reduce Motion the glow is still;
+- dropped out over the page, Notes and Zen's compact-mode button are
+  removed with an Undo toast, and Undo puts them back; More can't be
+  dropped out;
+- More lists a removed tool under "Add to the bar" (and its own tools as
+  draggable items), and choosing it puts it back;
+- moved to the toolbar, More's menu and the Downloads panel open below
+  their buttons; in the bar, above.
 
   python3 browser/tests/customize_drag.py build/Lima.app
 """
@@ -172,6 +179,90 @@ run(async () => {
 });
 """
 
+SPACE_AND_MORE = COMMON + r"""
+run(async () => {
+  await closeSearch();
+  const { LimaCustomizeDrag } = ChromeUtils.importESModule("resource://lima/LimaCustomizeDrag.sys.mjs");
+  Services.prefs.setStringPref("lima.sidebar.barPosition", "bottom");
+  await wait(300);
+  const results = {};
+  const undoLast = async text => {
+    const toast = [...document.querySelectorAll("#lima-toasts .lima-toast")].find(node => node.textContent.includes(text));
+    toast?.querySelector(".lima-toast-undo")?.click();
+    await wait(400);
+    return !!toast;
+  };
+  const inBar = id => !!document.querySelector(`.lima-dock-rail [data-lima-shortcut="${id}"]`);
+  const space = [window.innerWidth * 0.62, window.innerHeight * 0.55];
+  // Notes out into space.
+  const notes = document.querySelector('.lima-dock-rail [data-lima-shortcut="notes"]');
+  const [x, y] = center(notes);
+  mouse("mousedown", x, y);
+  for (let i = 1; i <= 10; i++) { mouse("mousemove", x + (space[0] - x) * i / 10, y + (space[1] - y) * i / 10); await wait(16); }
+  const marked = document.getElementById("lima-drag-ghost")?.hasAttribute("data-remove");
+  mouse("mouseup", ...space, 0);
+  await wait(400);
+  const hidden = JSON.parse(Services.prefs.getStringPref("lima.sidebar.shortcuts", "{}")).hidden ?? [];
+  results.notesOut = { marked, gone: !inBar("notes") && hidden.includes("notes"), toast: await undoLast("Notes removed"), back: inBar("notes") };
+  // Zen's compact-mode button (in the bar since the first run) out and back.
+  const compact = document.getElementById("zen-toggle-compact-mode");
+  results.compactOut = { before: placement("zen-toggle-compact-mode") };
+  if (compact?.checkVisibility()) {
+    await dragTo(compact, space);
+    results.compactOut.after = placement("zen-toggle-compact-mode");
+    results.compactOut.toast = await undoLast("removed");
+    results.compactOut.back = placement("zen-toggle-compact-mode");
+  }
+  // A drop just outside a place only goes back.
+  const rail = document.querySelector(".lima-dock-rail").getBoundingClientRect();
+  const history = document.querySelector('[data-lima-shortcut="history"]');
+  const near = [rail.left + rail.width / 2, rail.top - 16];
+  const before = placement("lima-shortcut-history");
+  await dragTo(document.querySelector('.lima-dock-rail [data-lima-shortcut="more"]'), space);
+  results.moreKept = inBar("more");
+  if (history) await dragTo(history, near);
+  results.nearKept = !!history && placement("lima-shortcut-history") === before && !!document.querySelector('[data-lima-shortcut="history"]');
+  // More lists what you took out, and choosing it puts it back.
+  LimaCustomizeDrag.remove(window, "notes");
+  await wait(200);
+  const more = document.querySelector('.lima-dock-rail [data-lima-shortcut="more"]');
+  const menu = document.getElementById("lima-utility-menu");
+  const shown = new Promise(resolve => menu.addEventListener("popupshown", resolve, { once: true }));
+  more.click();
+  await Promise.race([shown, wait(2000)]);
+  const items = [...menu.children];
+  const back = items.find(item => item.getAttribute("data-lima-shortcut") === "notes");
+  const moreBox = more.getBoundingClientRect(), menuBox = menu.getBoundingClientRect();
+  results.more = { addHeading: items.some(item => item.getAttribute("label") === "Add to the bar"), listed: !!back,
+    draggable: items.filter(item => item.hasAttribute("data-lima-shortcut")).length >= 6, above: menuBox.bottom <= moreBox.top + 2,
+    position: LimaCustomizeDrag.popupPosition(more) };
+  back?.doCommand();
+  menu.hidePopup();
+  await wait(300);
+  results.more.restored = inBar("notes");
+  // In the toolbar, More's menu and Downloads open below their buttons.
+  LimaCustomizeDrag.move(window, "more", "toolbar");
+  LimaCustomizeDrag.move(window, "downloads", "toolbar");
+  await wait(400);
+  const moreThere = document.querySelector('#nav-bar [data-lima-shortcut="more"]');
+  const downloads = document.querySelector('#nav-bar [data-lima-shortcut="downloads"]');
+  results.toolbar = { more: LimaCustomizeDrag.popupPosition(moreThere), place: LimaCustomizeDrag.placeOf(downloads) };
+  window.limaDownloads.toggle(true);
+  await wait(300);
+  const panel = window.limaDownloads.panel, panelBox = panel.getBoundingClientRect(), buttonBox = downloads.getBoundingClientRect();
+  results.toolbar.panel = { place: panel.dataset.place, below: panelBox.top >= buttonBox.bottom, inside: panelBox.right <= window.innerWidth && panelBox.left >= 0 };
+  window.limaDownloads.toggle(false);
+  LimaCustomizeDrag.move(window, "downloads", "bar");
+  LimaCustomizeDrag.move(window, "more", "bar");
+  await wait(300);
+  window.limaDownloads.toggle(true);
+  await wait(200);
+  results.toolbar.home = window.limaDownloads.panel.dataset.place;
+  window.limaDownloads.toggle(false);
+  return results;
+});
+"""
+
 
 def check(failures, ok, label):
     print(("ok   " if ok else "FAIL ") + label)
@@ -224,6 +315,27 @@ def main(app):
                   f"under Reduce Motion the places glow without animating ({after['reducedAnimations']})")
             back = after["back"]
             check(failures, back["placement"] is None and back["inBar"] and back["first"] == "notes", f"Notes dragged back into the bar, first ({back})")
+
+            space = run_script(lima.send, "chrome", SPACE_AND_MORE)
+            print(json.dumps(space, indent=2))
+            if "error" in space:
+                raise RuntimeError(space)
+            out = space["notesOut"]
+            check(failures, out["marked"] and out["gone"] and out["toast"] and out["back"], f"Notes dropped into space is removed, and Undo brings it back ({out})")
+            compact = space["compactOut"]
+            check(failures, compact.get("after") is None and compact.get("toast") and compact.get("back") == compact["before"],
+                  f"Zen's button dropped into space is removed, and Undo puts it back ({compact})")
+            check(failures, space["moreKept"], "More can't be dropped out")
+            check(failures, space["nearKept"], "a drop just outside a place changes nothing")
+            more = space["more"]
+            check(failures, more["addHeading"] and more["listed"] and more["draggable"] and more["restored"],
+                  f"More lists a removed tool under Add to the bar and puts it back ({more})")
+            check(failures, more["above"] and more["position"] == "before_start", "More's menu opens above it in the bottom bar")
+            toolbar = space["toolbar"]
+            check(failures, toolbar["more"] in ("after_start", "after_end") and toolbar["place"] == "toolbar", f"in the toolbar, More opens below it ({toolbar})")
+            check(failures, toolbar["panel"]["place"] == "toolbar" and toolbar["panel"]["below"] and toolbar["panel"]["inside"],
+                  "in the toolbar, Downloads opens as a popover below its button")
+            check(failures, toolbar["home"] == "bar", "back in the bar, Downloads opens above the dock again")
         finally:
             if getattr(lima, "process", None) is not None:
                 lima.shut_down()

@@ -383,3 +383,33 @@ menuitem[_moz-menuactive][image$="/trash.svg"] > .menu-iconic-left > .menu-iconi
   #lima-search[lima-grow] { animation: none; }
   :root[lima-window] { --zen-active-tab-scale: 1 !important; }
 }
+
+/* Where a tool opens follows where it sits (LimaCustomizeDrag.placePanel):
+   Downloads at the top of the sidebar or in the toolbar is a popover below
+   its button, growing down from it, instead of a panel above the dock. */
+.lima-downloads-panel:is([data-place="top"], [data-place="toolbar"]) {
+  position: fixed; z-index: 2147482000; max-block-size: min(440px, 70vh);
+  transform-origin: 50% 0;
+}
+:root[lima-bar-top] .lima-downloads-panel[data-place="bar"] {
+  position: fixed; z-index: 2147482000; transform-origin: 50% 0;
+}
+
+/* A tool dragged out into space (LimaCustomizeDrag): the ghost fades and
+   wears a minus, so letting go there plainly takes it away. */
+#lima-drag-ghost[data-remove] { opacity: .55; scale: .92; transition: opacity 120ms var(--lima-ease), scale 120ms var(--lima-ease); }
+#lima-drag-ghost[data-remove]::after {
+  content: ""; position: absolute; inset: -5px -5px auto auto; inline-size: 14px; block-size: 14px; border-radius: 50%;
+  background: var(--lima-error) url("resource://lima-ui/icons/minus.svg") center / 10px no-repeat;
+  -moz-context-properties: stroke; stroke: var(--lima-accent-contrast);
+}
+/* Tools in More can be dragged out; its "Add to the bar" heading is a label. */
+#lima-utility-menu > menuitem[data-lima-shortcut] { cursor: grab; }
+#lima-utility-menu > .lima-menu-caption { font-size: var(--lima-text-section); opacity: .7; }
+@media (prefers-reduced-motion: reduce) { #lima-drag-ghost[data-remove] { scale: none; transition: none; } }
+
+/* Spacing: tools in the bar and at the top of the sidebar sit on one even
+   2 px rhythm, and pressing one gives a little, as rows do. */
+:root[lima-window] .lima-dock-rail { column-gap: 2px; }
+:root[lima-window] :is(.lima-dock-rail, .lima-shortcut-item) > button { transition: background-color 80ms var(--lima-ease), scale 80ms var(--lima-ease); }
+:root[lima-window] :is(.lima-dock-rail, .lima-shortcut-item) > button:hover .lima-glyph { opacity: 1; }
