@@ -68,3 +68,27 @@ test("text in the sidebar and on Lima's pages meets WCAG AA in light and dark", 
 test("no colour token repeats a hard-coded fallback", () => {
   for (const sheet of SHEETS) assert.doesNotMatch(read(sheet), /var\(--lima-[a-z0-9-]+,\s*#[0-9a-fA-F]{3,8}\)/, sheet);
 });
+
+// One missing "}" makes every rule after it part of the one before, so the
+// rest of the sheet silently stops applying (a merge once did this to Today's
+// greeting). Every stylesheet Lima ships closes what it opens.
+test("every overlay and Lima-page stylesheet closes every brace it opens", async () => {
+  const { readdirSync } = await import("node:fs");
+  const sheets = [
+    ...readdirSync(overlay).filter(name => name.endsWith(".css")),
+    ...readdirSync(new URL("ui/", overlay)).filter(name => name.endsWith(".css")).map(name => `ui/${name}`),
+  ];
+  assert.ok(sheets.length > 10, sheets);
+  for (const name of sheets) {
+    const text = read(name).replace(/\/\*[\s\S]*?\*\//g, "").replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'/g, "\"\"");
+    let depth = 0;
+    let line = 1;
+    for (const char of text) {
+      if (char === "\n") line++;
+      else if (char === "{") depth++;
+      else if (char === "}") depth--;
+      assert.ok(depth >= 0, `${name}: a "}" closes nothing near line ${line}`);
+    }
+    assert.equal(depth, 0, `${name}: ${depth} "{" never closed`);
+  }
+});
