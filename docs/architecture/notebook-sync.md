@@ -1,6 +1,6 @@
 # The Notebook's CRDT and sync between Macs
 
-Each note keeps a Yjs document beside its Markdown. Edits are conflict-free, an edit that reached the journal survives a crash before its save, a save that crosses another one merges, and, if you turn it on, your Macs share the history end-to-end encrypted through iCloud Drive. The note format doesn't change: Markdown stays what's stored, searched, exported and read by every other part of Lima.
+Each note keeps a Yjs document beside its Markdown. Edits are conflict-free, an edit that reached the journal survives a crash before its save, a save that crosses another one merges, and, if you turn it on, your Macs share the history end-to-end encrypted through Lima's relay (`sync-relay.md`). The note format doesn't change: Markdown stays what's stored, searched, exported and read by every other part of Lima.
 
 ## Pieces
 
@@ -10,7 +10,7 @@ Each note keeps a Yjs document beside its Markdown. Edits are conflict-free, an 
 | `ui/note-crdt.sys.mjs` | pure, Node-tested | `NoteCRDT` (record a ProseMirror document into a Y.XmlFragment with `updateYFragment`, apply updates, back to a document), `seedUpdate`, `adoptStored`, `keepUntouched`, `changedRange` |
 | The editor's state layer | `ui/note-editor.js` (`crdtLog`) | Records your edits as *pending*, commits them when their save lands, merges a crossing save, offers edits a crash left |
 | `LimaNotebookSync.sys.mjs` | chrome | The journal's one owner (seeds it, commits, records changes made elsewhere), one queue per note; sync push, pull, export and import |
-| `NotebookSync.swift` | runtime | The sealed journal (`noteCRDT` collection of the encrypted store), sync settings, the logs in iCloud Drive, sealing and the code |
+| `NotebookSync.swift` | runtime | The sealed journal (`noteCRDT` collection of the encrypted store), sync settings, the logs on the relay (and the old iCloud Drive ones while Macs move), sealing and the code |
 | Settings → Data & Backup → Notebook sync | `ui/views.js` | The switch (off by default), the code, Join, Export and Import |
 
 ## The journal
@@ -41,8 +41,8 @@ Measured in Node on a 95,000-word note: seeding 165 ms once per note (in the bro
 ## Sync
 
 - **Off by default.** Settings → Data & Backup → "Sync the Notebook between your Macs". The first Mac gets a 26-character code (Crockford base32, 128 random bits, shown in groups); the next Mac joins with it. A wrong code is refused; a second "first Mac" is refused and asked for the code.
-- **Where:** `~/Library/Mobile Documents/com~apple~CloudDocs/Lima Notebook Sync/` (iCloud Drive). One append-only log per Mac (`<device>.limasync`), so two Macs never write one file, plus `key.check`. `LIMA_SYNC_DIR` overrides the folder for tests.
-- **Sealing:** key = HKDF-SHA256(code, salt "Lima Notebook Sync v1", info "notebook-sync"); every record (`{ n: note id, u: Yjs update, t: title, a: time, d: device }`) is a ChaChaPoly box, length-prefixed. The log's header holds a generation, so a compacted log (one record per note, past 4 MB) is read again from the start; Yjs ignores what it already has. A record sealed with another key is skipped. Apple sees encrypted bytes, sizes and times. The code is kept in the encrypted store, sealed to the Secure Enclave key, so Settings can show it again for your next Mac.
+- **Where:** Lima's relay (`sync-relay.md`), the `notebook` channel: one append-only log per Mac, so two Macs never write one log. Lima 6.4 and earlier used `~/Library/Mobile Documents/com~apple~CloudDocs/Lima Notebook Sync/`; it's still read, and then retired, while Macs move. A Mac that just moved sends every note's state once (`needsSnapshot`). `LIMA_SYNC_DIR` overrides the old folder and `LIMA_RELAY_URL` the relay for tests. Only Macs on the same iCloud account pair.
+- **Sealing:** key = HKDF-SHA256(code, salt "Lima Notebook Sync v1", info "notebook-sync"); every record (`{ n: note id, u: Yjs update, t: title, a: time, d: device }`) is a ChaChaPoly box, length-prefixed. The log's header holds a generation, so a compacted log (one record per note, past 4 MB) is read again from the start; Yjs ignores what it already has. A record sealed with another key is skipped. The relay sees encrypted bytes, sizes and times. The code is kept in the encrypted store, sealed to the Secure Enclave key, so Settings can show it again for your next Mac.
 - **When:** after a note's history moves (600 ms after a save), what's new since `pushed` is appended. The other Macs' logs are read when the Notebook opens (`renderIndex`) and when sync is turned on, merged per note by Yjs, and each changed note is saved (`author: user`). A note another Mac made is created here under its id (`notes.sync.adopt`). Reading advances only after the merge (`notes.sync.ack`), so a failed merge loses nothing. No timers; nothing runs while Lima is closed.
 - **Partly synced files:** a log iCloud is still delivering may end inside a record; it's read up to the last whole one. An evicted log (`.x.limasync.icloud`) is requested with `brctl download`.
 - **Never synced:** locked notes, canvases, attachments' bytes (a note's text links to them; images in notes stay on the Mac that has them), note folders (the bookmarks tree) and tags beyond what the note's Markdown says.
@@ -54,7 +54,7 @@ Lima is signed with Developer ID and has no provisioning profile. Tried and conf
 
 | Approach | Needs | Under Developer ID today |
 |---|---|---|
-| **A file in the user's iCloud Drive folder** (this design) | Nothing: a non-sandboxed app may read and write `~/Library/Mobile Documents/com~apple~CloudDocs` like any folder; `bird` syncs it | **Works.** Notes: macOS 15 and later may show a one-time "Lima would like to access files in iCloud Drive" prompt the first time (it can't be tested headless; see below). If iCloud Drive is off the folder doesn't exist, and Settings says to turn it on |
+| **A file in the user's iCloud Drive folder** (Lima 6.4 and earlier; superseded by the relay) | Nothing: a non-sandboxed app may read and write `~/Library/Mobile Documents/com~apple~CloudDocs` like any folder; `bird` syncs it | **Works.** Notes: macOS 15 and later may show a one-time "Lima would like to access files in iCloud Drive" prompt the first time (it can't be tested headless; see below). If iCloud Drive is off the folder doesn't exist, and Settings says to turn it on |
 | `NSFileManager` ubiquity container (`URLForUbiquityContainerIdentifier`, `NSMetadataQuery`, `startDownloadingUbiquitousItem`) | `com.apple.developer.icloud-container-identifiers`, `com.apple.developer.ubiquity-container-identifiers`, `com.apple.developer.icloud-services = CloudDocuments` | Restricted entitlements: AMFI kills a Developer ID app that claims them without a matching embedded provisioning profile |
 | CloudKit (`CKContainer`, private database, `CKSyncEngine`) | The same entitlements with `CloudKit`, an iCloud container (`iCloud.dev.lima.browser`) and a provisioning profile | Possible for Developer ID: Apple issues *Developer ID* provisioning profiles with iCloud (CloudKit) capability. Not done: it needs the profile, below |
 
@@ -70,4 +70,4 @@ python3 browser/tests/notebook_sync.py build/Lima.app    # journal, crossing-sav
 python3 browser/tests/notes_editor.py build/Lima.app     # the editor's round trip and typing budget with the journal on
 ```
 
-**Needs a person:** two physical Macs on one Apple Account with real iCloud Drive (the tests use a stand-in folder), the possible iCloud Drive access prompt on macOS 15+, and an evicted log being fetched back.
+**Needs a person:** two physical Macs on one Apple Account with the helper's iCloud profile and a deployed relay, and a Mac moving from the old iCloud Drive folder.

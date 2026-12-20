@@ -460,6 +460,7 @@ let lastPull = 0;
 let running = null;
 let applying = false;
 let appliedAt = 0;
+let containersQueue = Promise.resolve();
 
 export const LimaSync = {
   containerSetup: defaultContainerSetup,
@@ -521,7 +522,13 @@ export const LimaSync = {
 
   /** You changed a container's choice: take in what your other Macs
    * already share on its channel, then send. */
-  async containersChanged(win = mainWindow()) {
+  containersChanged(win = mainWindow()) {
+    // One at a time, so two quick changes don't open a tab twice.
+    containersQueue = containersQueue.then(() => this.takeInShared(win), () => this.takeInShared(win));
+    return containersQueue;
+  },
+
+  async takeInShared(win) {
     const status = await call("sync.status", { quick: true });
     if (!status.paired || !win) return;
     applying = true;
