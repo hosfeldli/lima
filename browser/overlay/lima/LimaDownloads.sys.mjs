@@ -21,6 +21,7 @@ ChromeUtils.defineESModuleGetters(lazy, {
   FileUtils: "resource://gre/modules/FileUtils.sys.mjs",
   PrivateBrowsingUtils: "resource://gre/modules/PrivateBrowsingUtils.sys.mjs",
   LimaBridge: "resource://lima/LimaBridge.sys.mjs",
+  LimaCustomizeDrag: "resource://lima/LimaCustomizeDrag.sys.mjs",
   LimaNotebook: "resource://lima/LimaNotebook.sys.mjs",
 });
 
@@ -185,7 +186,8 @@ export const LimaDownloads = {
           glyph(doc, "folder"))),
       list, empty);
     const toast = el(doc, "div", { class: "lima-download-toast", hidden: true, role: "status" });
-    (dock.querySelector("#lima-dock-float") ?? dock.querySelector("#lima-dock-main"))?.prepend(panel, toast);
+    const home = dock.querySelector("#lima-dock-float") ?? dock.querySelector("#lima-dock-main");
+    home?.prepend(panel, toast);
 
     const rows = new Map();
     const rates = new WeakMap();
@@ -199,6 +201,9 @@ export const LimaDownloads = {
     let wasActive = false;
 
     function toggle(open = panel.hidden) {
+      // It opens from where the button sits now: above the dock from the
+      // bar, as a popover below it at the top of the sidebar or in the toolbar.
+      if (open) lazy.LimaCustomizeDrag.placePanel(panel, button, home);
       panel.hidden = !open;
       button.setAttribute("aria-expanded", String(open));
       // Times and speeds move while the panel is open; closed, nothing ticks.

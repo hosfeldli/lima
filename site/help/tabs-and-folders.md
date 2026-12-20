@@ -1,22 +1,25 @@
 ---
 title: Tabs and folders
-summary: Essentials, pinned tabs, folders and temporary tabs, and how to move between them.
+summary: The Shelf, pinned tabs, folders and temporary tabs, and how to move between them.
 ---
 Lima's sidebar has five kinds of things, from top to bottom. The first three are kept; tabs and groups are temporary.
 
 | | What it's for | Kept? |
 | --- | --- | --- |
-| Essentials | A few sites you use all the time, shown as tiles | Yes |
+| The Shelf | A few sites you use all the time, shown as tiles | Yes |
 | Pinned tabs | Single pages you always want open | Yes |
 | Folders | Pages that belong together, such as a project or a trip | Yes |
 | Tabs | Everything else you open | Temporary |
 | Groups | Related temporary tabs, gathered by you or by Cleanup | Temporary |
 
-Temporary tabs are what [Clear All](/help/clear-all-and-cleanup) closes. Essentials, pinned tabs and folders stay.
+Temporary tabs are what [Clear All](/help/clear-all-and-cleanup) closes. The Shelf, pinned tabs and folders stay.
 
 ## Keep a tab
 - **Pin it:** right-click the tab and choose **Pin Tab**, or drag it above the Tabs header.
-- **Add it to Essentials:** right-click the tab and choose **Add to Essentials**, or drag it into the tiles at the top.
+- **Put it on the Shelf:** right-click the tab and choose **Add to Shelf**, or drag it into the tiles at the top. (Zen, which Lima is built on, calls the Shelf "Essentials".)
+
+## Arrange the Shelf
+Drag a tile to move it along the Shelf. To group tiles, right-click the first tile of a group and choose **Arrange Shelf → Start a New Row Here**: it and the tiles after it begin a new row, so you can keep, say, a row for work and a row for home. **Join the Row Above** puts it back. **Sort by Name**, **Sort by Site** and **Sort by Recent Use** in the same menu (or "sort shelf" in Lima Search) put the tiles in order within each row. Every change shows a message with **Undo**, and rows stay after Lima restarts.
 
 ## Make a folder
 1. Select the tabs you want (⌘-click or ⇧-click to select several).
@@ -78,7 +81,9 @@ Use ⌘1 to ⌘8 for the first tabs, ⌘9 for the last, and ⌃Tab or ⌃⇧Tab 
 ## What a tab row shows
 A row shows at most one small sign at its end, the most important first: a camera, microphone or screen in green while the page is in a call, the sound button while it plays, a small spinner in the icon's place while it loads, and a clock when it's just back from snooze (it glows lime until you look at it). Nothing on a tab says an AI app looked at it; Settings → Integrations lists what each app looked at, by site. An unloaded tab is a little dimmer. Point at the row (or select it) and its close button takes the sign's place. A title too long for the row keeps its end, such as the site's name or a file's extension, and loses its middle.
 
-**Folder colour strips:** give a folder a colour (right-click → **Folder Color**) and turn on **Show a thin colour strip beside coloured folders and their tabs** in Settings → Appearance → Advanced, and the folder and its tabs carry a thin edge in that colour, so a long sidebar scans at a glance.
+**Folder colours:** right-click a folder and choose **Folder Color** (red, orange, yellow, green, teal, blue, purple, pink or grey). The folder's row takes a soft tint of the colour and its icon the colour itself, so a long sidebar scans at a glance. Folders inside it take the same colour, a shade lighter, until you give one a colour of its own; **Same as …** at the top of a subfolder's list goes back to its parent's. For a stronger mark, turn on **Show a thin colour strip beside coloured folders' tabs** in Settings → Appearance → Advanced, and each tab in a coloured folder carries a thin edge in that colour too.
+
+**Folder icons:** **Change Icon…** opens the icon picker with Lima's own line icons first (a briefcase, a book, a heart, music, a cart, a plane, a leaf and more), then Zen's icons and every emoji.
 
 ## Learned folder suggestions
 With **Learn from how I organize** on, a new tab that looks like ones you usually file shows a small question once its page loads, such as "Move to Development?". Click **Move** to file it; anything else leaves it where it is. Lima never moves a tab by itself, asks about a site at most once a day, and never in a private window.
@@ -104,7 +109,7 @@ If the page in front crashes, Lima reloads that one tab and says **This page cra
 On a Mac with a Force Touch trackpad, you feel a light tap when a tab snaps into a folder, a group forms or a split view locks in. It follows **Force Click and haptic feedback** in System Settings → Trackpad.
 
 ## When you restart
-Your Essentials, pinned tabs, folders, temporary tabs and split views come back when you quit and open Lima again. Lima opens on a new tab, as Zen does; to open on the tab you were on, turn on **Open on the tab you were on, instead of a new tab** in Settings → General.
+Your Shelf, pinned tabs, folders, temporary tabs and split views come back when you quit and open Lima again. Lima opens on a new tab, as Zen does; to open on the tab you were on, turn on **Open on the tab you were on, instead of a new tab** in Settings → General.
 
 ## Handoff to your iPhone or iPad
 Turn on **Let your iPhone and iPad pick up the page you're on** in Settings → Browsing → Advanced. While you're using Lima, the page in your front window then appears in the app switcher (or Dock) of your iPhone and iPad signed in to the same Apple Account, and opens there in Safari. Private windows and Lima's own pages are never offered. Handoff must be on in System Settings → General → AirDrop & Handoff on both devices. Pages handed off from your iPhone or iPad open in Lima when it's your default browser.
@@ -119,7 +124,7 @@ Give a site a short word, such as `gh` for github.com, and type just that word i
 To compare two pages side by side, right-click a tab in a split view and choose **Scroll Together**, or use **Scroll Split View Together** in Lima Search. Scrolling one page then scrolls the other by the same distance. Choose **Stop Scrolling Together** to scroll them separately again. It lasts as long as the split, and comes back after you quit and reopen Lima.
 
 ## Tab previews
-Turn on **Tab Previews** (Settings → Appearance, or "tab previews" in Lima Search) to see a picture of a tab when the pointer rests on it. An unloaded tab shows the picture Lima kept the last time you saw it, so it stays unloaded. Under the title, one small line says when you last looked at the tab, how much energy its page is using (low, some or high, from your Mac's own counters) and whether it just came back from snooze. Private windows don't show pictures of unloaded tabs.
+Turn on **Tab Previews** (Settings → Appearance, or "tab previews" in Lima Search) to see a picture of a tab when the pointer rests on it. As you leave a tab, Lima keeps one small picture of it as it was, so every tab you've looked at has a preview, even after it unloads, and showing it never loads the tab. Lima Search and Recent tabs use the same pictures. They stay in memory only (a few hundred at most), go when you close the tab or clear History, and are never kept for private windows, the vault, sites you exclude, or sign-in, bank, mail, health or checkout pages. Under the title, one small line says when you last looked at the tab, how much energy its page is using (low, some or high, from your Mac's own counters) and whether it just came back from snooze. Private windows don't show pictures of unloaded tabs.
 
 ## Site settings
 The site controls at the end of the address field show the site's permissions. Its ⋯ menu has **Reset Site Settings**, which puts this site's permissions, zoom and search-page cleanup back to their defaults, with Undo. Cookies and site data stay; **Clear Cookies and Site Data** in the same menu removes them. **Reset Site Settings** is in Lima Search too.

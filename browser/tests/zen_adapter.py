@@ -70,6 +70,64 @@ const done = arguments[arguments.length - 1];
   result.folder = space.pinnedTabsContainer.contains(folder) && !LimaZen.temporaryGroups(window).includes(folder);
   gBrowser.removeTabs([tab, other], { animate: false });
   try { await folder.delete(); } catch {}
+  // The Shelf (Zen's Essentials): its tiles in order, moved the way Zen's
+  // drag moves them, rows and sorting (LimaShelf), each with Undo.
+  const { LimaShelf } = ChromeUtils.importESModule("resource://lima/LimaShelf.sys.mjs");
+  const tile = (path, title) => {
+    const made = gBrowser.addTab(`https://${path}/`, { triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal(),
+      inBackground: true, createLazyBrowser: true, lazyTabTitle: title });
+    made.linkedBrowser;
+    gZenPinnedTabManager.addToEssentials(made);
+    return made;
+  };
+  const before = LimaZen.essentialTabs(window).length;
+  const [c, a, b] = [tile("c.example", "Charlie"), tile("a.example", "Alpha"), tile("b.example", "Bravo")];
+  await wait(400);
+  // Zen shows an unloaded Shelf tile's label as "New Tab", so tiles are told apart by address.
+  const names = { "c.example": "Charlie", "a.example": "Alpha", "b.example": "Bravo" };
+  const nameOf = tile => { try { return names[new URL(tile.url).hostname] ?? "?"; } catch { return "?"; } };
+  const shelf = () => LimaShelf.tiles(window).slice(before).map(nameOf);
+  result.shelf = !!LimaZen.essentialsSection(window) && JSON.stringify(shelf()) === JSON.stringify(["Charlie", "Alpha", "Bravo"]);
+  result.shelfMove = LimaZen.moveEssential(window, b, c) && JSON.stringify(shelf()) === JSON.stringify(["Bravo", "Charlie", "Alpha"])
+    && LimaZen.moveEssential(window, b, null) && shelf().at(-1) === "Bravo" && !LimaZen.moveEssential(window, b, b);
+  const sorted = LimaShelf.sort(window, "site");
+  await wait(200);
+  const order = shelf();
+  result.shelfSort = sorted && order.indexOf("Alpha") < order.indexOf("Bravo") && order.indexOf("Bravo") < order.indexOf("Charlie");
+  const undo = [...document.querySelectorAll("#lima-toasts .lima-toast")].find(node => node.textContent.includes("Shelf sorted"))?.querySelector(".lima-toast-undo");
+  undo?.click();
+  await wait(300);
+  result.shelfUndo = !!undo && JSON.stringify(shelf()) === JSON.stringify(["Charlie", "Alpha", "Bravo"]);
+  // A row from Alpha: it begins a new line of the grid, and a sort keeps the rows.
+  result.shelfRow = LimaShelf.toggleRow(window, a) && a.hasAttribute("lima-shelf-row") && LimaShelf.rowStart(a)
+    && getComputedStyle(a).gridColumnStart === "1";
+  LimaShelf.sort(window, "site");
+  await wait(200);
+  const tiles = LimaShelf.tiles(window).slice(before);
+  result.shelfRowsKept = shelf().join() === "Charlie,Alpha,Bravo" && tiles[1].rowStart;
+  // The tab menu offers Arrange Shelf on a tile only.
+  const menu = document.getElementById("tabContextMenu");
+  const rightClick = async node => {
+    // The trigger event's target is how Firefox's tab menu finds its tab.
+    const trigger = new MouseEvent("contextmenu", { button: 2 });
+    node.dispatchEvent(trigger);
+    const opened = new Promise(resolve => menu.addEventListener("popupshown", resolve, { once: true }));
+    menu.openPopupAtScreen(window.screenX + 100, window.screenY + 100, true, trigger);
+    await Promise.race([opened, wait(2000)]);
+  };
+  await rightClick(a);
+  result.shelfMenu = !document.getElementById("lima-tabctx-shelf").hidden && document.getElementById("lima-tabctx-shelf-row").getAttribute("label") === "Join the Row Above";
+  const plain = gBrowser.addTab("https://example.net/", { triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal(), inBackground: true, createLazyBrowser: true });
+  menu.hidePopup();
+  await wait(200);
+  // On a tab that isn't a tile, it isn't there.
+  gBrowser.selectedTab = plain;
+  await wait(300);
+  await rightClick(plain);
+  result.shelfMenuOnlyTiles = document.getElementById("lima-tabctx-shelf").hidden;
+  menu.hidePopup();
+  for (const item of [a, b, c]) gZenPinnedTabManager.removeEssentials(item);
+  gBrowser.removeTabs([a, b, c, plain], { animate: false });
   return result;
 })().then(done, error => done({ error: `${error}\n${error.stack}` }));
 """

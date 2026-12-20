@@ -26,15 +26,32 @@
  *
  * Motion (LimaSidebarMotion's drag motions): the button lifts as you pick
  * it up, takes the form of the place it's over (polish.css), the slot where
- * it will land opens, and it settles into place from where you let go. */
+ * it will land opens, and it settles into place from where you let go.
+ *
+ * Out into space: drop a button well away from every place (over the page,
+ * say) and it's removed: a Firefox or Zen button goes back to Customize's
+ * palette, a Lima tool into More. While it's that far out the ghost fades
+ * and shows a minus. One toast says so, with Undo. More itself can't be
+ * removed (it holds the rest), and neither can anything Firefox marks as
+ * fixed. Dropped a little outside a place, it just goes back.
+ *
+ * In from More: More lists every Lima tool that isn't showing; drag one out
+ * of the menu onto the bar, the top of the sidebar or the toolbar, or choose
+ * one that's only in More's "Add to the bar" list to put it back in the bar.
+ *
+ * Where things open (popupPosition, placePanel): a tool's menu or panel
+ * opens from where the tool now sits, in that place's shape: above it in
+ * the bottom bar, below it at the top of the sidebar and in the toolbar
+ * (aligned to the nearer edge, as Firefox's own panels are). */
 
 import { signal } from "resource://lima/ui/signal.sys.mjs";
 import { dragMotion } from "resource://lima/LimaSidebarMotion.sys.mjs";
-import { UTILITY_SHORTCUTS } from "resource://lima-ui/sidebar-appearance.sys.mjs";
+import { UTILITY_SHORTCUTS, utilityLayout } from "resource://lima-ui/sidebar-appearance.sys.mjs";
 
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
   CustomizableUI: "moz-src:///browser/components/customizableui/CustomizableUI.sys.mjs",
+  showToast: "resource://lima/LimaToast.sys.mjs",
 });
 
 const HTML = "http://www.w3.org/1999/xhtml";
@@ -49,6 +66,10 @@ export const PLACES = {
 };
 // A press becomes a drag after this many pixels.
 const THRESHOLD = 5;
+// A drop this far from every place removes what was dragged.
+const SPACE = 28;
+// Tools that can't be dropped out: More holds the rest.
+const KEEP = new Set(["more"]);
 // Items that never move this way: the address field and the spacers.
 const FIXED = new Set(["urlbar-container", "vertical-spacer", "zen-workspaces-button", "lima-settings-button"]);
 
@@ -111,6 +132,12 @@ function paintBar(win) {
  * the bar itself, or null. */
 function sourceOf(win, node) {
   const doc = win.document;
+  // A tool in More's menu, dragged out of it.
+  const listed = node?.closest?.("#lima-utility-menu > menuitem[data-lima-shortcut]");
+  if (listed) {
+    return { kind: "shortcut", id: listed.getAttribute("data-lima-shortcut"), node: listed, place: "more",
+      icon: (listed.getAttribute("image") ?? "").replace("/icons/menu/", "/icons/") };
+  }
   if (!node?.closest || node.closest("#lima-dock, #lima-music, menupopup, panel")) return null;
   const foot = doc.getElementById(PLACES.bar.area);
   const shortcut = node.closest("[data-lima-shortcut]");
@@ -201,6 +228,113 @@ function shortcutToBar(win, id, x) {
   Services.prefs.setStringPref(SHORTCUTS_PREF, JSON.stringify({ order, hidden }));
 }
 
+/** What to call `drag` in its toast. */
+function labelOf(doc, drag) {
+  if (drag.kind === "shortcut") return UTILITY_SHORTCUTS[drag.id] ?? "Tool";
+  const node = doc.getElementById(drag.id);
+  return node?.getAttribute("label") || node?.getAttribute("tooltiptext") || lazy.CustomizableUI.getWidget(drag.id)?.label || "Button";
+}
+
+/** Whether `drag` may be dropped out into space. */
+function removable(drag) {
+  if (drag.kind === "bar" || drag.place === "more") return false;
+  if (drag.kind === "shortcut") return !KEEP.has(drag.id);
+  return !FIXED.has(drag.id) && lazy.CustomizableUI.isWidgetRemovable(drag.id);
+}
+
+/** Takes what `drag` holds out of its place. Returns a function that puts
+ * it back where it was, or null when it can't go. */
+function removeFrom(win, drag) {
+  const CUI = lazy.CustomizableUI;
+  if (!removable(drag)) return null;
+  if (drag.kind === "widget") {
+    const placement = CUI.getPlacementOfWidget(drag.id);
+    if (!placement) return null;
+    CUI.removeWidgetFromArea(drag.id);
+    return () => CUI.addWidgetToArea(drag.id, placement.area, placement.position);
+  }
+  const widgetId = PREFIX + drag.id;
+  const placement = CUI.getPlacementOfWidget(widgetId);
+  const had = Services.prefs.prefHasUserValue(SHORTCUTS_PREF) ? Services.prefs.getStringPref(SHORTCUTS_PREF) : null;
+  if (placement) CUI.removeWidgetFromArea(widgetId);
+  const { order, hidden } = utilityLayout(readShortcuts());
+  hidden.add(drag.id);
+  Services.prefs.setStringPref(SHORTCUTS_PREF, JSON.stringify({ order, hidden: [...hidden] }));
+  win.limaPaintRail?.();
+  return () => {
+    if (had == null) Services.prefs.clearUserPref(SHORTCUTS_PREF);
+    else Services.prefs.setStringPref(SHORTCUTS_PREF, had);
+    if (placement) CUI.addWidgetToArea(widgetId, placement.area, placement.position);
+    win.limaPaintRail?.();
+  };
+}
+
+/** Removes `drag` and says so, with Undo. Returns whether it went. */
+function removeWithUndo(win, drag) {
+  const label = labelOf(win.document, drag);
+  const undo = removeFrom(win, drag);
+  if (!undo) return false;
+  lazy.showToast(win, { title: `${label} removed`, detail: drag.kind === "shortcut" ? "It's in More" : "It's in Customize Toolbar",
+    undo: () => { undo(); LimaCustomizeDrag.restored++; } });
+  LimaCustomizeDrag.removed++;
+  return true;
+}
+
+/** "toolbar", "top" or "bar": the place `node` sits in now, or null. */
+export function placeOf(node) {
+  if (!node?.closest) return null;
+  if (node.closest("#nav-bar")) return "toolbar";
+  if (node.closest("#zen-sidebar-top-buttons")) return "top";
+  if (node.closest("#zen-sidebar-foot-buttons, .lima-dock-rail")) return "bar";
+  return null;
+}
+
+/** Where a XUL menu or panel anchored on `node` opens: above it in the
+ * bottom bar (below it when the bar is at the top), below it at the top of
+ * the sidebar, and below it in the toolbar, kept to the nearer edge. */
+export function popupPosition(node) {
+  const place = placeOf(node);
+  if (place === "toolbar") {
+    const win = node.ownerDocument.defaultView;
+    const box = node.getBoundingClientRect();
+    return box.left + box.width / 2 > win.innerWidth / 2 ? "after_end" : "after_start";
+  }
+  if (place === "top" || (place === "bar" && barAtTop())) return "after_start";
+  return "before_start";
+}
+
+/** Lays an HTML panel that normally floats above the dock (Downloads) out
+ * as a popover from `button` when the button sits at the top of the
+ * sidebar or in the toolbar, kept inside the window; in the bar it goes
+ * back into `home`. Sets `data-place` for its shape (polish.css). */
+export function placePanel(panel, button, home) {
+  const doc = panel.ownerDocument;
+  const win = doc.defaultView;
+  const place = placeOf(button) ?? "bar";
+  panel.dataset.place = place;
+  if (place === "bar" && !barAtTop()) {
+    if (home && panel.parentNode !== home) home.prepend(panel);
+    for (const side of ["left", "top", "right"]) panel.style.removeProperty(side);
+    return place;
+  }
+  if (panel.parentNode !== doc.documentElement) doc.documentElement.append(panel);
+  const box = button.getBoundingClientRect();
+  const width = Math.min(340, win.innerWidth - 16);
+  const left = box.left + box.width / 2 > win.innerWidth / 2 ? box.right - width : box.left;
+  panel.style.left = `${Math.round(Math.max(8, Math.min(left, win.innerWidth - width - 8)))}px`;
+  panel.style.top = `${Math.round(box.bottom + 6)}px`;
+  panel.style.setProperty("inline-size", `${width}px`);
+  return place;
+}
+
+/** Puts shortcut `id` back in the bar, at its end (More's "Add to the bar"). */
+function restoreShortcut(win, id) {
+  if (!Object.hasOwn(UTILITY_SHORTCUTS, id)) return false;
+  shortcutToBar(win, id, null);
+  win.limaPaintRail?.();
+  return true;
+}
+
 /** Moves what `drag` holds to place `key` (at `x` when dropped there). */
 function moveTo(win, drag, key, x = null) {
   const doc = win.document;
@@ -235,6 +369,8 @@ function attachDrag(win) {
   function start(event) {
     drag = { ...press, targets: targetsFor(win, press) };
     press = null;
+    // Out of More: the menu closes and the tool comes with the pointer.
+    if (drag.place === "more") drag.node.closest("menupopup")?.hidePopup();
     drag.ends = drag.targets.map(target => signal(target.node, "glow", { until: () => !drag }));
     for (const target of drag.targets) target.node.setAttribute("lima-drop-target", target.key);
     doc.documentElement.setAttribute("lima-customize-drag", drag.kind);
@@ -242,8 +378,15 @@ function attachDrag(win) {
     const ghost = doc.createElementNS(HTML, "div");
     ghost.id = "lima-drag-ghost";
     ghost.setAttribute("aria-hidden", "true");
-    const box = drag.node.getBoundingClientRect();
-    const copy = drag.kind === "bar" ? doc.createElementNS(HTML, "div") : drag.node.cloneNode(true);
+    const fromMore = drag.place === "more";
+    const box = fromMore ? new win.DOMRect(drag.x - 14, drag.y - 14, 28, 28) : drag.node.getBoundingClientRect();
+    const copy = drag.kind === "bar" || fromMore ? doc.createElementNS(HTML, fromMore ? "button" : "div") : drag.node.cloneNode(true);
+    if (fromMore) {
+      const icon = doc.createElementNS(HTML, "span");
+      icon.className = "lima-glyph";
+      if (drag.icon) icon.style.maskImage = `url("${drag.icon}")`;
+      copy.append(icon);
+    }
     for (const node of [copy, ...copy.querySelectorAll("[id]")]) node.removeAttribute?.("id");
     if (drag.kind === "bar") copy.className = "lima-drag-bar";
     ghost.append(copy);
@@ -251,7 +394,7 @@ function attachDrag(win) {
     // Held where you pressed it, however far the pointer went before the drag began.
     drag.offset = { x: drag.x - box.left, y: drag.y - box.top };
     drag.ghost = ghost;
-    ghost.dataset.place = drag.place ?? "bar";
+    ghost.dataset.place = fromMore ? "bar" : drag.place ?? "bar";
     doc.documentElement.append(ghost);
     follow(event);
     dragMotion(win, ghost, "lift");
@@ -286,12 +429,23 @@ function attachDrag(win) {
     }) ?? null;
   }
 
+  /** Whether the pointer is well away from every place. */
+  function far(event) {
+    return drag.targets.every(({ node }) => {
+      const box = node.getBoundingClientRect();
+      return event.clientX < box.left - SPACE || event.clientX > box.right + SPACE || event.clientY < box.top - SPACE || event.clientY > box.bottom + SPACE;
+    });
+  }
+
   function follow(event) {
     drag.ghost.style.transform = `translate(${event.clientX - drag.offset.x}px, ${event.clientY - drag.offset.y}px)`;
     const over = hit(event);
     for (const target of drag.targets) target.node.toggleAttribute("lima-drop-over", target === over);
+    // Far out in space, letting go removes it.
+    const out = !over && removable(drag) && far(event);
+    if (drag.ghost.hasAttribute("data-remove") !== out) drag.ghost.toggleAttribute("data-remove", out);
     // The ghost takes the form of the place it's over.
-    const place = over?.key && PLACES[over.key] ? over.key : drag.place ?? "bar";
+    const place = over?.key && PLACES[over.key] ? over.key : drag.place && PLACES[drag.place] ? drag.place : "bar";
     if (drag.ghost.dataset.place !== place) drag.ghost.dataset.place = place;
     openSlot(over, event.clientX);
   }
@@ -299,6 +453,7 @@ function attachDrag(win) {
   function finish(event, cancelled = false) {
     const current = drag;
     const over = !cancelled && event ? hit(event) : null;
+    const out = !cancelled && event && !over && removable(current) && far(event);
     drag = null;
     for (const end of current.ends) end();
     for (const target of current.targets) { target.node.removeAttribute("lima-drop-target"); target.node.removeAttribute("lima-drop-over"); }
@@ -310,7 +465,9 @@ function attachDrag(win) {
     current.ghost.remove();
     const slot = doc.getElementById("lima-bar-slot");
     if (slot) slot.hidden = true;
-    if (over) {
+    if (out) {
+      try { removeWithUndo(win, current); } catch (error) { console.error("Lima: customize drag", error); }
+    } else if (over) {
       try { moveTo(win, current, over.key, event.clientX); } catch (error) { console.error("Lima: customize drag", error); }
       // It settles into its new place from where it was let go.
       win.requestAnimationFrame(() => {
@@ -394,8 +551,21 @@ function attachMenu(win) {
 
 export const LimaCustomizeDrag = {
   PLACES,
-  /** Drops that settled into place, for the packaged check. */
+  /** Drops that settled into place, tools dropped out into space and ones
+   * Undo put back, for the packaged check. */
   settled: 0,
+  removed: 0,
+  restored: 0,
+  placeOf,
+  popupPosition,
+  placePanel,
+  restoreShortcut,
+  /** For tests: drop a shortcut or button by id out into space, as a drag would. */
+  remove(win, id) {
+    const shortcut = id.startsWith(PREFIX) ? id.slice(PREFIX.length) : Object.hasOwn(UTILITY_SHORTCUTS, id) ? id : null;
+    const place = placeOfArea(lazy.CustomizableUI.getPlacementOfWidget(shortcut ? PREFIX + shortcut : id)?.area);
+    return removeWithUndo(win, shortcut ? { kind: "shortcut", id: shortcut, place: place ?? "bar" } : { kind: "widget", id, place });
+  },
   install(win) {
     if (windows.has(win)) return;
     makeWidgets();

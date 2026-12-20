@@ -128,7 +128,7 @@ Type `undo` and choose **Undo History** (or type `@undo`) to see the last 20 thi
 Type `translate` and choose **Translate This Page**, or choose **Translate from…** in the site panel, to read a page in another language in yours. Firefox's translation runs on your Mac: the page's text never leaves it. The first time you translate from a language, Firefox downloads that language's model from Mozilla, once. **Show Original Page** (or Undo) puts the page back. Firefox also offers to translate a page in another language on its own.
 
 ## The Welcome Tour
-Type `tutorial`, `tour`, `onboarding`, `welcome` or `help`, and **Show the Welcome Tour** is the first row. It's also in Settings → About Lima → Help. The tour points at the real controls, one at a time: Lima Search (with a chance to type one thing), the sidebar's Essentials, pinned tabs and folders, the broom and Clear All, and Save to Notebook. **Next**, **Back** and **Skip** move through it, and it skips anything that isn't on screen. It never changes a setting.
+Type `tutorial`, `tour`, `onboarding`, `welcome` or `help`, and **Show the Welcome Tour** is the first row. It's also in Settings → About Lima → Help. The tour points at the real controls, one at a time: Lima Search (with a chance to type one thing), the sidebar's Shelf, pinned tabs and folders, the broom and Clear All, and Save to Notebook. **Next**, **Back** and **Skip** move through it, and it skips anything that isn't on screen. It never changes a setting.
 
 ## Tools from connected apps
 Type **search history**, **search closed tabs** or **search bookmarks** for Lima's own data as a table, the same read-only searches connected AI apps use.

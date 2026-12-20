@@ -1,27 +1,65 @@
-/* Folder accents appear on the folder label and its own tree guide. */
-#navigator-toolbox zen-folder[lima-color="red"], #navigator-toolbox .tabbrowser-tab[lima-container-color="red"], .lima-container-item[lima-container-color="red"] { --lima-folder-color: light-dark(#ae3b50, #f08095); }
-#navigator-toolbox zen-folder[lima-color="orange"], #navigator-toolbox .tabbrowser-tab[lima-container-color="orange"], .lima-container-item[lima-container-color="orange"] { --lima-folder-color: light-dark(#9e4e15, #f7a66d); }
-#navigator-toolbox zen-folder[lima-color="green"], #navigator-toolbox .tabbrowser-tab[lima-container-color="green"], .lima-container-item[lima-container-color="green"] { --lima-folder-color: light-dark(#2f7651, #7bd4a2); }
-#navigator-toolbox zen-folder[lima-color="blue"], #navigator-toolbox .tabbrowser-tab[lima-container-color="blue"], .lima-container-item[lima-container-color="blue"] { --lima-folder-color: light-dark(#315eb2, #90b8ff); }
-#navigator-toolbox zen-folder[lima-color="purple"], #navigator-toolbox .tabbrowser-tab[lima-container-color="purple"], .lima-container-item[lima-container-color="purple"] { --lima-folder-color: light-dark(#7850a4, #c9a3ef); }
+/* Folder colours (LimaFolderIcons, ui/folder-colors.sys.mjs), one palette
+   from theme.css for folders, containers, their tabs, the toolbar tint and
+   the Folder Color menu's swatches. */
+#navigator-toolbox zen-folder[lima-color="red"], [lima-container-color="red"], :root[lima-container-tint="red"], .lima-color-option[value="red"] { --lima-folder-color: var(--lima-folder-red); }
+#navigator-toolbox zen-folder[lima-color="orange"], [lima-container-color="orange"], :root[lima-container-tint="orange"], .lima-color-option[value="orange"] { --lima-folder-color: var(--lima-folder-orange); }
+#navigator-toolbox zen-folder[lima-color="yellow"], [lima-container-color="yellow"], :root[lima-container-tint="yellow"], .lima-color-option[value="yellow"] { --lima-folder-color: var(--lima-folder-yellow); }
+#navigator-toolbox zen-folder[lima-color="green"], [lima-container-color="green"], :root[lima-container-tint="green"], .lima-color-option[value="green"] { --lima-folder-color: var(--lima-folder-green); }
+#navigator-toolbox zen-folder[lima-color="turquoise"], [lima-container-color="turquoise"], :root[lima-container-tint="turquoise"], .lima-color-option[value="turquoise"] { --lima-folder-color: var(--lima-folder-turquoise); }
+#navigator-toolbox zen-folder[lima-color="blue"], [lima-container-color="blue"], :root[lima-container-tint="blue"], .lima-color-option[value="blue"] { --lima-folder-color: var(--lima-folder-blue); }
+#navigator-toolbox zen-folder[lima-color="purple"], [lima-container-color="purple"], :root[lima-container-tint="purple"], .lima-color-option[value="purple"] { --lima-folder-color: var(--lima-folder-purple); }
+#navigator-toolbox zen-folder[lima-color="pink"], [lima-container-color="pink"], :root[lima-container-tint="pink"], .lima-color-option[value="pink"] { --lima-folder-color: var(--lima-folder-pink); }
+#navigator-toolbox zen-folder[lima-color="grey"], [lima-container-color="grey"], :root[lima-container-tint="grey"], .lima-color-option[value="grey"] { --lima-folder-color: var(--lima-folder-grey); }
 
-#navigator-toolbox zen-folder[lima-color] > .tab-group-label-container {
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--lima-folder-color) 45%, transparent);
-  border-radius: var(--border-radius-medium, 8px);
+/* A coloured folder's row takes a soft tint of its colour and its icon the
+   colour itself. A subfolder with no colour of its own carries its parent's
+   (lima-color-inherited), a step quieter, so a branch reads as one. */
+:root[lima-window] #navigator-toolbox zen-folder[lima-color] > .tab-group-label-container {
+  background-color: color-mix(in srgb, var(--lima-folder-color) 13%, transparent);
+  border-radius: var(--lima-radius-row);
 }
+:root[lima-window] #navigator-toolbox zen-folder[lima-color] > .tab-group-label-container:hover {
+  background-color: color-mix(in srgb, var(--lima-folder-color) 20%, transparent);
+}
+:root[lima-window] #navigator-toolbox zen-folder[lima-color-inherited] > .tab-group-label-container {
+  background-color: color-mix(in srgb, var(--lima-folder-color) 7%, transparent);
+}
+:root[lima-window] #navigator-toolbox zen-folder[lima-color-inherited] > .tab-group-label-container:hover {
+  background-color: color-mix(in srgb, var(--lima-folder-color) 14%, transparent);
+}
+#navigator-toolbox zen-folder[lima-color]:not([lima-folder-icon="image"]) > .tab-group-label-container > .tab-group-folder-icon::after {
+  background-color: var(--lima-folder-color) !important; opacity: 1;
+}
+/* The Folder Color menu: a dot in each colour before its name. */
+.lima-color-option::before {
+  content: ""; flex: none; inline-size: 10px; block-size: 10px; margin-inline: 2px 6px; border-radius: 50%;
+  background: var(--lima-folder-color, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 25%, transparent);
+}
+.lima-color-option[value="default"]::before { background: none; }
 
 /* Containers (LimaContainers): a folder whose tabs keep their own cookies
-   and sign-ins. It always shows a straight 2 px strip in its colour (the
-   same strip Folder colour strips draw) and the container mark at its end,
-   and so does every tab in it, wherever that tab is in the sidebar. */
-#navigator-toolbox zen-folder[lima-container] > .tab-group-label-container,
+   and sign-ins. The folder and the tabs in it read as one bounded group: a
+   rounded panel in a wash of its colour with a hairline edge in it, the
+   folder row tinted (as every coloured folder is) and the container mark at
+   the row's end. A container tab outside its folder (a link opened into the
+   temporary tabs) carries a straight 2 px strip in the colour instead. */
+:root[lima-window] #navigator-toolbox zen-folder[lima-container][lima-color] {
+  border-radius: calc(var(--lima-radius-row) + 2px);
+  background-color: color-mix(in srgb, var(--lima-folder-color) 5%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--lima-folder-color) 26%, transparent);
+}
+/* Collapsed, the group is its one row, so the edge belongs to the row. */
+:root[lima-window] #navigator-toolbox zen-folder[lima-container][lima-color][collapsed] { background-color: transparent; }
+:root[lima-window] #navigator-toolbox zen-folder[lima-container][lima-color] > .tab-group-label-container { box-shadow: none; }
 #navigator-toolbox .tabbrowser-tab[lima-container-color] > .tab-stack > .tab-background {
   background-image: linear-gradient(var(--lima-folder-color), var(--lima-folder-color));
   background-size: 2px 14px;
   background-position: 2px center;
   background-repeat: no-repeat;
 }
-#navigator-toolbox zen-folder[lima-container] > .tab-group-label-container { box-shadow: none; }
+/* Inside its container the panel already says so: no strip on each tab. */
+#navigator-toolbox zen-folder[lima-container] .tabbrowser-tab[lima-container-color] > .tab-stack > .tab-background { background-image: none; }
+:root[lima-folder-strips] #navigator-toolbox zen-folder[lima-container] .tabbrowser-tab[lima-container-color] > .tab-stack > .tab-background { background-image: none; }
 /* One mark per tab: Lima's strip in place of Firefox's container line. */
 #navigator-toolbox .tabbrowser-tab[lima-container-color] .tab-context-line { display: none !important; }
 #navigator-toolbox zen-folder[lima-container] > .tab-group-label-container::after {

@@ -13,6 +13,20 @@ feature below treats it like one.
 | `ui/containers.sys.mjs`, `ui/container-rules.sys.mjs` | The pure rules both follow, tested in node (`containers.test.mjs`, `container-rules.test.mjs`). |
 | `ui/containers-settings.js` | Settings → Browsing → Containers and Settings → Data → Storage by container. |
 
+## How a container looks
+
+Colours are the folder palette (`ui/folder-colors.sys.mjs`, `--lima-folder-*`
+in `theme.css`); a container takes Firefox's colour of the same name
+(`CONTAINER_COLORS`: blue, purple, green, orange, red, turquoise shown as
+Teal, pink, yellow; grey is folder-only). `LimaContainers.paintAll` sets
+`lima-container` and `lima-color` on the folder and `lima-container-color` on
+each tab. `sidebar-layouts.css` draws the folder and its tabs as one bounded
+group (a rounded panel with a 5% wash and a 26% inset edge, the row tinted
+like any coloured folder, the container mark at its end); a container tab
+outside its folder keeps a 2 px strip instead. Subfolders inside a container
+inherit its colour. `containers.css` reads `--lima-container` from the same
+palette for the account chip, the learned chip and the toolbar tint.
+
 ## Routing
 
 An `http-on-modify-request` observer looks at top-level document loads only.

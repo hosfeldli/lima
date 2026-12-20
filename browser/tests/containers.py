@@ -218,6 +218,18 @@ const [origin, done] = [arguments[0], arguments[arguments.length - 1]];
   await wait(500);
   out.inFolders = [alice, bob].map(folder => [...folder.tabs].filter(tab => !tab.hasAttribute("zen-empty-tab"))
     .map(tab => ({ ctx: ctx(tab), label: tab.label, color: tab.getAttribute("lima-container-color") })));
+  // One bounded group: the open folder is a tinted panel with an edge in its
+  // colour, its tabs carry no strip of their own, and a container tab
+  // outside the folder keeps the strip.
+  alice.collapsed = false;
+  const inside = [...alice.tabs].find(tab => !tab.hasAttribute("zen-empty-tab"));
+  const away = await load(origin + "/whoami?away", a, { select: false });
+  await wait(300);
+  const panel = getComputedStyle(alice);
+  const strip = tab => getComputedStyle(tab.querySelector(".tab-background")).backgroundImage;
+  out.bounded = { tinted: panel.backgroundColor !== "rgba(0, 0, 0, 0)", edge: panel.boxShadow.includes("inset"),
+    insideStrip: inside ? strip(inside) : "missing", awayStrip: away.group ? "grouped" : strip(away) };
+  gBrowser.removeTab(away);
 
   return out;
 })().then(done, error => done({ error: `${error}\n${error.stack}` }));
@@ -453,6 +465,9 @@ def main(app, shots=None):
                   "New Container should make two separate named identities")
             check(made, problems, all(made["marked"]) and "container" in (made["mark"] or ""), "container folders should carry a colour and the mark")
             check(made, problems, sorted(made["listed"]) == ["Alice", "Bob"], "both containers should be listed")
+            bounded = first.get("bounded") or {}
+            check(bounded, problems, bounded.get("tinted") and bounded.get("edge") and bounded.get("insideStrip") == "none"
+                  and "gradient" in (bounded.get("awayStrip") or ""), "a container folder and its tabs should read as one bounded group")
             check(first, problems, first["renamed"] == "Alice at Work", "renaming the folder should rename its container")
             check(first, problems, first["recolored"] == ["green", "green"], "Container Color should recolour the folder and the container")
             alice, again, bob, plain = first["alice"], first["aliceAgain"], first["bob"], first["plain"]

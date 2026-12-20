@@ -9,8 +9,9 @@
  *  - and the keys Forget on Close uses, one per site per container. */
 
 /** Container colours, in the order new containers take them. Each is both a
- * folder colour (LimaFolderIcons) and a Firefox container colour. */
-export const CONTAINER_COLORS = Object.freeze(["blue", "purple", "green", "orange", "red"]);
+ * folder colour (ui/folder-colors.sys.mjs) and a Firefox container colour,
+ * by the same name; grey is a folder colour only. */
+export const CONTAINER_COLORS = Object.freeze(["blue", "purple", "green", "orange", "red", "turquoise", "pink", "yellow"]);
 
 /** Firefox's icon for every Lima container (the row shows Lima's own mark). */
 export const CONTAINER_ICON = "fingerprint";

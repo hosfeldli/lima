@@ -20,6 +20,7 @@ export const ZEN_WORKSPACES_API = Object.freeze({
   changeWorkspaceWithID: "function",
   moveTabToWorkspace: "function",
   isChangingWorkspace: "boolean",
+  getCurrentEssentialsContainer: "function",
 });
 
 /** What a Space element must offer: the pinned and temporary containers. */
@@ -131,6 +132,35 @@ export const LimaZen = {
   inActiveSpace(win, tab) {
     const active = this.activeSpaceId(win);
     return !active || !tab.hasAttribute("zen-workspace-id") || tab.getAttribute("zen-workspace-id") === active || tab.hasAttribute("zen-essential");
+  },
+
+  /** The Shelf (Zen's Essentials) the sidebar shows: its section element,
+   * or null. With "Separate Essentials for Each Space" each container has
+   * its own. */
+  essentialsSection(win) {
+    try { return manager(win)?.getCurrentEssentialsContainer?.() ?? null; } catch { return null; }
+  },
+
+  /** The Shelf's tiles in the order they show. */
+  essentialTabs(win) {
+    const section = this.essentialsSection(win);
+    return [...section?.children ?? []].filter(node => node.localName === "tab" && node.hasAttribute("zen-essential") && !node.closing);
+  },
+
+  /** Puts Shelf tile `tab` before `before` (another tile), or at the end,
+   * the way Zen's own drag does: tabbrowser's move, so the session keeps
+   * the order. Returns whether it moved. */
+  moveEssential(win, tab, before = null) {
+    const tiles = this.essentialTabs(win);
+    if (!tiles.includes(tab) || (before && !tiles.includes(before)) || tab === before) return false;
+    const last = tiles.at(-1);
+    try {
+      if (before) win.gBrowser.moveTabBefore(tab, before);
+      else if (last !== tab) win.gBrowser.moveTabAfter(tab, last);
+    } catch {
+      return false;
+    }
+    return true;
   },
 
   /** Temporary tab groups (not split views) in the shown Space. */

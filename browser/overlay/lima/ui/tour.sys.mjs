@@ -20,7 +20,7 @@ export const TOUR_STEPS = [
     lines: ["Go anywhere, find any tab, note or page you've seen, and run any command.", "⌘K, ⌘T or ⌘L. Try typing a site, or “clear”."],
     tryIt: "Try It", action: "openSearch", detect: "search" },
   { id: "sidebar", chapter: "organize", anchors: ["essentials", "pinned", "tabs"], center: true, title: "Tabs that stay put",
-    lines: ["Essentials sit at the top; pinned tabs and folders keep what you come back to.", "Right-click a tab and choose Pin, or drag it onto a folder."],
+    lines: ["The Shelf sits at the top; pinned tabs and folders keep what you come back to.", "Right-click a tab and choose Pin, or drag it onto a folder."],
     detect: "pinOrFolder" },
   { id: "cleanup", chapter: "organize", anchors: ["tabs-header"], center: true, title: "The broom and Clear All",
     lines: ["The broom closes duplicates and groups related tabs; Clear All closes temporary ones.", "The tab you're on and calls stay, and ⌘Z undoes it."],

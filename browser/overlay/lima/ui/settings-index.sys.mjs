@@ -55,7 +55,7 @@ const LIMA_SETTINGS = [
   { id: "prerender", title: "Preload Links You Point At",
     description: "Load a link on the same site ahead, with scripts off, once the pointer rests on it; never on battery",
     section: "browsing", pref: "lima.network.prerender", type: "bool", default: true, aliases: ["prerender", "preload", "prefetch", "speed"] },
-  { id: "folder-strips", title: "Folder Colour Strips", description: "A thin colour edge beside coloured folders and their tabs", section: "appearance",
+  { id: "folder-strips", title: "Folder Colour Strips", description: "A thin colour edge beside the tabs in coloured folders", section: "appearance",
     pref: "lima.sidebar.folderStrips", type: "bool", default: false, aliases: ["folder color", "colour strip", "color edge", "folder colors"] },
   { id: "glance-links", title: "Preview Links with ⌥-Click", description: "⌥-click links from search results and link lists to preview them",
     section: "browsing", pref: "lima.glance.linkLists", type: "bool", default: false, aliases: ["glance", "option click", "alt click", "link preview", "peek"] },
