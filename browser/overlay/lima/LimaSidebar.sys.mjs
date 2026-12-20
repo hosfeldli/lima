@@ -1172,11 +1172,7 @@ function attachServices(win, dock, rail, spotify, hideSpotify) {
   let snapshot = null;
   let tabStatus = {};
   const keptLoaded = new Set();
-  const since = Date.now();
-  const seenMail = new Map();
-  const pendingMail = [];
   const meetingNotices = new Map();
-  let essentialBaseline = false;
   let noticeKind;
   let dismissTimer;
   function jump(name) {
@@ -1267,9 +1263,10 @@ function attachServices(win, dock, rail, spotify, hideSpotify) {
     sinkAway(notice, { flow: true, done: () => win.setTimeout(paint, 120) });
   }
 
-  /* A mail or meeting reminder: which service and when on top, the subject
-   * or meeting in full (two lines), who or how soon, and real buttons. It
-   * stays while the pointer is on it. */
+  /* A meeting reminder: Calendar and when on top, the meeting in full (two
+   * lines), how soon, and real buttons. It stays while the pointer is on it.
+   * New mail never pops up here: the Gmail button's unread mark and Today
+   * show it, so mail doesn't pull you away from what you're doing. */
   function remind(kind, title, detail, action, duration, extra) {
     noticeKind = kind;
     const meeting = kind.startsWith("meeting");
@@ -1327,18 +1324,7 @@ function attachServices(win, dock, rail, spotify, hideSpotify) {
     calendar.title = result.calendarReconnect ? "Reconnect Google Calendar" : "Google Calendar";
     inbox.setAttribute("aria-label", inbox.title);
     calendar.setAttribute("aria-label", calendar.title);
-    if (!result.enabled) { closeNotice(); pendingMail.length = 0; essentialBaseline = false; return; }
-    const nativePreviews = result.mailPreviews;
-    const previews = nativePreviews ?? tabStatus.mail?.previews ?? [];
-    for (const message of [...previews].reverse()) {
-      const key = `${nativePreviews ? "api" : "tab"}:${message.id}`;
-      if (seenMail.has(key)) continue;
-      seenMail.set(key, now);
-      if (nativePreviews ? message.receivedAt >= since : essentialBaseline) pendingMail.push(message);
-    }
-    if (tabStatus.mail?.previews?.length || tabStatus.mail?.unread === 0) essentialBaseline = true;
-    if (pendingMail.length > 8) pendingMail.splice(0, pendingMail.length - 8);
-    for (const [key, time] of seenMail) if (now - time > 86400000 && !previews.some(message => key.endsWith(`:${message.id}`))) seenMail.delete(key);
+    if (!result.enabled) { closeNotice(); return; }
     for (const [key, time] of meetingNotices) if (now - time > 86400000) meetingNotices.delete(key);
     if (!(doc.hasFocus() || Services.focus.activeWindow === win)) return;
     if (result.calendar === "connected" && calendar.isConnected) {
@@ -1358,13 +1344,6 @@ function attachServices(win, dock, rail, spotify, hideSpotify) {
           return;
         }
       }
-    }
-    if (notice.hidden && result.mail === "connected" && inbox.isConnected && pendingMail.length) {
-      const message = pendingMail.shift();
-      const action = el(doc, "button", { onclick: () => {
-        if (message.link) { launch(message.link); closeNotice(); } else jump("inbox");
-      } }, message.link ? "Open email" : "Open inbox");
-      remind("mail", message.subject, message.sender, action, 7000);
     }
   }
 

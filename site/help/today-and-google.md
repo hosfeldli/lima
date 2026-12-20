@@ -18,7 +18,7 @@ Choose **Use My Location** (macOS asks first) or search for a city in Settings �
 ## Gmail and Google Calendar
 Turn on **Gmail and Google Calendar** in Settings → Integrations → Google Mail & Calendar. Lima then shows:
 
-- **Gmail**: the inbox's unread count, on your Gmail Essential and in Today, and the newest unread messages (sender, subject and, from a tab, a line of preview). The sidebar mentions a new message while you're in Lima. The count is a small grey badge, and a Gmail or Calendar tab you aren't on never pulls you to it: no dots when its title changes, no spinner while it reads, and a message it pops up waits in that tab until you go there.
+- **Gmail**: the inbox's unread count, on your Gmail Essential and in Today, and the newest unread messages (sender, subject and, from a tab, a line of preview). New mail never pops up in the sidebar. The count is a small grey badge, and a Gmail or Calendar tab you aren't on never pulls you to it: no dots when its title changes, no spinner while it reads, and a message it pops up waits in that tab until you go there.
 - **Google Calendar**: the next two days of meetings. The Calendar Essential shows the minutes to your next meeting within the hour, and a reminder appears ten minutes before, with **Join** when the meeting has a Google Meet, Zoom, Teams or Webex link.
 
 Lima gets these one of two ways.
