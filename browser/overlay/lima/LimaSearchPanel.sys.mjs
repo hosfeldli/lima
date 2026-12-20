@@ -11,6 +11,11 @@ import {
 import { CALCULATING_TOOLS, looksLikeCurrency, nativeTool } from "resource://lima/ui/search-tools.sys.mjs";
 import { chainExpression, rememberCalculation } from "resource://lima/ui/calculator.sys.mjs";
 import { SHORTCUTS_PREF, parseShortcuts as parseSiteShortcuts, shortcutTarget, shortcutTitle } from "resource://lima/ui/site-shortcuts.sys.mjs";
+import {
+  CHIP_SCOPES, FOOT_KEYS, KEYS, firstLines, listTitle, noResultsLine, panelPlacement, previewButtons, previewKind, recipeBlockOf, recipeSummary, rowMeta,
+  tryInstead,
+} from "resource://lima/ui/search-preview.sys.mjs";
+import { POLISH, middleTruncate } from "resource://lima/ui/polish.sys.mjs";
 
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
@@ -30,6 +35,16 @@ ChromeUtils.defineESModuleGetters(lazy, {
   transformsFor: "resource://lima/ui/text-transforms.sys.mjs",
   LimaTabs: "resource://lima/LimaTabs.sys.mjs",
   LimaUndoHistory: "resource://lima/LimaUndoHistory.sys.mjs",
+  LimaFind: "resource://lima/LimaFind.sys.mjs",
+  LimaNotesBookmarks: "resource://lima/LimaNotesBookmarks.sys.mjs",
+  LimaZen: "resource://lima/LimaZenAdapter.sys.mjs",
+  childFolders: "resource://lima/LimaFolderMenu.sys.mjs",
+  recallFeatures: "resource://lima/LimaRecall.sys.mjs",
+  previewFacts: "resource://lima/LimaTabPreview.sys.mjs",
+  quickLookPicture: "resource://lima/LimaDocuments.sys.mjs",
+  openInViewer: "resource://lima/LimaDocuments.sys.mjs",
+  documentKind: "resource://lima/ui/documents.sys.mjs",
+  formatBytes: "resource://lima/ui/documents.sys.mjs",
   tabURL: "resource://lima/LimaTabs.sys.mjs",
   PlacesUtils: "resource://gre/modules/PlacesUtils.sys.mjs",
   PageThumbs: "resource://gre/modules/PageThumbs.sys.mjs",
@@ -174,6 +189,124 @@ function macIcon(path) {
   } catch { return undefined; }
 }
 
+// MARK: Cookbook adapter (merge seam, stream 2)
+/* Every recipe result and recipe preview goes through this one adapter.
+ * It uses LimaCookbook (resource://lima/LimaCookbook.sys.mjs, built in
+ * parallel) when that module is there: `open(win, { recipeId, cookAlong })`,
+ * `list({ query, limit })` → [{ id, title, chapter, drawing, minutes,
+ * servings, yieldText, site, ingredients, url }], `get(id)` and
+ * `drawing(id)` → { wash: { light, dark }, blob, lines } on a 180 × 120 box.
+ * Without it, recipes are today's recipe notes (the Notebook's Recipes
+ * folder, a ```recipe block). LEAD: wire any renamed calls here at merge;
+ * nothing else in Search touches the Cookbook. */
+export const CookbookAdapter = {
+  module() {
+    if (this.cached !== undefined) return this.cached;
+    try { this.cached = ChromeUtils.importESModule("resource://lima/LimaCookbook.sys.mjs").LimaCookbook ?? null; } catch { this.cached = null; }
+    return this.cached;
+  },
+
+  /** Recipes matching `text` (recent ones with none): [{ id, noteId?, title, chapter, drawing, summary source }]. */
+  async search(text, { limit = 8, noteFolders = new Map() } = {}) {
+    const cookbook = this.module();
+    if (cookbook?.list) {
+      const list = await cookbook.list({ query: text, limit }).catch(() => []);
+      return (Array.isArray(list) ? list : []).map(entry => ({ ...entry, from: "cookbook" }));
+    }
+    // Today: recipe notes, filed under Recipes in the Notebook.
+    const ids = [...noteFolders].filter(([, folder]) => /^Recipes(?:\/|$)/i.test(folder)).map(([id]) => id);
+    if (!ids.length) return [];
+    const notes = await lazy.LimaBridge.request("notes.list").catch(() => []);
+    const words = likeTerms(text);
+    return notes.filter(note => ids.includes(note.id) && !note.trashed && !note.archived)
+      .filter(note => words.every(word => `${note.title ?? ""} ${noteFolders.get(note.id) ?? ""}`.toLowerCase().includes(word)))
+      .sort((a, b) => ms(b.modifiedAt) - ms(a.modifiedAt)).slice(0, limit)
+      .map(note => ({ id: note.id, noteId: note.id, title: note.title || "Recipe", chapter: (noteFolders.get(note.id) ?? "").split("/")[1] ?? "",
+        from: "note", url: `about:lima?note=${encodeURIComponent(note.id)}` }));
+  },
+
+  /** The preview's facts: { summary: { time, servings, ingredients }, site, cover (an image address), drawing }. */
+  async details(recipe) {
+    const cookbook = this.module();
+    if (recipe.from === "cookbook") {
+      const full = await Promise.resolve(cookbook?.get?.(recipe.id)).catch(() => null);
+      const source = { ...recipe, ...(full?.recipe ?? {}), minutes: recipe.minutes ?? full?.recipe?.totalMinutes,
+        ingredients: full?.recipe?.ingredients ?? recipe.ingredients };
+      let drawing = null;
+      try { drawing = recipe.drawing ? cookbook.drawing?.(recipe.drawing) ?? null : null; } catch {}
+      const photo = typeof full?.photo === "string" ? full.photo : typeof full?.image === "string" ? full.image : "";
+      return { summary: recipeSummary(source), site: recipe.site || full?.recipe?.source?.site || "", drawing,
+        cover: /^data:image\//.test(photo) ? photo : photo.startsWith("lima-attachment:") ? await attachmentImage(photo) : null };
+    }
+    const note = await lazy.LimaBridge.request("notes.get", { id: recipe.noteId ?? recipe.id }).catch(() => null);
+    const block = recipeBlockOf(note?.markdown) ?? {};
+    const image = String(block.image ?? "");
+    return { summary: recipeSummary(block), site: block.source?.site ?? "", drawing: null,
+      cover: image.startsWith("lima-attachment:") ? await attachmentImage(image) : null };
+  },
+
+  /** Opens the recipe, or straight into Cook along. */
+  open(win, recipe, { cookAlong = false } = {}) {
+    const cookbook = this.module();
+    if (recipe.from === "cookbook" && cookbook?.open) return cookbook.open(win, { recipeId: recipe.id, cookAlong });
+    // A recipe note: Cook along is a button on the recipe itself.
+    return lazy.LimaTabs.openOrFocus(win, `about:lima?note=${encodeURIComponent(recipe.noteId ?? recipe.id)}`);
+  },
+
+  /** Adds the recipe's ingredients to the one Shopping list note, as the
+   * recipe page's button does (ui/lib.js). Returns an undo. */
+  async addToShoppingList(win, recipe) {
+    const cookbook = this.module();
+    if (recipe.from === "cookbook" && typeof cookbook?.addToShoppingList === "function") return cookbook.addToShoppingList(win, recipe.id);
+    const { parseIngredient, shoppingList } = ChromeUtils.importESModule("resource://lima/ui/recipe.sys.mjs");
+    let ingredients;
+    if (recipe.from === "cookbook") ingredients = (await Promise.resolve(cookbook?.get?.(recipe.id)).catch(() => null))?.recipe?.ingredients;
+    else ingredients = recipeBlockOf((await lazy.LimaBridge.request("notes.get", { id: recipe.noteId ?? recipe.id }))?.markdown)?.ingredients;
+    const items = (ingredients ?? []).map(entry => typeof entry === "string" ? parseIngredient(entry) : entry).filter(entry => entry && entry.kind !== "group");
+    if (!items.length) throw new Error("This recipe has no ingredients to add.");
+    const notes = await lazy.LimaBridge.request("notes.list");
+    let list = notes.find(note => !note.trashed && (note.title ?? "").trim().toLowerCase() === "shopping list");
+    if (!list) list = await lazy.LimaNotesBookmarks.createNote({ title: "Shopping list", kind: "classic", markdown: "" });
+    const before = (await lazy.LimaBridge.request("notes.get", { id: list.id }))?.markdown ?? "";
+    const lines = before.split("\n");
+    const open = lines.filter(line => /^\s*- \[ \] /.test(line)).map(line => line.replace(/^\s*- \[ \] /, ""));
+    const rest = lines.filter(line => !/^\s*- \[ \] /.test(line)).join("\n").trim();
+    const merged = shoppingList([{ ingredients: open.map(parseIngredient) }, { ingredients: items }]);
+    const markdown = [rest, merged.map(line => `- [ ] ${line}`).join("\n")].filter(Boolean).join("\n\n");
+    await lazy.LimaBridge.request("notes.apply", { id: list.id, edits: [{ setMarkdown: { _0: markdown } }], author: "user" });
+    return () => lazy.LimaBridge.request("notes.apply", { id: list.id, edits: [{ setMarkdown: { _0: before } }], author: "user" });
+  },
+};
+
+/** A Notebook picture (lima-attachment:<id>) as a data: address, or null. */
+async function attachmentImage(src) {
+  try {
+    const result = await lazy.LimaBridge.request("notes.attachment.get", { id: src.slice("lima-attachment:".length) });
+    return result?.data ? `data:image/png;base64,${result.data}` : null;
+  } catch { return null; }
+}
+
+const SVG = "http://www.w3.org/2000/svg";
+/** A Cookbook spot drawing: the wash under the ink lines (180 × 120). */
+function drawingNode(doc, drawing, dark) {
+  const svg = doc.createElementNS(SVG, "svg");
+  svg.setAttribute("viewBox", "0 0 180 120");
+  svg.setAttribute("class", "lima-sp-drawing");
+  svg.setAttribute("aria-hidden", "true");
+  const wash = doc.createElementNS(SVG, "path");
+  wash.setAttribute("d", drawing.blob ?? "");
+  wash.setAttribute("fill", (dark ? drawing.wash?.dark : drawing.wash?.light) ?? "currentColor");
+  wash.setAttribute("opacity", dark ? ".35" : ".55");
+  svg.append(wash);
+  for (const d of drawing.lines ?? []) {
+    const line = doc.createElementNS(SVG, "path");
+    line.setAttribute("d", d);
+    line.setAttribute("class", "lima-sp-ink");
+    svg.append(line);
+  }
+  return svg;
+}
+
 class Panel {
   constructor(win) {
     this.win = win;
@@ -213,9 +346,17 @@ class Panel {
     // Scopes the user started typing ("@no" → @notes); Tab completes.
     this.scopeHint = el(doc, "div", { id: "lima-search-scope-hint", hidden: true });
     this.foot = el(doc, "div", { id: "lima-search-foot", "aria-hidden": "true" });
+    // Direction B: the results on the left, the selected one's preview on
+    // the right (hidden below 900 px of window, where the panel is a list).
+    this.listTitle = el(doc, "div", { id: "lima-search-list-title", hidden: true });
+    this.preview = el(doc, "div", { id: "lima-search-preview", role: "region", "aria-label": "Preview" });
+    this.preview.addEventListener("keydown", event => this.onPreviewKey(event));
+    this.escHint = el(doc, "kbd", { id: "lima-search-esc", "aria-hidden": "true", text: "esc" });
+    this.body = el(doc, "div", { id: "lima-search-body" },
+      el(doc, "div", { id: "lima-search-list" }, this.listTitle, this.results), this.preview);
     this.panel = el(doc, "div", { id: "lima-search", role: "dialog", "aria-label": "Lima Search" },
-      el(doc, "div", { id: "lima-search-field" }, this.mark, this.scope, this.input, this.spinner, this.account, this.where),
-      this.scopeHint, this.contextChip, this.status, this.results, this.live, this.foot);
+      el(doc, "div", { id: "lima-search-field" }, this.mark, this.scope, this.input, this.spinner, this.account, this.where, this.escHint),
+      this.scopeHint, this.contextChip, this.status, this.body, this.live, this.foot);
     this.scrim = el(doc, "div", { id: "lima-search-scrim", hidden: true, onpointerdown: event => { if (event.target === this.scrim) this.close(); } }, this.panel);
     doc.documentElement.append(this.scrim);
 
@@ -237,8 +378,11 @@ class Panel {
       if (event.deltaY > 0 && this.results.scrollHeight <= this.results.clientHeight + 1) this.showMore();
     }, { passive: true });
     this.panel.addEventListener("keydown", event => {
+      if (this.preview.contains(event.target)) return;
       if (event.target === this.input || event.key === "Escape") this.onKey(event);
     });
+    // The panel follows the window: wide with a preview, or a list below 900 px.
+    this.win.addEventListener("resize", () => { if (this.isOpen) this.place(); });
   }
 
   get isOpen() { return !this.scrim.hidden; }
@@ -287,6 +431,9 @@ class Panel {
     }).catch(() => {});
     this.applyTheme();
     this.previousFocus = this.doc.activeElement;
+    this.previewCache = new Map();
+    this.previewKey = null;
+    this.place();
     this.scrim.hidden = false;
     this.target = target && this.allowed(target) ? target : null;
     this.summoned = summoned;
@@ -313,6 +460,40 @@ class Panel {
     // Hybrid search: the Mac's language models get ready in the background
     // while you type, so notes and history are found by meaning too.
     if (!this.private) lazy.LimaBridge.request("search.prepare").catch(() => {});
+    this.loadNoteFolders();
+  }
+
+  /** Centred over the page area, 72 px below its top: 780 px with the
+   * preview, or a 560 px list in a window under 900 px
+   * (ui/search-preview.sys.mjs panelPlacement). */
+  place() {
+    const area = (this.doc.getElementById("tabbrowser-tabbox") ?? this.win.gBrowser?.tabbox)?.getBoundingClientRect?.() ?? null;
+    const placed = panelPlacement({ windowWidth: this.win.innerWidth, windowHeight: this.win.innerHeight,
+      area: area?.width ? { left: area.left, top: area.top, width: area.width } : null });
+    const changed = this.wide !== placed.wide;
+    this.wide = placed.wide;
+    this.panel.toggleAttribute("lima-wide", placed.wide);
+    this.scrim.style.setProperty("--lima-search-left", `${placed.left}px`);
+    this.scrim.style.setProperty("--lima-search-top", `${placed.top}px`);
+    this.scrim.style.setProperty("--lima-search-width", `${placed.width}px`);
+    this.scrim.style.setProperty("--lima-search-max", `${placed.maxHeight}px`);
+    if (changed && this.isOpen && !this.actionsFor) this.paint();
+  }
+
+  /** Which Notebook folder each note is in ("Baking", "Recipes/Desserts"),
+   * once per open, for the rows' meta and the note preview. */
+  loadNoteFolders() {
+    if (this.private) { this.noteFolders = new Map(); return; }
+    const generation = this.openGeneration;
+    lazy.LimaBridge.request("notes.folders").then(folders => {
+      const map = new Map();
+      for (const entry of Array.isArray(folders) ? folders : []) {
+        if (entry?.archive) continue;
+        for (const note of entry.notes ?? []) if (note?.id && !map.has(note.id)) map.set(note.id, String(entry.folder ?? ""));
+      }
+      this.noteFolders = map;
+      if (generation === this.openGeneration && this.isOpen && !this.actionsFor) this.paint();
+    }).catch(() => { this.noteFolders ??= new Map(); });
   }
 
   /** The account chip: the container a page from here opens in. */
@@ -428,6 +609,7 @@ class Panel {
   paintScopeHint() {
     const partial = this.target ? [] : partialScopes(this.input.value).filter(id => this.allowed(id));
     this.scopeMatches = partial;
+    this.scopeHint.dataset.kind = "scopes";
     this.scopeHint.hidden = !partial.length;
     this.scopeHint.replaceChildren(...partial.map(id => el(this.doc, "button", { type: "button", class: "lima-s-hint-scope",
       onmousedown: event => event.preventDefault(), onclick: () => this.completeScope(id) },
@@ -472,6 +654,8 @@ class Panel {
     this.view = null;
     this.confirming = null;
     this.spinner.hidden = true;
+    this.previewKey = null;
+    this.preview.replaceChildren();
     this.input.setAttribute("aria-expanded", "false");
     this.setContext(null);
     this.suggester?.stop();
@@ -525,7 +709,12 @@ class Panel {
       Promise.race([Promise.resolve().then(fn), deadline]).catch(() => {}).finally(() => {
         if (generation !== this.generation) return;
         onTimeout?.();
-        if (--this.pending === 0) { this.spinner.hidden = true; if (this.win.performance.now() - this.typedAt > 350) this.releaseHeight(); }
+        if (--this.pending === 0) {
+          this.spinner.hidden = true;
+          if (this.win.performance.now() - this.typedAt > 350) this.releaseHeight();
+          // Everything answered and nothing matched: "Try instead".
+          if (!this.set.local.length && !this.set.web.length && !this.actionsFor) this.paint();
+        }
       });
     };
 
@@ -538,6 +727,7 @@ class Panel {
     if (target === "clipboard") return this.clipboardQuery(text, generation);
     if (target === "reading") return this.readingQuery(text, generation);
     if (target === "undo") return this.undoQuery(text, generation);
+    if (target === "cookbook") return this.cookbookQuery(text, generation);
     if (!target && text.startsWith("=")) return this.calculatorQuery(text);
     if (!text) {
       this.set.titles = ["Suggested", "Recent"];
@@ -559,6 +749,8 @@ class Panel {
       this.set.learning = response.learning ?? {};
       local(this.limaRows(text, target, response));
     });
+    // Recipes in the Cookbook rank with everything else once it has them.
+    if (!target && !this.private && sourceOn("notes") && CookbookAdapter.module()) run(() => this.recipeRows(text, 3).then(local), 1500);
     if (target === "files" || (!target && sourceOn("files"))) run(() => this.fileRows(text).then(local), 2500);
     if (target === "history" || target === "bookmarks" || (!target && sourceOn("history"))) run(() => this.historyRows(text, { bookmarksOnly: target === "bookmarks", limit: target ? 30 : 12 }).then(local));
     // History by meaning: pages whose titles use words near yours, below
@@ -661,8 +853,8 @@ class Panel {
     // A website shortcut you saved ("gh" → github.com) is an address.
     // "gh/hosfeldli/lima" adds the rest as a path, or a search on
     // search-style sites (ui/site-shortcuts.sys.mjs).
-    const target = shortcutTarget(text, Services.prefs.getStringPref(SHORTCUTS_PREF, "{}"));
-    const shortcut = target?.url ?? null;
+    const shortcutHit = shortcutTarget(text, Services.prefs.getStringPref(SHORTCUTS_PREF, "{}"));
+    const shortcut = shortcutHit?.url ?? null;
     const url = shortcut ?? navigationURL(text);
     // An open tab you mean (its address, its site, or its title) comes
     // first as Switch to Tab, so Return doesn't open a duplicate.
@@ -676,7 +868,7 @@ class Panel {
     if (lead) rows.splice(match?.by === "title" ? 0 : rows.length, 0, { ...this.commandRow(lead.command, lead), lead: true });
     if (url) {
       if (!match) {
-        const row = { key: `nav:${url}`, icon: "globe", title: shortcut ? shortcutTitle(target) : text,
+        const row = { key: `nav:${url}`, icon: "globe", title: shortcut ? shortcutTitle(shortcutHit) : text,
           subtitle: shortcut ? "Website shortcut" : url, url, action: "Open", browser: true, run: () => this.openURL(url) };
         rows.push(row);
         const generation = this.generation;
@@ -783,7 +975,13 @@ class Panel {
       .map(r => {
         const command = r.action.type === "runCapability";
         const source = SOURCE[r.source] ?? { kind: "other", icon: "search" };
-        return { key: command ? `cap:${r.action.payload?.id}` : `lima:${r.key}`, kind: command ? "command" : source.kind, icon: command ? "bolt" : source.icon, title: r.title,
+        const noteId = r.action.type === "openNote" ? r.action.payload?.id : null;
+        const folder = noteId ? this.noteFolders?.get(noteId) : null;
+        // A recipe note (until the Cookbook takes recipes out of the Notebook).
+        const recipe = noteId && !CookbookAdapter.module() && /^Recipes(?:\/|$)/i.test(folder ?? "")
+          ? { id: noteId, noteId, title: r.title, chapter: folder.split("/")[1] ?? "", from: "note" } : null;
+        return { key: command ? `cap:${r.action.payload?.id}` : `lima:${r.key}`, kind: command ? "command" : recipe ? "recipe" : source.kind,
+          icon: command ? "bolt" : recipe ? "recipe" : source.icon, title: r.title, noteId, folder: folder || null, recipe,
           // Apps show their own icon, as in the Dock.
           image: r.action.type === "openApp" && r.action.payload?.path ? macIcon(r.action.payload.path) : undefined,
           subtitle: r.subtitle, score: r.score, learned: r.learned, nativeKey: r.key, command, why: r.matched === "meaning" ? "meaning" : null,
@@ -803,7 +1001,8 @@ class Panel {
       .slice(0, 8).map(note => {
         const url = `about:lima?note=${encodeURIComponent(note.id)}`;
         // Scored as a strong match: the time phrase was the question.
-        return { key: `note:${note.id}`, kind: "note", icon: note.kind === "canvas" ? "canvas" : "note", title: note.title || "Untitled", url,
+        return { key: `note:${note.id}`, kind: "note", icon: note.kind === "canvas" ? "canvas" : "note", title: note.title || "Untitled", url, noteId: note.id,
+          folder: this.noteFolders?.get(note.id) || null,
           subtitle: `Note · edited ${label.toLowerCase()}`, score: 900, lastUsed: ms(note.modifiedAt), action: "Open",
           run: () => lazy.LimaTabs.openOrFocus(this.win, url) };
       });
@@ -821,7 +1020,7 @@ class Panel {
     if (this.private || text.length < 2) return [];
     const files = await lazy.LimaBridge.request("files.search", { query: text, limit: 20 }).catch(() => []);
     return files.map(file => ({
-      key: `file:${file.path}`, kind: "file", icon: file.directory ? "folder" : "file", title: file.name, image: macIcon(file.path),
+      key: `file:${file.path}`, kind: "file", icon: file.directory ? "folder" : "file", title: file.name, image: macIcon(file.path), path: file.path, directory: !!file.directory,
       subtitle: file.path.replace(Services.dirsvc.get("Home", Ci.nsIFile).path, "~"), action: file.directory ? "Show" : "Open",
       run: () => {
         const local = Cc["@mozilla.org/file/local;1"].createInstance(Ci.nsIFile);
@@ -928,6 +1127,7 @@ class Panel {
         const noteRows = notes.filter(n => !n.trashed && !n.archived).map(n => {
           const url = `about:lima?note=${encodeURIComponent(n.id)}`;
           return { key: `note:${n.id}`, kind: "note", icon: n.kind === "canvas" ? "canvas" : "note", title: n.title || "Untitled", url, when: ms(n.modifiedAt),
+            noteId: n.id, folder: this.noteFolders?.get(n.id) || null,
             subtitle: "Note", action: "Open", run: open(url) };
         });
         rows = target === "notes" ? noteRows : [...tabs, ...noteRows];
@@ -990,6 +1190,33 @@ class Panel {
     this.paint();
   }
 
+  // MARK: Cookbook
+
+  async recipeRows(text, limit = 8) {
+    if (this.private) return [];
+    const recipes = await CookbookAdapter.search(text, { limit, noteFolders: this.noteFolders ?? new Map() }).catch(() => []);
+    return recipes.map(recipe => ({ key: `recipe:${recipe.id}`, kind: "recipe", icon: "recipe", title: recipe.title, recipe, url: recipe.url,
+      subtitle: [recipe.chapter || "Recipe", recipe.site].filter(Boolean).join(" · "), action: "Open", score: 700,
+      when: ms(recipe.cookedAt ?? recipe.updatedAt ?? recipe.savedAt) || undefined,
+      run: () => CookbookAdapter.open(this.win, recipe) }));
+  }
+
+  /** @cookbook: your recipes, recent first with nothing typed. */
+  async cookbookQuery(text, generation) {
+    this.set.titles = ["Cookbook"];
+    this.set.loading = true;
+    this.paint();
+    if (!this.noteFolders && !CookbookAdapter.module()) await new Promise(resolve => this.win.setTimeout(resolve, 300));
+    const rows = await this.recipeRows(text, 30);
+    if (generation !== this.generation) return;
+    this.set.loading = false;
+    this.set.limit = 30;
+    this.set.expand();
+    this.set.setBest([], 0);
+    this.set.local = rows;
+    this.paint();
+  }
+
   // MARK: Undo history
 
   /** @undo ("undo" in Lima Search): the last 20 things Lima did, newest
@@ -1040,6 +1267,7 @@ class Panel {
   async clipboardQuery(text, generation) {
     const kinds = [[null, "All"], ["text", "Text"], ["link", "Links"], ["image", "Images"], ["code", "Code"]];
     this.scopeHint.hidden = false;
+    this.scopeHint.dataset.kind = "clip";
     this.scopeHint.replaceChildren(...kinds.map(([kind, label]) => el(this.doc, "button", { type: "button", class: "lima-s-hint-scope",
       "aria-pressed": String((this.clipKind ?? null) === kind), onmousedown: event => event.preventDefault(),
       onclick: () => { this.clipKind = kind; this.selectedKey = null; this.query(); } }, label)),
@@ -1711,9 +1939,9 @@ class Panel {
     return true;
   }
 
-  /** → on a row: what else it can do, in place of the results. */
-  rowActions(item) {
-    const doc = this.doc;
+  /** Everything else a result can do (open elsewhere, pin, copy, save…),
+   * after its preview's own buttons. */
+  moreActions(item) {
     const actions = [];
     const where = (label, icon, value, background = false) => ({ key: `act:${label}`, icon, title: label, action: "Open", run: () => {
       this.overrideWhere = value; this.background = background; return item.run();
@@ -1759,16 +1987,391 @@ class Panel {
         } catch (error) { this.setStatus("bad", "Couldn't save", friendlyError(error)); }
       } });
     }
-    if (actions.length < 2) return false;
-    this.actionsFor = { item, actions };
+    return actions;
+  }
+
+
+  /** The preview's buttons for `item`: its kind's own (the ↩ action first,
+   * ui/search-preview.sys.mjs previewButtons), then what else it can do. */
+  previewActions(item) {
+    if (!item || item.info) return [];
+    const own = previewButtons(item, { isPrivate: this.private }).map((button, index) => ({ ...this.previewAction(item, button), primary: index === 0 }))
+      .filter(action => action.run);
+    // What a button is about, so "Open in a new tab" and "Search in new tab"
+    // count as one.
+    const plain = title => String(title).toLowerCase().replace(/\b(?:a|the)\s+/g, "");
+    const gist = title => /new tab/.test(plain(title)) ? "new tab" : /this tab/.test(plain(title)) ? "this tab" : plain(title);
+    const titles = new Set(own.map(action => gist(action.title)));
+    const extra = this.moreActions(item).filter(action => {
+      const title = gist(action.title);
+      // Already a button (or the row's own ↩ action in other words).
+      if (titles.has(title) || (own[0] && action.run === item.run) || title === `run ${String(item.title).toLowerCase()}`) return false;
+      titles.add(title);
+      return true;
+    });
+    // A few more after the named ones; → in a narrow window lists them all.
+    return [...own, ...extra.slice(0, Math.max(0, 6 - own.length))];
+  }
+
+  /** One of the preview's named buttons, wired to what it does. */
+  previewAction(item, { id, label }) {
+    const key = `pv:${id}`;
+    const tab = item.tab ?? (item.switchTo ? [...this.win.gBrowser.tabs].find(entry => !entry.closing && (lazy.tabURL(entry) ?? "") === item.url) : null);
+    const noteURL = item.noteId ? `about:lima?note=${encodeURIComponent(item.noteId)}` : item.url;
+    const base = { key, title: label, action: label };
+    switch (previewKind(item) + ":" + id) {
+      case "tab:switch": return { ...base, icon: "tab", run: item.run };
+      case "tab:duplicate": return { ...base, icon: "plus", run: () => {
+        if (!tab) return;
+        const copy = this.win.gBrowser.duplicateTab(tab);
+        this.win.gBrowser.selectedTab = copy;
+        this.notify("Tab duplicated", "ok", () => { if (!copy.closing) this.win.gBrowser.removeTab(copy, { animate: false }); });
+      } };
+      case "tab:move": return tab ? { ...base, icon: "folder", inline: true, run: () => this.chooseFolder(item, tab) } : base;
+      case "note:open": return { ...base, icon: "note", run: item.run };
+      case "note:beside": return { ...base, icon: "split", run: () => this.openBeside(noteURL) };
+      case "note:copy-link": return { ...base, icon: "link", inline: true, run: () => this.copy(noteURL, "Link copied") };
+      case "recipe:open": return { ...base, icon: "recipe", run: () => CookbookAdapter.open(this.win, item.recipe) };
+      case "recipe:cook": return { ...base, icon: "play", run: () => CookbookAdapter.open(this.win, item.recipe, { cookAlong: true }) };
+      case "recipe:shopping": return { ...base, icon: "list", inline: true, run: async () => {
+        try {
+          const undo = await CookbookAdapter.addToShoppingList(this.win, item.recipe);
+          this.flash("Added to Shopping list");
+          this.notify(`Added ${item.title} to Shopping list`, "ok", typeof undo === "function" ? undo : null);
+        } catch (error) { this.setStatus("bad", "Couldn't add it", friendlyError(error)); }
+      } };
+      case "file:open": return { ...base, icon: "file", run: () => this.openFileInLima(item.path) };
+      case "file:app": return { ...base, icon: "external", run: () => this.localFile(item.path)?.launch() };
+      case "file:finder": return { ...base, icon: "folder", run: () => this.localFile(item.path)?.reveal() };
+      case "page:open":
+      case "search:open": return { ...base, icon: item.icon ?? "globe", run: item.run };
+      case "page:new-tab":
+      case "search:new-tab": return { ...base, icon: "plus", run: () => { this.overrideWhere = "new"; return item.run(); } };
+      default: return { ...base, icon: item.icon ?? "bolt", run: item.run, inline: item.inline };
+    }
+  }
+
+  localFile(path) {
+    if (!path) return null;
+    try {
+      const file = Cc["@mozilla.org/file/local;1"].createInstance(Ci.nsIFile);
+      file.initWithPath(path);
+      return file;
+    } catch { return null; }
+  }
+
+  /** Open in Lima: the document viewer for the kinds it shows, the file
+   * itself for pictures and PDFs, else the Mac's app. */
+  openFileInLima(path) {
+    const file = this.localFile(path);
+    if (!file) return null;
+    const url = Services.io.newFileURI(file).spec;
+    if (/\.(?:pdf|png|jpe?g|gif|webp|avif|bmp|ico|svg|txt)$/i.test(path)) return lazy.LimaTabs.openOrFocus(this.win, url);
+    if (lazy.documentKind(file.leafName)) return lazy.openInViewer(this.win, path);
+    return file.launch();
+  }
+
+  /** A Lima page (a note) in split view beside the page you're on. */
+  openBeside(url) {
+    const current = this.win.gBrowser.selectedTab;
+    const page = this.win.gBrowser.addTrustedTab(url, { inBackground: true });
+    try { if (this.win.gZenViewSplitter?.splitTabs?.([current, page], "vsep", 1)) return page; } catch {}
+    this.win.gBrowser.selectedTab = page;
+    return page;
+  }
+
+  /** Move to folder…: the folders, in the preview, each a button. */
+  chooseFolder(item, tab) {
+    const folders = [];
+    const walk = (parent, path) => {
+      for (const folder of lazy.childFolders(this.win, parent)) {
+        folders.push({ folder, name: [...path, folder.label].join(" › ") });
+        walk(folder, [...path, folder.label]);
+      }
+    };
+    try { walk(null, []); } catch {}
+    const actions = folders.filter(({ folder }) => tab.group !== folder).slice(0, 30).map(({ folder, name }) => ({
+      key: `pv:folder:${folder.id}`, title: name, icon: "folder", action: "Move", run: async () => {
+        const { act } = ChromeUtils.importESModule("resource://lima/LimaFolderMenu.sys.mjs");
+        const { LimaTabCleanup } = ChromeUtils.importESModule("resource://lima/LimaBrowsingRewind.sys.mjs");
+        const before = new Map([[tab, tab.group?.isZenFolder ? tab.group.id : null]]);
+        await act(this.win, "Move to Folder", () => LimaTabCleanup.moveRows(this.win, [tab], { parent: folder.id, space: lazy.LimaZen.activeSpaceId(this.win), pinned: true }),
+          () => ({ title: "Tab moved", detail: `into ${folder.label}` }));
+        try { lazy.LimaLearning.moved(this.win, [tab], before); } catch {}
+      } }));
+    if (!actions.length) { this.flash("Make a folder first: right-click the sidebar → New Folder"); return; }
+    this.actionsFor = { item, actions, preview: true, folders: true };
+    this.paintPreview({ force: true });
+    this.focusPreviewButton(0);
+  }
+
+  /** → on a row: focus moves to the preview's buttons (← or esc goes back).
+   * In the narrow list, the buttons show in place of the results. */
+  rowActions(item) {
+    const actions = this.previewActions(item);
+    if (!actions.length || (!this.wide && actions.length < 2)) return false;
+    this.actionsFor = { item, actions, preview: this.wide };
+    if (this.wide) {
+      this.paintPreview({ force: true });
+      this.focusPreviewButton(0);
+      return true;
+    }
     this.selectedKey = actions[0].key;
-    this.results.replaceChildren(el(doc, "div", { class: "lima-s-section" },
-      el(doc, "div", { class: "lima-s-group", role: "presentation" }, el(doc, "span", { text: item.title })),
+    this.results.replaceChildren(el(this.doc, "div", { class: "lima-s-section" },
+      el(this.doc, "div", { class: "lima-s-group", role: "presentation" }, el(this.doc, "span", { text: item.title })),
       actions.map((action, index) => this.row(action, index))));
     this.items = actions;
     this.markSelection();
     this.paintFoot();
     return true;
+  }
+
+  /** Back from the preview's buttons to the list. */
+  leavePreview() {
+    this.actionsFor = null;
+    this.input.focus();
+    this.paint();
+  }
+
+  focusPreviewButton(index) {
+    const buttons = [...this.preview.querySelectorAll(".lima-sp-buttons button")];
+    if (!buttons.length) return;
+    buttons[(index + buttons.length) % buttons.length].focus();
+    this.paintFoot();
+  }
+
+  onPreviewKey(event) {
+    const buttons = [...this.preview.querySelectorAll(".lima-sp-buttons button")];
+    const index = buttons.indexOf(event.target);
+    if (event.key === "Escape" || event.key === "ArrowLeft") {
+      event.preventDefault();
+      event.stopPropagation();
+      if (this.actionsFor?.folders) { this.actionsFor = { item: this.actionsFor.item, actions: this.previewActions(this.actionsFor.item), preview: true }; this.paintPreview({ force: true }); this.focusPreviewButton(0); return; }
+      this.leavePreview();
+    } else if (index >= 0 && (event.key === "ArrowDown" || event.key === "ArrowRight")) {
+      event.preventDefault();
+      this.focusPreviewButton(index + 1);
+    } else if (index >= 0 && event.key === "ArrowUp") {
+      event.preventDefault();
+      this.focusPreviewButton(index - 1);
+    } else if (event.key === "Tab" && index >= 0) {
+      event.preventDefault();
+      this.focusPreviewButton(index + (event.shiftKey ? -1 : 1));
+    }
+  }
+
+  /** A preview button pressed (click, or ↩ while it has focus). */
+  async runPreviewAction(action) {
+    if (action.inline) {
+      try { await action.run(); } catch (error) { this.fail(action, error); }
+      if (this.isOpen && this.actionsFor && !this.actionsFor.folders) this.leavePreview();
+      return;
+    }
+    this.actionsFor = null;
+    this.activate(action);
+  }
+
+  // MARK: Preview
+
+  /** The right-hand column: the selected result in more detail, with its
+   * actions; the scopes and keys while @ is typed; the "l." mark when
+   * nothing matched. Only in the wide panel. */
+  paintPreview({ force = false } = {}) {
+    if (!this.wide || !this.isOpen && !force) { if (!this.wide) this.preview.replaceChildren(); return; }
+    const doc = this.doc;
+    const focusIn = this.preview.contains(doc.activeElement);
+    const typingScope = !this.target && (/(^|\s)@[a-z]*$/i.test(this.input.value)) && !this.actionsFor;
+    if (typingScope) return this.showPreview("scopes", () => this.scopesPreview());
+    const item = this.actionsFor?.item ?? this.items.find(entry => entry.key === this.selectedKey);
+    if (!item || this.noResults) {
+      const text = this.text();
+      const state = this.noResults ? `none:${text}` : this.set?.loading ? "loading" : `empty:${text}`;
+      return this.showPreview(state, () => this.marked(this.noResults ? noResultsLine(text, { scope: this.target ? scopeLabel(this.target) : "" })
+        : this.set?.loading || this.pending ? "" : text ? "No matches" : "Search, go anywhere or run any command"));
+    }
+    const actions = this.actionsFor?.preview ? this.actionsFor.actions : this.previewActions(item);
+    const state = `${item.key}|${item.title}|${item.subtitle ?? ""}|${item.toggle ?? ""}|${item.valueLabel ?? ""}|${actions.map(action => action.key).join(",")}`;
+    this.showPreview(state, () => this.itemPreview(item, actions), { keepFocus: focusIn && !force });
+  }
+
+  showPreview(state, build, { keepFocus = false } = {}) {
+    if (this.previewKey === state && this.preview.firstChild) return;
+    if (keepFocus) return;
+    this.previewKey = state;
+    const node = build();
+    this.preview.replaceChildren(...[node].flat().filter(Boolean));
+    this.preview.dataset.state = state.split(/[:|]/)[0];
+  }
+
+  marked(line) {
+    const doc = this.doc;
+    return el(doc, "div", { class: "lima-sp-mark lima-empty-mark" },
+      el(doc, "span", { class: "lima-empty-glyph", "aria-hidden": "true" }), line ? el(doc, "p", { text: line }) : null);
+  }
+
+  /** While @ is typed: the scopes as chips, and the keys. */
+  scopesPreview() {
+    const doc = this.doc;
+    const partial = partialScopes(this.input.value);
+    const chips = [null, ...CHIP_SCOPES].filter(id => this.allowed(id)).map(id => el(doc, "button", { type: "button", class: "lima-sp-chip",
+      "aria-pressed": String(id !== null && partial.length === 1 && partial[0] === id), tabindex: "-1",
+      onmousedown: event => event.preventDefault(), onclick: () => id ? this.completeScope(id) : this.input.focus() }, scopeLabel(id)));
+    return [
+      el(doc, "div", { class: "lima-sp-chips" }, chips),
+      el(doc, "p", { class: "lima-sp-hint", text: "Type @ and a scope, or press ⇥ to step through them. “>” jumps straight to commands." }),
+      el(doc, "dl", { class: "lima-sp-keys" }, KEYS.map(([key, label]) => el(doc, "div", {}, el(doc, "dt", { text: label }), el(doc, "dd", {}, el(doc, "kbd", { text: key }))))),
+    ];
+  }
+
+  /** The selected result: picture or text, title, facts, buttons. */
+  itemPreview(item, actions) {
+    const doc = this.doc;
+    const kind = previewKind(item);
+    const figure = el(doc, "div", { class: "lima-sp-figure", hidden: true });
+    const title = el(doc, "div", { class: "lima-sp-title", text: item.kind === "tool" ? item.title : item.title || item.url || "" });
+    const facts = el(doc, "div", { class: "lima-sp-facts" });
+    const body = el(doc, "div", { class: "lima-sp-body", hidden: true });
+    const setFacts = parts => facts.replaceChildren(...parts.filter(Boolean).flatMap((part, i) => i ? [" · ", part] : [part]));
+    const setBody = text => { body.hidden = !text; body.textContent = text ?? ""; };
+    const showPicture = (src, { cover = true } = {}) => {
+      if (!src) return;
+      const image = typeof src === "string" ? el(doc, "img", { src, alt: "" }) : src;
+      image.classList?.toggle("lima-sp-contain", !cover);
+      figure.replaceChildren(image);
+      figure.hidden = false;
+    };
+    const key = item.key;
+    const later = (name, load, paint) => {
+      // Each result's details load once per open; a moved selection drops the answer.
+      const cacheKey = `${name}:${key}`;
+      const cached = this.previewCache?.get(cacheKey);
+      if (cached && !(cached instanceof Promise)) { paint(cached); return; }
+      const promise = cached ?? Promise.resolve().then(load).catch(() => null);
+      this.previewCache?.set(cacheKey, promise);
+      promise.then(value => {
+        this.previewCache?.set(cacheKey, value);
+        if (value && title.isConnected) paint(value);
+      });
+    };
+    const host = url => { try { return new URL(url).host.replace(/^www\./, ""); } catch { return ""; } };
+    switch (kind) {
+      case "tab": {
+        const tab = item.tab ?? [...this.win.gBrowser.tabs].find(entry => !entry.closing && (lazy.tabURL(entry) ?? "") === item.url);
+        const facts0 = tab ? lazy.previewFacts({ selected: tab.selected, lastAccessed: tab.lastAccessed, unloaded: tab.hasAttribute("pending") }) : [];
+        setFacts([host(item.url) || item.url, tab?.group?.label ? `in ${tab.group.label}` : null, facts0[0]?.replace(/^Viewed/, "Looked at")]);
+        if (tab && !this.private) later("tab", () => this.tabPicture(tab), src => showPicture(src));
+        break;
+      }
+      case "note": {
+        const lines = el(doc, "div", { class: "lima-sp-lines" });
+        figure.replaceChildren(lines);
+        setFacts([item.folder ? item.folder.split("/").join(" › ") : "Notebook"]);
+        if (!this.private && item.noteId) {
+          later("note", async () => {
+            const [note, links] = await Promise.all([lazy.LimaBridge.request("notes.get", { id: item.noteId }),
+              lazy.LimaBridge.request("notes.backlinks", { id: item.noteId }).catch(() => [])]);
+            return { lines: note?.secured ? ["Locked note"] : firstLines(note?.markdown), edited: ms(note?.modifiedAt), links: Array.isArray(links) ? links : [] };
+          }, value => {
+            lines.replaceChildren(...value.lines.map(line => el(doc, "p", { text: line })));
+            figure.hidden = !value.lines.length;
+            setFacts([item.folder ? item.folder.split("/").join(" › ") : "Notebook", value.edited ? `edited ${ago(value.edited)}${/^\d/.test(ago(value.edited)) ? " ago" : ""}` : null,
+              value.links.length ? `${value.links.length} backlink${value.links.length === 1 ? "" : "s"}` : null]);
+            if (value.links.length) setBody(`Linked from ${value.links.slice(0, 3).map(link => link.title || "Untitled").join(", ")}${value.links.length > 3 ? "…" : ""}`);
+          });
+        }
+        break;
+      }
+      case "recipe": {
+        setFacts([item.recipe?.chapter || "Recipe"]);
+        if (!this.private) {
+          later("recipe", () => CookbookAdapter.details(item.recipe), value => {
+            if (value.cover) showPicture(value.cover);
+            else if (value.drawing) {
+              figure.replaceChildren(drawingNode(doc, value.drawing, this.scrim.getAttribute("lima-theme") === "dark"));
+              figure.hidden = false;
+              figure.classList.add("lima-sp-sketch");
+            }
+            setFacts([value.summary.time, value.summary.servings, value.site || item.recipe?.site]);
+            setBody(value.summary.ingredients);
+          });
+        }
+        break;
+      }
+      case "file": {
+        const file = this.localFile(item.path);
+        const folder = item.path ? PathUtils.parent(item.path)?.replace(Services.dirsvc.get("Home", Ci.nsIFile).path, "~") : "";
+        let size = "", changed = 0;
+        try { if (file && !item.directory) size = lazy.formatBytes(file.fileSize); changed = file?.lastModifiedTime ?? 0; } catch {}
+        const ext = /\.([a-z0-9]{1,8})$/i.exec(item.title ?? "")?.[1];
+        setFacts([folder, item.directory ? "Folder" : ext ? ext.toUpperCase() : "File", size, changed ? `changed ${ago(changed)}${/^\d/.test(ago(changed)) ? " ago" : ""}` : null]);
+        if (item.path) showPicture(macIcon(item.path)?.replace("size=32", "size=128"), { cover: false });
+        if (item.path && !item.directory && !this.private) later("file", () => lazy.quickLookPicture?.(item.path), src => showPicture(src, { cover: false }));
+        break;
+      }
+      case "page": {
+        setFacts([host(item.url), KIND_NAME[item.kind] ?? null, item.lastUsed ? `${ago(item.lastUsed)}${/^\d/.test(ago(item.lastUsed)) ? " ago" : ""}` : null]);
+        setBody(item.url);
+        if (!this.private && item.url && lazy.thumbnailAllowed(item.url)) later("page", () => this.rewindPicture(item.url), src => showPicture(src));
+        break;
+      }
+      case "search":
+        setFacts([this.webSubtitle()]);
+        if (item.key !== "web" && item.key !== "try:web") title.textContent = `Search the web for “${item.title}”`;
+        break;
+      case "command":
+        setFacts([item.cmd?.group, item.suffix]);
+        if (item.shortcut) facts.append(" ", keycaps(doc, item.shortcut));
+        setBody(item.cmd?.description ?? item.subtitle);
+        break;
+      case "setting":
+        setFacts(["Setting", item.toggle !== undefined ? (item.toggle ? "On" : "Off") : item.valueLabel]);
+        setBody(item.subtitle);
+        break;
+      case "answer":
+        title.classList.add("lima-sp-answer");
+        setFacts([item.subtitle]);
+        break;
+      case "clip": {
+        const entry = item.clip;
+        if (entry.kind === "image" && entry.image) showPicture(`data:image/png;base64,${entry.image}`, { cover: false });
+        else { figure.replaceChildren(el(doc, "pre", { class: "lima-sp-clip", text: String(entry.text ?? "").slice(0, 4000) })); figure.hidden = false; }
+        setFacts([item.subtitle]);
+        break;
+      }
+      default:
+        setFacts([item.subtitle]);
+    }
+    const buttons = el(doc, "div", { class: "lima-sp-buttons", role: "group", "aria-label": `Actions for ${item.title}` },
+      actions.map((action, index) => el(doc, "button", { type: "button", class: index === 0 && !this.actionsFor?.folders ? "lima-sp-button primary" : "lima-sp-button",
+        "data-key": action.key, tabindex: "-1", onmousedown: event => event.preventDefault(), onclick: () => this.runPreviewAction(action) },
+      action.title, index === 0 && !this.actionsFor?.folders ? el(doc, "kbd", { text: "↩" }) : null)));
+    return [figure, title, facts, body, this.actionsFor?.folders ? el(doc, "div", { class: "lima-sp-hint", text: "Move to which folder?" }) : null, buttons];
+  }
+
+  /** A tab's picture: the one Lima kept (LimaTabPreview.pictureFor, never
+   * loading an unloaded tab), else a live one of a loaded tab. */
+  async tabPicture(tab) {
+    const url = lazy.tabURL(tab) ?? "";
+    if (this.private || !/^https?:/.test(url) || !lazy.thumbnailAllowed(url)) return null;
+    try {
+      // LEAD: stream 4's LimaTabPreview.pictureFor(tab) (synchronous, a data: address).
+      const module = ChromeUtils.importESModule("resource://lima/LimaTabPreview.sys.mjs");
+      const pictureFor = module.LimaTabPreview?.pictureFor?.bind(module.LimaTabPreview) ?? module.pictureFor;
+      const kept = typeof pictureFor === "function" ? await pictureFor(tab) : null;
+      if (kept) return kept;
+    } catch {}
+    if (tab.hasAttribute("pending")) return lazy.cachedPicture(this.win, tab);
+    const canvas = this.doc.createElementNS(HTML, "canvas");
+    canvas.width = 480;
+    canvas.height = 300;
+    return await lazy.PageThumbs.captureTabPreviewThumbnail(tab.linkedBrowser, canvas) ? canvas : null;
+  }
+
+  /** Browsing Rewind's picture of an address, if it kept one. */
+  async rewindPicture(url) {
+    const media = await lazy.LimaBridge.request("browsing.media", { items: [{ key: "preview", url }] });
+    const data = media?.preview?.thumbnail;
+    return typeof data === "string" && data.startsWith("data:image/") ? data : null;
   }
 
   // MARK: Inline status
@@ -1862,7 +2465,7 @@ class Panel {
     if (item.suffix) title.append(el(doc, "span", { class: "lima-s-suffix", text: ` · ${item.suffix}` }));
     const expanded = this.expanded?.key === item.key;
     // An open tab's picture, while its row is highlighted.
-    const thumb = selected && kind === "tab" && item.tab ? this.thumbnail(item) : null;
+    const thumb = !this.wide && selected && kind === "tab" && item.tab ? this.thumbnail(item) : null;
     const trailing = item.toggle !== undefined
       ? el(doc, "span", { class: "lima-s-switch", "data-on": String(!!item.toggle), "aria-hidden": "true" })
       : item.valueLabel ? el(doc, "span", { class: "lima-s-value", text: item.valueLabel })
@@ -1871,6 +2474,9 @@ class Panel {
             : (item.when ?? item.lastUsed) && item.kind !== "tab" ? el(doc, "span", { class: "lima-s-when", text: ago(item.when ?? item.lastUsed) }) : null;
     // A favicon or app icon says what the place is; a small badge says what kind of result it is.
     const badge = item.image && TYPE_BADGE[kind] ? el(doc, "span", { class: "lima-s-type" }, glyph(doc, TYPE_BADGE[kind])) : null;
+    // The wide panel's right-hand label: the folder, kind or engine.
+    const metaText = trailing && !trailing.matches(".lima-s-action, .lima-s-when") ? "" : rowMeta(item, { engine: this.engineName });
+    const meta = metaText ? el(doc, "span", { class: "lima-s-meta", text: metaText }) : null;
     return el(doc, "div", { id: `lima-s-option-${index}`, class: `lima-s-row${tool ? " lima-s-tool" : ""}${thumb ? " lima-s-has-thumb" : ""}`,
       role: "option", "aria-selected": String(selected), "data-key": item.key, "data-kind": kind,
       "aria-expanded": item.cmd?.form || (item.setting && item.toggle === undefined) ? String(expanded) : null,
@@ -1883,6 +2489,7 @@ class Panel {
         item.subtitle ? el(doc, "span", { class: "lima-s-sub" }, this.highlight(item.subtitle, item.highlights)) : null),
       thumb,
       trailing,
+      meta,
       item.closeTab ? el(doc, "button", { type: "button", class: "lima-s-close", title: "Close tab (⌘⌫)", "aria-label": `Close ${item.title}`,
         onmousedown: event => { event.preventDefault(); event.stopPropagation(); this.closeTab(item); } }, "×") : null);
   }
@@ -1890,8 +2497,23 @@ class Panel {
   paintRows() {
     const doc = this.doc;
     const text = this.text();
-    const { sections, headings, hidden, reserve } = this.view
+    let { sections, headings, hidden, reserve } = this.view
       ? { sections: this.view.sections, headings: this.view.sections.length > 1, hidden: 0, reserve: 0 } : this.set.layout();
+    // Nothing found: what to try instead, searching the web first.
+    this.noResults = false;
+    if (!this.view && text && this.settled() && sections.every(section => section.items.every(item => item.key === "web"))
+        && (!this.target || ["tabs", "notes", "cookbook", "history", "bookmarks", "files"].includes(this.target))) {
+      sections = [{ id: "try", title: "Try instead", items: this.tryRows(text) }];
+      headings = true;
+      this.noResults = true;
+    }
+    // A chosen scope titles the list with its count ("Notes · 3").
+    const count = sections.reduce((sum, section) => sum + section.items.length, 0) + (hidden || 0);
+    this.listTitle.hidden = !this.target || this.noResults || !!this.view?.calculator;
+    this.listTitle.textContent = this.target ? listTitle(scopeLabel(this.target), this.set?.loading && !this.view ? 0 : count) : "";
+    if (this.target && sections.length === 1 && !this.noResults) headings = false;
+    const before = this.results.querySelector('[aria-selected="true"]');
+    const from = before ? { key: before.dataset.key, top: before.offsetTop } : null;
     this.hidden = hidden;
     this.items = sections.flatMap(section => section.items);
     if (!this.items.some(item => item.key === this.selectedKey)) this.selectedKey = this.items[0]?.key ?? null;
@@ -1922,8 +2544,70 @@ class Panel {
     }
     this.results.replaceChildren(...nodes);
     this.markSelection();
+    this.glideSelection(from);
+    this.shortenTitles();
     this.paintFoot();
+    this.paintPreview();
     this.announce(text);
+  }
+
+  /** Every source has answered (or given up) for this query. */
+  settled() {
+    return !this.pending && !this.set?.loading && !this.set?.webExpected;
+  }
+
+  /** "Try instead" rows (ui/search-preview.sys.mjs tryInstead). */
+  tryRows(text) {
+    const recall = !this.private && (() => { try { const on = lazy.recallFeatures(); return !!(on.read || on.images); } catch { return false; } })();
+    const actions = {
+      web: () => this.webSearch(text),
+      tabs: () => { this.close({ restoreFocus: false }); return lazy.LimaFind.open(this.win, { query: text, allTabs: true }); },
+      history: () => { this.input.value = text; this.setTarget("history"); },
+      recall: () => this.recallQuery(text),
+    };
+    return tryInstead(text, { isPrivate: this.private, recall }).map(entry => ({
+      key: `try:${entry.id}`, kind: entry.id === "web" ? "suggestion" : "try", icon: { web: "search", tabs: "tab", history: "history", recall: "spark" }[entry.id],
+      image: entry.id === "web" ? this.engineIcon : undefined, title: entry.title, shortcut: entry.shortcut ?? null, browser: entry.id === "web",
+      subtitle: entry.id === "web" ? this.webSubtitle() : null, action: entry.id === "web" ? "Search" : "Search",
+      inline: entry.id === "history" || entry.id === "recall", run: actions[entry.id] }));
+  }
+
+  /** "Remembered pages by meaning": what Remember what you read kept. */
+  async recallQuery(text) {
+    const generation = ++this.generation;
+    const rows = (await lazy.LimaRecall.searchRows(this, text).catch(() => [])).filter(row => row.key.startsWith("recall:"));
+    if (generation !== this.generation) return;
+    this.view = { sections: rows.length ? [{ id: "recall", title: "Remembered pages", items: rows }]
+      : [{ id: "recall", title: "Remembered pages", items: [{ key: "recall:none", icon: "spark", title: "No remembered page matches",
+        subtitle: "Only pages read with Remember what you read on are kept", info: true, inline: true, run: () => {} }] }], text, frozen: false };
+    this.selectedKey = null;
+    this.paint();
+  }
+
+  /** The highlight glides from the row it left (120 ms; none under Reduce Motion). */
+  glideSelection(from) {
+    const row = this.results.querySelector('[aria-selected="true"]');
+    if (!from || !row || from.key === row.dataset.key || this.win.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const distance = from.top - row.offsetTop;
+    if (!distance || Math.abs(distance) > 36 * 10) return;
+    try {
+      row.animate([{ translate: `0 ${distance}px` }, { translate: "0 0" }], { duration: POLISH.glide, easing: SETTLE, pseudoElement: "::before" });
+    } catch {}
+  }
+
+  /** Long titles lose their middle, keeping the end that tells them apart. */
+  shortenTitles() {
+    if (!this.wide) return;
+    this.measure ??= this.doc.createElementNS(HTML, "canvas").getContext("2d");
+    for (const title of this.results.querySelectorAll(".lima-s-row:not(.lima-s-tool) .lima-s-title")) {
+      if (title.scrollWidth <= title.clientWidth + 1 || !title.clientWidth) continue;
+      const style = this.win.getComputedStyle(title);
+      this.measure.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+      const full = title.textContent;
+      const width = title.clientWidth;
+      title.textContent = middleTruncate(full, value => this.measure.measureText(value).width <= width - 1);
+      title.title = full;
+    }
   }
 
   markSelection() {
@@ -1951,15 +2635,21 @@ class Panel {
       parts.push(hint("⇥", "Next field"), hint("esc", "Cancel"));
     } else if (this.expanded?.result) {
       parts.push(hint("⌘C", "Copy"), hint("esc", "Done"));
+    } else if (this.actionsFor?.preview) {
+      parts.push(hint("↑↓", "Move"), hint("↩", "Choose"), hint("←", "Back to the list"));
     } else if (this.actionsFor) {
       parts.push(hint("↑↓", "Navigate"), hint("↩", item?.action ?? "Choose"), hint("esc", "Back"));
+    } else if (this.wide) {
+      // The wide panel names the same keys every time.
+      parts.push(...FOOT_KEYS.map(([key, label]) => hint(key, label)));
+      if (this.hidden) parts.push(el(doc, "span", { class: "lima-s-more-hint" }, `${this.hidden} more ↓`));
     } else {
       // A page: where else it can open, in place of the general keys.
       const page = this.opensPage(item);
       if (this.items.length > 1 && !page) parts.push(hint("↑↓", "Navigate"));
       // A row that only says something (an empty list) offers no ↩.
       if (item && !item.info) parts.push(hint("↩", item.action ?? "Open"));
-      if (page) parts.push(hint("⌘↩", "Glance"), hint("⇧↩", "Split"), hint("⌥↩", "New tab"));
+      if (page) parts.push(hint("⌘↩", "New tab"), hint("⌘L", "This tab"), hint("⇧↩", "Split"));
       else if (item?.cmd?.openFull) parts.push(hint("⌘↩", "Full tool"));
       if (item?.closeTab) parts.push(hint("⌘⌫", "Close tab"));
       if (!this.view) parts.push(hint("⇥", "Scope"));
@@ -2035,6 +2725,15 @@ class Panel {
     return !!item && !item.info && (item.browser || (item.kind === "tab" && /^https?:/.test(item.url ?? "")));
   }
 
+  /** ⌘L inside Search: the selected page in this tab (a tab switches; a
+   * note, command or file does what ↩ does). */
+  openHere() {
+    const item = this.items.find(entry => entry.key === this.selectedKey);
+    if (!item || item.info) return;
+    if (this.opensPage(item) && item.kind !== "tab" && !item.switchTo) this.openElsewhere(item, "here");
+    else this.activate(item);
+  }
+
   /** `item` opened somewhere else: "new", "glance" or "split". An open tab
    * opens its address there (⌥↩ "even for a page that's already open"). */
   openElsewhere(item, where) {
@@ -2057,6 +2756,8 @@ class Panel {
   }
 
   select(key) {
+    // Back from the preview's buttons when the pointer picks another row.
+    if (this.actionsFor?.preview) { this.actionsFor = null; this.input.focus(); }
     if (this.view) this.view.frozen = true;
     else if (!this.actionsFor) this.set.freeze();
     this.selectedKey = key;
@@ -2087,11 +2788,17 @@ class Panel {
     const text = this.text();
     if (event.key === "Escape") {
       event.preventDefault();
-      // Close what's expanded first, then Search.
+      // Close what's expanded first, then clear the query, then Search.
       if (this.expanded) this.collapse();
-      else if (this.actionsFor) { this.actionsFor = null; this.paint(); }
+      else if (this.actionsFor) this.leavePreview();
       else if (this.confirming) { this.confirming = null; this.clearStatus(); }
-      else this.close();
+      else if (input.value) {
+        input.value = "";
+        this.selectedKey = null;
+        this.view = null;
+        this.clearStatus();
+        this.query();
+      } else this.close();
     } else if (event.key === "Backspace" && !event.metaKey && caretAtStart && this.target) {
       event.preventDefault();
       this.setTarget(null);
@@ -2115,19 +2822,30 @@ class Panel {
       if (this.scopeMatches?.length) { this.completeScope(this.scopeMatches[event.shiftKey ? this.scopeMatches.length - 1 : 0]); return; }
       this.cycleTarget(event.shiftKey);
     } else if (event.key === "ArrowRight" && !event.altKey && !event.metaKey && !this.actionsFor && caretAtEnd && item) {
+      // Into the preview's buttons (the list's actions in a narrow window).
       if (this.rowActions(item)) event.preventDefault();
     } else if (event.key === "ArrowLeft" && this.actionsFor) {
       event.preventDefault();
-      this.actionsFor = null;
-      this.paint();
+      this.leavePreview();
     } else if (event.key === "Enter" && event.metaKey && !event.shiftKey && (item?.cmd || item?.setting)) {
       // ⌘↩ on a command: its full panel or tool.
       event.preventDefault();
       this.openFull(item.cmd ?? { id: `setting:${item.setting.id}`, setting: item.setting });
-    } else if (event.key === "Enter" && event.metaKey !== event.shiftKey && !event.altKey && this.opensPage(item)) {
-      // ⌘↩ opens a page in Glance, ⇧↩ in split view beside this one.
+    } else if (event.key === "Enter" && event.metaKey && !event.shiftKey && !event.altKey && this.opensPage(item)) {
+      // ⌘↩ opens a page in a new tab.
       event.preventDefault();
-      this.openElsewhere(item, event.metaKey ? "glance" : "split");
+      this.openElsewhere(item, "new");
+    } else if ((event.key === "l" || event.key === "L") && event.metaKey && !event.shiftKey && !event.altKey && !event.ctrlKey) {
+      // ⌘L opens the selected result in this tab; with nothing typed, it
+      // starts from this page's address, as ⌘L from the page does.
+      event.preventDefault();
+      event.stopPropagation();
+      if (input.value) this.openHere();
+      else LimaSearchPanel.openAddress(this.win);
+    } else if (event.key === "Enter" && event.shiftKey && !event.metaKey && !event.altKey && this.opensPage(item)) {
+      // ⇧↩ opens a page in split view beside this one.
+      event.preventDefault();
+      this.openElsewhere(item, "split");
     } else if (event.key === "Enter" && event.metaKey && event.shiftKey) {
       // ⌘⇧↩ opens a browser result in the background.
       event.preventDefault();
@@ -2337,6 +3055,9 @@ export const LimaSearchPanel = {
   /** ⌘L and clicks on Zen's address field: Lima Search with the current
    * address selected, opening pages in this tab. */
   openAddress(win) {
+    // Already open: ⌘L opens the selected result in this tab.
+    const panel = panels.get(win);
+    if (panel?.isOpen && panel.input.value) { panel.openHere(); return; }
     const url = win.gBrowser.selectedBrowser?.currentURI?.spec ?? "";
     this.open(win, /^https?:/i.test(url) ? url : "", { mode: "here" });
   },

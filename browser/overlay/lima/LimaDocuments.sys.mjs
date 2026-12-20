@@ -283,6 +283,30 @@ export async function render(path) {
   }
 }
 
+/** A Quick Look picture of a file on this Mac, for Lima Search's preview:
+ * macOS's own thumbnail (qlmanage -t), as a data: URI, or null. Cached per
+ * file and change time for the session. */
+const quickLooks = new Map();
+export async function quickLookPicture(path, size = 480) {
+  let file;
+  try { file = localFile(path); } catch { return null; }
+  if (!file.exists() || !file.isFile()) return null;
+  const key = `${file.path}|${file.lastModifiedTime}|${size}`;
+  if (quickLooks.has(key)) return quickLooks.get(key);
+  const dir = await tempDir();
+  let picture = null;
+  try {
+    await run("/usr/bin/qlmanage", ["-t", "-s", String(Math.max(64, Math.min(1024, size))), "-o", dir, file.path], 8_000);
+    const png = (await IOUtils.getChildren(dir)).find(child => child.endsWith(".png"));
+    if (png) picture = dataURI(png, await IOUtils.read(png));
+  } catch {} finally {
+    IOUtils.remove(dir, { recursive: true, ignoreAbsent: true }).catch(() => {});
+  }
+  if (quickLooks.size > 40) quickLooks.delete(quickLooks.keys().next().value);
+  quickLooks.set(key, picture);
+  return picture;
+}
+
 /** One EPUB chapter, with its pictures as data: URIs. */
 export async function epubChapter(path, href) {
   if (!safeEntryName(href)) throw new Error("That chapter isn't in this book.");
@@ -351,6 +375,7 @@ export const LimaDocuments = {
   install,
   viewerFor,
   render,
+  quickLookPicture,
 
   /** Requests from the viewer page (LimaParent `document`), for its own file only. */
   async handle(win, browser, path, payload = {}) {

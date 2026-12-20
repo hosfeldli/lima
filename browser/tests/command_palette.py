@@ -235,6 +235,80 @@ const done = arguments[arguments.length - 1];
 })().catch(error => done(String(error) + error.stack));
 """
 
+# Direction B: the list with a preview. The selected row's preview, its
+# buttons (→ goes in, ← back), esc clearing then closing, the scopes while
+# @ is typed, "Try instead" when nothing matches, and the 560 px list in a
+# window under 900 px.
+PREVIEW = r"""
+const done = arguments[arguments.length - 1];
+(async () => {
+  const { LimaSearchPanel } = ChromeUtils.importESModule("resource://lima/LimaSearchPanel.sys.mjs");
+  const out = {};
+  const preview = () => document.getElementById("lima-search-preview");
+  LimaSearchPanel.panelFor(window)?.close({ restoreFocus: false });
+  const tab = gBrowser.addTab(arguments[0] + "?preview", { triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal(), inBackground: true });
+  for (let i = 0; i < 100 && tab.linkedBrowser.contentTitle !== "Fixture page"; i++) await p.wait(100);
+  LimaSearchPanel.open(window, "");
+  await p.wait(200);
+  out.wide = document.getElementById("lima-search").hasAttribute("lima-wide");
+  const box = document.getElementById("lima-search").getBoundingClientRect();
+  const area = document.getElementById("tabbrowser-tabbox").getBoundingClientRect();
+  out.centred = Math.abs((box.left + box.width / 2) - (area.left + area.width / 2)) <= 2;
+  out.top = Math.round(box.top - area.top);
+  out.emptyPreview = !!preview().querySelector(".lima-sp-buttons button.primary");
+  await p.type("fixture page");
+  out.tabKey = await p.until(() => p.rows().find(row => row.dataset.key.startsWith("tab:"))?.dataset.key);
+  if (out.tabKey) await p.choose(out.tabKey);
+  await p.wait(100);
+  out.tabButtons = [...preview().querySelectorAll(".lima-sp-buttons button")].map(button => button.textContent.replace("↩", "").trim());
+  out.rowHeight = Math.round(p.selected()?.getBoundingClientRect().height ?? 0);
+  // → moves into the buttons, ← comes back.
+  p.press("ArrowRight");
+  await p.wait(50);
+  out.intoButtons = preview().contains(document.activeElement) && document.activeElement.textContent.startsWith("Switch to tab");
+  document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true, cancelable: true }));
+  await p.wait(50);
+  out.backToList = document.activeElement === p.input();
+  // A command's preview: what it does, and Run.
+  await p.type("clear all");
+  await p.wait(100);
+  out.commandButtons = [...preview().querySelectorAll(".lima-sp-buttons button")].map(button => button.textContent.replace("↩", "").trim());
+  // @ shows the scopes and keys in the preview.
+  await p.type("@");
+  out.chips = [...preview().querySelectorAll(".lima-sp-chip")].map(chip => chip.textContent);
+  out.keys = preview().querySelectorAll(".lima-sp-keys > div").length;
+  // A scope titles the list with its count.
+  await p.type("@tabs fixture ");
+  await p.until(() => p.rows().length);
+  out.listTitle = document.getElementById("lima-search-list-title").textContent;
+  // Nothing found: Try instead, the web first, and the "l." mark.
+  LimaSearchPanel.panelFor(window).setTarget(null);
+  Services.prefs.setBoolPref("browser.search.suggest.enabled", false);
+  await p.type("zzqxv qqzzv");
+  out.tryInstead = await p.until(() => p.rows().some(row => row.dataset.key.startsWith("try:")) && p.rows().map(row => row.dataset.key).join(","), 4000)
+    || p.rows().map(row => row.dataset.key).join(",");
+  out.noneMark = !!preview().querySelector(".lima-empty-glyph");
+  Services.prefs.clearUserPref("browser.search.suggest.enabled");
+  // esc clears the query, then closes.
+  p.press("Escape");
+  out.cleared = p.open() && p.input().value === "";
+  p.press("Escape");
+  out.closed = !p.open();
+  // Under 900 px of window: a 560 px list, no preview.
+  window.resizeTo(860, 700);
+  await p.wait(400);
+  LimaSearchPanel.open(window, "");
+  await p.wait(200);
+  out.narrowWidth = Math.round(document.getElementById("lima-search").getBoundingClientRect().width);
+  out.narrowPreview = preview().getBoundingClientRect().width;
+  LimaSearchPanel.panelFor(window).close({ restoreFocus: false });
+  window.resizeTo(1280, 820);
+  await p.wait(400);
+  gBrowser.removeTab(tab);
+  done(out);
+})().catch(error => done(String(error) + error.stack));
+"""
+
 CONTEXT = r"""
 const done = arguments[arguments.length - 1];
 (async () => {
@@ -338,7 +412,7 @@ def main(app):
                 expect("⌘T opens the same panel", out["tOpens"], out["placeholder"])
                 expect(f"panel visible under {visible:.0f} ms", (out["openMs"] or 999) < visible, f"{out['openMs']:.1f} ms")
                 expect(f"first results under {first:.0f} ms", (out["firstMs"] or 999) < first, f"{out['firstMs']:.1f} ms")
-                expect("560 px panel", out["width"] == 560, out["width"])
+                expect("780 px panel with the preview", out["width"] == 780, out["width"])
                 expect("empty panel shows at most eight rows", out["emptyRows"] <= 8, out["emptyRows"])
                 expect("clear all puts Clear All first", out["clearAll"] == "cmd:clear-all", out["clearAll"])
                 for word in ("tutorial", "tour", "onboarding", "welcome", "help"):
@@ -369,13 +443,28 @@ def main(app):
                 expect("all-windows clear asks first", checks["confirm"], checks["confirm"])
                 expect(f"search panel visible under {visible:.0f} ms", (checks["searchOpenMs"] or 999) < visible, f"{checks['searchOpenMs']:.1f} ms")
                 expect(f"search first results under {first:.0f} ms", (checks["searchFirstMs"] or 999) < first, f"{checks['searchFirstMs']:.1f} ms")
-                expect("@ shows the scopes", checks["scopes"][:8] == ["@tabs", "@notes", "@history", "@bookmarks", "@files", "@apps", "@clipboard", "@mcp"], checks["scopes"])
+                expect("@ shows the scopes", checks["scopes"][:9] == ["@tabs", "@notes", "@cookbook", "@history", "@bookmarks", "@files", "@apps", "@clipboard", "@mcp"], checks["scopes"])
                 expect("settings searchable from Search", checks["settingInSearch"], checks["settingInSearch"])
-                expect("a page shows Glance, Split and New tab", all(part in checks["pageFoot"] for part in ("⌘↩ Glance", "⇧↩ Split", "⌥↩ New tab")), checks["pageFoot"])
+                expect("the footer names ⌘↩ new tab and ⌘L this tab", all(part in checks["pageFoot"] for part in ("⌘↩ new tab", "⌘L this tab", "→ actions")), checks["pageFoot"])
                 expect("undo puts Undo History first", checks["undoFirst"] == "cmd:undo-history", checks["undoFirst"])
                 expect("the undo history lists the action", checks["undoListed"], checks["undoListed"])
                 expect("its Undo runs once and says Undone", checks["undone"] == 1 and checks["undoneShown"] and checks["undoneOnce"],
                        (checks["undone"], checks["undoneShown"], checks["undoneOnce"]))
+
+                pv = chrome(PREVIEW, [f"http://127.0.0.1:{server.server_port}/"])
+                if isinstance(pv, str):
+                    raise RuntimeError(pv)
+                expect("wide panel over the page area, 72 px down", pv["wide"] and pv["centred"] and pv["top"] == 72, (pv["wide"], pv["centred"], pv["top"]))
+                expect("the empty panel previews its first row", pv["emptyPreview"], pv["emptyPreview"])
+                expect("a tab's preview offers Switch, Duplicate, Move", pv["tabButtons"][:3] == ["Switch to tab", "Duplicate", "Move to folder…"], pv["tabButtons"])
+                expect("rows are 36 px", pv["rowHeight"] == 36, pv["rowHeight"])
+                expect("→ moves into the preview's buttons, ← back", pv["intoButtons"] and pv["backToList"], (pv["intoButtons"], pv["backToList"]))
+                expect("a command's preview offers Run", (pv["commandButtons"] or [None])[0] == "Run", pv["commandButtons"])
+                expect("@ shows scope chips and keys", "Cookbook" in pv["chips"] and pv["keys"] == 7, (pv["chips"], pv["keys"]))
+                expect("a scope titles the list with its count", pv["listTitle"].startswith("Tabs · "), pv["listTitle"])
+                expect("no results: Try instead, web first", str(pv["tryInstead"]).startswith("try:web,try:tabs") and pv["noneMark"], (pv["tryInstead"], pv["noneMark"]))
+                expect("esc clears, then closes", pv["cleared"] and pv["closed"], (pv["cleared"], pv["closed"]))
+                expect("under 900 px: a 560 px list", pv["narrowWidth"] == 560 and pv["narrowPreview"] == 0, (pv["narrowWidth"], pv["narrowPreview"]))
 
                 title = chrome(CONTEXT, [f"http://127.0.0.1:{server.server_port}/"])
                 expect("fixture page loads", title == "Fixture page", title)
