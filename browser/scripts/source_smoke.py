@@ -177,10 +177,12 @@ const compiled = COMPILED;
   press("Backspace");
   const unscoped = token.hidden && !document.getElementById("lima-search-scope").dataset.target;
   await type("browser");
-  // Pressing ⌘T again keeps the query; Escape closes and returns focus.
+  // Pressing ⌘T again keeps the query; Escape clears it, then closes and returns focus.
   LimaSearchPanel.open(window);
   const kept = input.value === "browser" && document.activeElement === input;
   const metrics = LimaSearchPanel.metrics(window);
+  press("Escape");
+  const queryCleared = input.value === "";
   press("Escape");
   const closed = document.getElementById("lima-search-scrim")?.hidden === true && document.activeElement !== input;
   const footer = document.getElementById("lima-search-foot")?.textContent ?? "";
@@ -194,9 +196,9 @@ const compiled = COMPILED;
       || { uuidRuns, rendered, status: stored?.status, directRuns, recorded },
     search: (question[0] === "web" && !question.includes("ask") && question.length <= 16 && aria && moved && back &&
       url === "nav:https://example.com" && plain[0] === "web" && !plain.includes("ask") && !plain.includes("delegate") &&
-      tool && commandScope && mute && unscoped && kept && closed && /Scope/.test(footer) &&
+      tool && commandScope && mute && unscoped && kept && queryCleared && closed && /scope/i.test(footer) &&
       !document.querySelector("#lima-search button:not(.lima-s-chip-remove, .lima-s-button, #lima-search-where, #lima-search-scope, .lima-s-hint-scope, .lima-s-close)"))
-      || { question, aria, moved, back, url, plain, tool, commandScope, mute, unscoped, kept, closed, footer },
+      || { question, aria, moved, back, url, plain, tool, commandScope, mute, unscoped, kept, queryCleared, closed, footer },
     // A sanity bound on a possibly busy machine; perf_budgets.py measures
     // the real, calibrated budget.
     searchSpeed: metrics.open < 250 || metrics,
@@ -676,7 +678,8 @@ const done = arguments[arguments.length - 1];
   const input = document.getElementById("lima-search-input");
   const noted = document.getElementById("lima-search-scope")?.dataset.target === "notes" && input.value === "zebra";
   input.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true }));
-  const scope = noted && document.getElementById("lima-search-scope")?.dataset.target === "history" && input.value === "zebra";
+  // ⇥ moves to the next scope after Notes: the Cookbook.
+  const scope = noted && document.getElementById("lima-search-scope")?.dataset.target === "cookbook" && input.value === "zebra";
   input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
   done({ sidebar, noSpaceUI, menuIcons, clearTabs, highlight, scope, note: note.id });
 })().catch(error => done({ error: String(error) }));

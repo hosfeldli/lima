@@ -44,7 +44,7 @@ const [action, url] = arguments;
 
 APP = "Fixture Server App"
 NEEDLES = 9  # three paragraphs, each repeating the sentence three times
-PREFIXES = {"browser", "tabs", "folders", "cleanup", "notes", "canvas", "bookmarks", "history", "timeline", "clipboard", "utils"}
+PREFIXES = {"browser", "tabs", "folders", "cleanup", "notes", "canvas", "bookmarks", "history", "timeline", "clipboard", "utils", "files", "pages"}
 
 
 def article():
