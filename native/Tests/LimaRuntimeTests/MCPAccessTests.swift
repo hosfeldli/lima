@@ -225,13 +225,16 @@ private let browserReadKinds: Set<String> = MCPTools.browserReads
     defer { try? FileManager.default.removeItem(at: dir) }
     let app = try await TestApp.connect(runtime, name: "Claude")
     // Every kind is read or create, and only create kinds change anything.
-    #expect(Set(MCPCapability.allCases.map(\.rawValue)) == ["tabs.read", "notes.read", "notes.write", "bookmarks", "history", "clipboard.read", "utilities"])
+    #expect(Set(MCPCapability.allCases.map(\.rawValue)) == ["tabs.read", "notes.read", "notes.write", "bookmarks", "history", "clipboard.read", "utilities",
+                                                             "arrange.folders", "arrange.files", "pages.summary"])
     #expect(MCPCapability.allCases.filter { $0.kind == .create } == [.notesWrite])
+    #expect(MCPCapability.allCases.filter { $0.kind == .arrange } == [.arrangeFolders, .arrangeFiles])
     for tool in MCPTools.catalog {
         // What a tool says about itself matches its kind.
         if tool.kind == .read { #expect(tool.hints.readOnly, "\(tool.name) reads, so it says it's read-only") }
-        else { #expect(!tool.hints.readOnly && tool.grant == .notesWrite, "\(tool.name)") }
-        #expect(!tool.name.hasPrefix("tabs_") || tool.kind == .read, "\(tool.name)")
+        else if tool.kind == .create { #expect(!tool.hints.readOnly && tool.grant == .notesWrite, "\(tool.name)") }
+        else { #expect(MCPCapability.ownSwitch.contains(tool.grant), "\(tool.name)") }
+        #expect(!tool.name.hasPrefix("tabs_") || tool.kind == .read || tool.name == "tabs_move", "\(tool.name)")
     }
     // Run every tool with plausible arguments: the browser only ever hears
     // read requests, and the Notebook's own note moves from create tools.
@@ -248,6 +251,7 @@ private let browserReadKinds: Set<String> = MCPTools.browserReads
     }
     // The tools really ran: tabs were listed and a note was moved.
     #expect(browser.requests.contains("mcp.context") && browser.requests.contains("notesOrganize") && browser.requests.contains("mcp.history.search"))
+    // Arranging is off by default, so its tools reached nothing.
     let notReads = Set(browser.requests).subtracting(browserReadKinds).subtracting(MCPTools.browserNoteEdits)
     #expect(notReads.isEmpty, "browser requests that change it: \(notReads)")
     // A read tool can't reach note moves or note writes, whatever it tries.
@@ -259,7 +263,7 @@ private let browserReadKinds: Set<String> = MCPTools.browserReads
     // Neither a read nor a create tool can ask the browser to open, close or move anything.
     let writer = MCPCall(runtime: runtime, connection: lima, context: CallContext(client: nil, origin: .mcp), tool: "notes_create", arguments: [:], kind: .create)
     for kind in ["mcp.tabs.open", "mcp.tabs.close", "mcp.tabs.switch", "mcp.tabs.move", "mcp.tabs.navigate", "mcp.folders.create",
-                 "mcp.cleanup.apply", "mcp.bookmarks.add", "mcp.history.reopen", "automation.run", "shortcut"] {
+                 "mcp.undo.arrange", "mcp.cleanup.apply", "mcp.bookmarks.add", "mcp.history.reopen", "automation.run", "shortcut"] {
         await #expect(throws: BridgeError.self) { try await writer.browser(kind) }
         await #expect(throws: BridgeError.self) { try await reader.browser(kind) }
     }
@@ -272,9 +276,8 @@ private let browserReadKinds: Set<String> = MCPTools.browserReads
     let app = try await TestApp.connect(runtime, name: "Claude")
     let attempts: [(String, [String: JSONValue])] = [
         ("tabs_open", ["url": .string("https://example.com")]), ("tabs_close", ["ids": .array([.string("t2")])]),
-        ("tabs_switch", ["tab": .string("t2")]), ("tabs_move", ["tab": .string("t2"), "folder": .string("f1")]),
-        ("tabs_navigate", ["tab": .string("t2"), "action": .string("reload")]), ("folders_create", ["name": .string("X")]),
-        ("folders_rename", ["folder": .string("f1"), "name": .string("Y")]), ("cleanup_apply", ["keys": .array([.string("k")])]),
+        ("tabs_switch", ["tab": .string("t2")]),
+        ("tabs_navigate", ["tab": .string("t2"), "action": .string("reload")]), ("cleanup_apply", ["keys": .array([.string("k")])]),
         ("bookmarks_add", ["url": .string("https://example.com")]), ("timeline_reopen", ["ids": .array([.string("b1")])]),
         ("automation_run", ["id": .string("a")]),
     ]

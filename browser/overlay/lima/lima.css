@@ -2192,3 +2192,11 @@
 @media (prefers-reduced-motion: reduce) {
   :root[lima-window] #lima-today-greeting, :root[lima-window] #lima-today-greeting :is(.lima-today-date, h1, .lima-today-open) { animation: lima-today-veil 160ms linear both; }
 }
+
+/* Grammar from any app (LimaGrammar.showCard): each issue with its fix. */
+.lima-grammar-issues { margin: 6px 0 0; padding: 0; list-style: none; max-block-size: 260px; overflow-y: auto; display: grid; gap: 6px; }
+.lima-grammar-issue { display: grid; gap: 2px; font-size: var(--lima-text-meta); }
+.lima-grammar-issue s { color: var(--lima-error); }
+.lima-grammar-issue small { color: var(--lima-muted); }
+.lima-grammar-kind { color: var(--lima-secondary); font-size: var(--lima-text-section); text-transform: uppercase; letter-spacing: .04em; }
+.lima-grammar-choice { font: inherit; max-inline-size: 140px; }

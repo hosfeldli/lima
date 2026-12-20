@@ -132,6 +132,7 @@ export class LimaPageChild extends JSWindowActorChild {
     if (name === "reading:heading") return this.#scrollToHeading(data);
     if (name === "reading:scroll") return this.#scrollTo(data);
     if (name === "reading:links") return selectionLinks(this.contentWindow);
+    if (name === "reading:article") return this.#readerText();
     if (name === "reading:speak") return this.#speak(data);
     if (name === "reading:stop") { this.contentWindow?.speechSynthesis?.cancel(); return true; }
     if (name === "reading:speaking") return !!this.contentWindow?.speechSynthesis?.speaking;
@@ -189,6 +190,25 @@ export class LimaPageChild extends JSWindowActorChild {
     const win = this.contentWindow;
     heading.scrollIntoView({ block: "start", behavior: win.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
     return true;
+  }
+
+  /** Reader View's text of this page (Key Sentences), or the main text
+   * when it doesn't read as an article. */
+  async #readerText() {
+    const doc = this.document;
+    if (!doc?.body || !/^https?:$/.test(doc.location.protocol)) return null;
+    let title = doc.title, text = "";
+    try {
+      const { ReaderMode } = ChromeUtils.importESModule("moz-src:///toolkit/components/reader/ReaderMode.sys.mjs");
+      const article = await ReaderMode.parseDocument(doc);
+      text = article?.textContent?.trim() ?? "";
+      title = article?.title || title;
+    } catch {}
+    if (!text) {
+      const main = doc.querySelector("article") ?? doc.querySelector("main, [role=main]") ?? doc.body;
+      text = String(main.innerText ?? "").trim();
+    }
+    return { url: doc.location.href, title, text: text.slice(0, 400_000), source: "reader" };
   }
 
   /** Read Aloud with the Mac's voices (the Web Speech API): the selection,

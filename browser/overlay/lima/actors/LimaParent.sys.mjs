@@ -24,9 +24,9 @@ const ALLOWED_PREFIXES = [
 const ALLOWED_METHODS = new Set(["host.hello", "legacy.revealStudio"]);
 const PERSONAL_METHODS = new Set(["mcp.external", "mcp.access.connections", "mcp.access.setEnabled", "mcp.access.disconnect",
   "mcp.access.activity", "mcp.access.undo", "mcp.access.disclaimer", "mcp.access.unverified",
-  "mcp.access.presets", "mcp.access.savePreset", "mcp.access.deletePreset", "mcp.access.applyKinds", "mcp.connection.signIn", "mcp.connection.finishSignIn", "mcp.connection.signOut",
+  "mcp.access.presets", "mcp.access.arrange", "mcp.access.savePreset", "mcp.access.deletePreset", "mcp.access.applyKinds", "mcp.connection.signIn", "mcp.connection.finishSignIn", "mcp.connection.signOut",
   "mcp.connection.list", "mcp.connection.add", "mcp.connection.remove", "mcp.connection.inspect", "mcp.connection.tool",
-  "mcp.connection.resource", "mcp.connection.cancel", "mcp.connection.pin", "mcp.connection.diagnose", "clipboard.settings", "clipboard.clear", "shortcuts.extract", "shortcuts.search", "shortcuts.quickNote", "shortcuts.status",
+  "mcp.connection.resource", "mcp.connection.cancel", "mcp.connection.pin", "mcp.connection.diagnose", "clipboard.settings", "clipboard.clear", "shortcuts.extract", "shortcuts.search", "shortcuts.quickNote", "shortcuts.grammar", "shortcuts.status", "grammar.status", "grammar.settings", "grammar.apply",
   "system.permissions", "system.openSettings", "system.previousApp", "support.report", "support.compose", "support.send", "support.diagnostics", "data.export", "data.exportConversations", "storage.restoreSnapshot",
   "storage.exportRecoveryKey", "storage.snapshotNow", "storage.verifySnapshot", "storage.snapshots", "sync.status", "sync.setKind", "sync.pair",
   "storage.restoreSafety", "storage.safetySnapshotNow",
@@ -154,6 +154,10 @@ export class LimaParent extends JSWindowActorParent {
         // Files, apps and whole-screen captures never come from a page's word.
         const refusal = lazy.LimaPageRules.pageRefusal(method, params);
         if (refusal) return { ok: false, code: "not_authorized", message: refusal };
+        // A folder apps may arrange comes only from the Mac's folder picker.
+        if (method === "mcp.access.arrange" && params?.add !== undefined) {
+          return { ok: false, code: "not_authorized", message: "Choose the folder with Add Folder…, in Lima's own picker." };
+        }
         if (method === "notes.image.add" && !lazy.LimaPageRules.isWebAddress(params?.source)) {
           if (!win || win.closed) return { ok: false, code: "not_authorized", message: "Add the picture from its window." };
           const picked = await pickImage(win, params?.source);
@@ -463,6 +467,18 @@ export class LimaParent extends JSWindowActorParent {
         return null;
       }
       // Sidebar appearance settings.
+      // Settings → Integrations → Arranging: a folder on the Mac apps may
+      // arrange, chosen in the Mac's own folder picker.
+      case "mcpArrangeFolder": {
+        if (!isSettingsPage(pageSpec) || lazy.PrivateBrowsingUtils.isWindowPrivate(win) || win.gBrowser.selectedBrowser !== browser) {
+          throw new Error("Choose folders from Settings.");
+        }
+        const picker = Cc["@mozilla.org/filepicker;1"].createInstance(Ci.nsIFilePicker);
+        picker.init(win.browsingContext, "Choose a folder AI apps may arrange", Ci.nsIFilePicker.modeGetFolder);
+        const folder = await new Promise(resolve => picker.open(result => resolve(result === Ci.nsIFilePicker.returnOK ? picker.file : null)));
+        if (!folder) return null;
+        return lazy.LimaBridge.request("mcp.access.arrange", { add: folder.path });
+      }
       // Old AI conversations as Markdown, in a folder you choose.
       case "exportConversations": {
         if (!isSettingsPage(pageSpec) || lazy.PrivateBrowsingUtils.isWindowPrivate(win) || win.gBrowser.selectedBrowser !== browser) {

@@ -73,6 +73,8 @@ LIMA_ENTITLEMENTS = {
     },
     # lima-host again, as a background-only app for the hotkey helpers.
     "Contents/MacOS/lima-helper.app/Contents/MacOS/lima-host": {},
+    # Harper's language server (Apache-2.0), the grammar engine: no entitlements.
+    "Contents/MacOS/lima-helper.app/Contents/Resources/grammar/harper-ls": {},
     # Google's gws (Apache-2.0), which Sign in with Google runs: no entitlements.
     "Contents/Resources/gws/gws": {},
     # "Save to Lima" in other apps' Share menus. macOS loads only sandboxed

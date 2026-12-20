@@ -212,10 +212,10 @@ const done = arguments[arguments.length - 1];
     }
     return null;
   };
-  // Three parts, top to bottom, then Advanced.
+  // Four parts, top to bottom (Arranging: its own switches), then Advanced.
   const pane = await until(() => document.querySelector(".settings-pane:not([hidden])"));
   const titles = [...pane.querySelectorAll(":scope > .card > h2, :scope > details > summary")].map(node => node.textContent);
-  if (JSON.stringify(titles.slice(0, 4)) !== JSON.stringify(["AI apps", "Connected apps", "Activity", "Advanced"])) return `parts ${titles}`;
+  if (JSON.stringify(titles.slice(0, 5)) !== JSON.stringify(["AI apps", "Connected apps", "Arranging", "Activity", "Advanced"])) return `parts ${titles}`;
   // Connected apps: a row with its mark, name, when it was last used and Disconnect.
   const app = await until(() => [...document.querySelectorAll(".mcp-app")].find(row => row.textContent.includes(arguments[0])));
   if (!app) return "no app row";
@@ -281,7 +281,7 @@ def turn_on_from_settings(lima):
 
 
 def settings_pages(lima):
-    """Integrations shows its three parts and Advanced; Privacy says AI apps are on."""
+    """Integrations shows its four parts and Advanced; Privacy says AI apps are on."""
     lima.send("Marionette:SetContext", {"value": "content"})
     lima.send("WebDriver:Navigate", {"url": "about:lima?view=integrations&section=integrations"})
     shown = run_script(lima.send, "content", SETTINGS, [APP])
@@ -369,10 +369,15 @@ def main(app):
 
             # The removed tools still change nothing: every tab stays open.
             before = open_tab_count(lima, base)
-            for name in ("tabs_close", "tabs_switch", "tabs_move", "timeline_reopen", "folders_create"):
+            for name in ("tabs_close", "tabs_switch", "timeline_reopen"):
                 reply = sock.tool(name, ids=[by_url[base + "page1"]])
                 assert (reply.get("error") or {}).get("message", "").startswith(f"removed tool {name}"), reply
-            assert open_tab_count(lima, base) == before, "a removed tool changed the browser"
+            # Arranging (moving tabs, making folders) has its own switch, off
+            # until the user turns it on in Settings: refused, nothing changes.
+            for name, args in (("tabs_move", {"tab": by_url[base + "page1"], "folder": "none"}), ("folders_create", {"name": "Fixture"})):
+                reply = sock.send("mcp.tool", name=name, arguments=args)
+                assert "hasn't let apps arrange" in (reply.get("error") or {}).get("message", ""), reply
+            assert open_tab_count(lima, base) == before, "a refused tool changed the browser"
             # Read-only Cleanup describes without applying.
             assert "suggestions" in data(sock.tool("cleanup_preview"))
             assert open_tab_count(lima, base) == before
@@ -399,8 +404,10 @@ def main(app):
             process, tools = mcp_process(lima)
             assert {"tabs_list", "cleanup_preview", "notes_get", "bookmarks_search", "utils_calculate", "browser_context"} <= tools
             assert not tools & {"page_read", "page_find", "page_screenshot", "lima_screenshot_region", "automation_run", "briefing_get", "context_recent", "tabs_analyze",
-                                "tabs_open", "tabs_close", "tabs_switch", "tabs_move", "tabs_navigate", "folders_create",
-                                "folders_rename", "cleanup_apply", "bookmarks_add", "timeline_reopen"}
+                                "tabs_open", "tabs_close", "tabs_switch", "tabs_navigate",
+                                "cleanup_apply", "bookmarks_add", "timeline_reopen"}
+            # Arranging's tools are listed, and refused until its switch is on (checked above).
+            assert {"tabs_move", "folders_create", "folders_rename", "files_move", "files_trash", "pages_summary"} <= tools
 
             # Blocking the app ends its live sessions now and keeps it out.
             bridge(lima, "mcp.access.setEnabled", {"id": connection["id"], "enabled": False})

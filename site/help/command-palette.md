@@ -66,6 +66,13 @@ Press **⇧⌘V** to paste what you copied as plain text, on any page and in Lim
 
 Clipboard history opens with **⌃⌘V**: in Lima, and in any app while it's on. You can also type `@clipboard` in Lima Search or choose **Clipboard History** there. **⇧⌘V** pastes as plain text, and **⌥⌘V** is Zen's vertical split view.
 
+## Check grammar (⌃⌘G)
+Lima checks spelling and grammar with Harper, an open source checker that runs on your Mac: nothing you write leaves it, and nothing is written for you.
+- **In Lima**, words to fix get a wavy underline as you type in a text field: red for spelling, amber for grammar. Click one, or move the caret onto it, to see the fix; choose it to make it (⌘Z undoes it), or **Ignore**. Passwords, emails and code editors are never checked. Turn it off in Settings → Shortcuts → Grammar.
+- **In any app**, select some text (or just click into a text field) and press **⌃⌘G**. Lima shows each issue with its fix; choose **Apply Fixes** and Lima puts the corrected text back. Reading other apps needs Accessibility (System Settings → Privacy & Security → Accessibility). ⌘G stays Find Next everywhere, which is why the shortcut adds ⌃. You can change it in Settings → Shortcuts.
+
+If your Lima doesn't include the grammar engine, Settings → Shortcuts → Grammar says so.
+
 ## Scan text on screen (⇧⌘2)
 Choose **Scan Text on Screen** in Lima Search or the sidebar's **More** menu, or press **⇧⌘2** in any app, then drag over any part of the screen. Lima reads the text there, on your Mac, and shows it in a small card near where you let go, with **Copy**, **Seand **Save to Notebook** and **Translate** (Firefox's own translation, on your Mac). **More…** shows tables, links, QR codes and numbers it found. The card closes as soon as you choose any of them, or after 10 seconds; the thin lime line along its foot is the time left, and it stops while the pointer is on the card. Change the shortcut in Settings → Shortcuts; Lima Search shows it beside the command. Lima's toasts follow the same rule: they close when you act on them, otherwise after 10 seconds.
 
@@ -103,6 +110,7 @@ Type a sum and see the answer as you type; your recent calculations show underne
 - **Copy Links in Selection** lists every link in the text you selected, with **Open All** and **Save to Notebook**.
 - **Read Aloud** reads the selection, or the article, in your Mac's voice; **Stop Reading Aloud** or Undo stops it.
 - **Reader View** shows an article without clutter, with type size, width, spacing and colours you choose from its toolbar.
+- **Key Sentences** shows the page's most important sentences, picked on your Mac from its Reader View text, word for word and in order, with Copy. Nothing is written by an AI, and lines aimed at AI readers are left out.
 - **Look Up in Dictionary** opens the selected word in the macOS Dictionary.
 - **Copy Link** (⇧⌘C) copies the address without tracking parameters such as `utm_source` and `fbclid`; the card says when it removed some. **Copy as Markdown** on the card, **Copy as Markdown Link** in Lima Search and a folder's **Copy Links** leave them off too.
 

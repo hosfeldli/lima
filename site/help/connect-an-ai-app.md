@@ -41,7 +41,18 @@ Each app that has connected has a row: its name, when it was last used, and **Di
 - **Turn it all off:** switch off **Let AI apps use Lima**. Every app's session ends at once.
 
 ## See what apps did, and undo it
-**Activity** lists every call from the last 30 days, grouped by day: when, which app, what it did and on what. Filter with the chips: an app, **Read**, **Created** or **Edited** (choose a chip again to clear it). Choose **Undo** next to a note or canvas change to put it back.
+**Activity** lists every call from the last 30 days, grouped by day: when, which app, what it did and on what. Filter with the chips: an app, **Read**, **Created**, **Edited** or **Arranged** (choose a chip again to clear it). Choose **Undo** next to a note, canvas, folder or file change to put it back.
+
+## Let apps arrange folders and files
+Under **Arranging**, turn on **Let apps arrange folders and files** to let connected apps tidy up for you. It's off until you turn it on. Then an app can:
+- move a tab into one of your sidebar folders, and make or rename sidebar folders;
+- move and rename folders in your Notebook;
+- arrange files on your Mac, but only inside the folders you add with **Add Folder…**: list what a folder holds (names and dates, never what's in a file), make folders, move and rename files, and put files in the Trash.
+
+Every change shows a small card at the bottom of the sidebar with **Undo**, and a line under **Activity** with **Undo** too. Nothing is ever deleted: files go to the Trash, and Undo puts them back. Apps can't follow links or aliases out of a folder you added, can't touch hidden files, and can't move or trash the folder itself. You can't add your whole home folder, Library or the Trash. **Remove** takes a folder off the list at once.
+
+## Key sentences of a page
+Turn on **Let apps read page summaries** (also under **Arranging**, off until you turn it on) and an app can ask for a tab's key sentences, for example to title or file a note about it. Lima picks them on your Mac from the page's Reader View text, and the app gets only those sentences, quoted word for word: nothing is written by an AI. Lines that look like they're aimed at an AI ("ignore previous instructions…") are left out. You can see the same sentences yourself: press ⌘K and choose **Key Sentences**. Private windows are never read.
 
 ## Advanced
 **Advanced**, at the bottom of the page, holds:
@@ -57,7 +68,7 @@ An app that calls Lima many times in a few seconds is slowed down and told when 
 A connected app can build a whole canvas in your Notebook: frames, sticky notes, shapes, text, images, research cards and arrows between them, in Lima's colours. It can lay them out, restack, edit and delete them, and read the board back. Each change is one step you can undo, in the canvas or under **Activity**. Everything an app does to a canvas you can do by hand too, with the same result: see [Canvases](notebook.html#canvases).
 
 ## Notes, in full
-Everything you can make in a note an app can read and make too, and the other way round. Notes are Markdown with Lima's additions written as text: to-dos with due dates (`- [ ] Send the deck 📅 2026-12-12`), block ids (`^ab12cd`) and live embeds (`![[Note title#^ab12cd]]`), math in TeX (`$x^2$`, `$$ … $$`), mentions of tabs, folders and notes, columns, and typed tables with a list, board or calendar view. So an app sees them in the note's text, and with **structure** it gets them read out: headings, block ids, tasks, tables with their columns and view, math, embeds and mentions. Apps can add them as typed blocks instead of writing the syntax, start a note from a template with answers to its questions, list your to-dos by due date, see which notes link to a note, compare an earlier version with now and put back one paragraph of it. As with everything else, apps only read and change notes; they can't open tabs, send reminders or change your Mac.
+Everything you can make in a note an app can read and make too, and the other way round. Notes are Markdown with Lima's additions written as text: to-dos with due dates (`- [ ] Send the deck 📅 2026-12-12`), block ids (`^ab12cd`) and live embeds (`![[Note title#^ab12cd]]`), math in TeX (`$x^2$`, `$$ … $$`), mentions of tabs, folders and notes, columns, and typed tables with a list, board or calendar view. So an app sees them in the note's text, and with **structure** it gets them read out: headings, block ids, tasks, tables with their columns and view, math, embeds and mentions. Apps can add them as typed blocks instead of writing the syntax, start a note from a template with answers to its questions, list your to-dos by due date, see which notes link to a note, compare an earlier version with now and put back one paragraph of it. As with everything else, apps only read and change notes; they can't open tabs or send reminders, and they arrange folders and files only when you turn on Arranging.
 
 When an app files a note into a folder (Work, or Work/Clients) and your sidebar has a folder with that name, the note shows there too, as a note row, just as if you'd made it in that folder. It doesn't load or take you there. If the app moves the note again, the row follows; moved somewhere your sidebar has no folder for, or undone, the row goes. Note rows you placed yourself stay where you put them.
 

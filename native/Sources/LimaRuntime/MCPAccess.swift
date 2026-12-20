@@ -7,13 +7,19 @@ import LimaStorage
 /// A grant is one connection, one capability and one scope, for once, this
 /// session or always (docs/architecture/lima-6-brief.md, "Trust and permissions").
 ///
-/// Apps only read and create (decided 2026-12-04): they read tab titles and
+/// Apps read and create (decided 2026-12-04): they read tab titles and
 /// addresses, notes, bookmarks, history and Rewind (never what a page holds,
 /// decided 2026-12-08), and create or edit notes, canvases
-/// and research boards. Nothing here opens, closes, moves, switches or
-/// reloads a tab, organizes folders, runs Cleanup, Clear All or an
-/// automation, or changes a setting. Grants for the kinds Lima 6.0 had
-/// (`tabs.manage`, `navigation`, `organize`) are dropped when Lima loads them.
+/// and research boards. Since 2026-12-18 they may also arrange, under their
+/// own switch in Settings → Integrations (off by default): the Notebook's
+/// folders, the sidebar's tab folders, and files inside folders on the Mac
+/// you choose (`arrange.folders`, `arrange.files`), each change with Undo.
+/// The same switch's sibling lets apps read a page's key sentences
+/// (`pages.summary`, an extractive summary: no text generated).
+/// Nothing here opens, closes, switches or reloads a tab, runs Cleanup,
+/// Clear All or an automation, deletes a file, or changes a setting. Grants
+/// for the kinds Lima 6.0 had (`tabs.manage`, `navigation`, `organize`) are
+/// dropped when Lima loads them.
 enum MCPCapability: String, Codable, CaseIterable, Sendable {
     case tabsRead = "tabs.read"
     case notesRead = "notes.read"
@@ -22,12 +28,29 @@ enum MCPCapability: String, Codable, CaseIterable, Sendable {
     case history
     case clipboard = "clipboard.read"
     case utilities
+    /// Arranging (2026-12-18), each off until you turn on its switch.
+    case arrangeFolders = "arrange.folders"
+    case arrangeFiles = "arrange.files"
+    /// A page's key sentences, picked on the Mac (never generated).
+    case pageSummary = "pages.summary"
 
     /// Read: looks at data and changes nothing. Create: makes or edits your
     /// notes, canvases and research boards, each change one undoable step.
-    enum Kind: String, Codable, Sendable { case read, create }
+    /// Arrange: moves, renames and makes folders and files (and puts files
+    /// in the Trash), each change one undoable step with a toast.
+    enum Kind: String, Codable, Sendable { case read, create, arrange }
 
-    var kind: Kind { self == .notesWrite ? .create : .read }
+    var kind: Kind {
+        switch self {
+        case .notesWrite: .create
+        case .arrangeFolders, .arrangeFiles: .arrange
+        default: .read
+        }
+    }
+
+    /// Kinds with their own switch in Settings → Integrations, off until
+    /// you turn it on; per-app limits and presets don't cover them.
+    static let ownSwitch: [MCPCapability] = [.arrangeFolders, .arrangeFiles, .pageSummary]
 
     /// Grant kinds earlier versions stored that Lima no longer offers.
     /// `page.read` went on 2026-12-08: apps no longer see page contents.
@@ -43,6 +66,9 @@ enum MCPCapability: String, Codable, CaseIterable, Sendable {
         case .history: "Search history and Browsing Rewind"
         case .clipboard: "Search clipboard history"
         case .utilities: "Use calculators and formatters"
+        case .arrangeFolders: "Arrange Notebook folders and sidebar tab folders"
+        case .arrangeFiles: "Arrange files in folders you choose"
+        case .pageSummary: "Read a page's key sentences"
         }
     }
 
@@ -275,8 +301,8 @@ struct MCPActivityFilter: Sendable {
         if let until, entry.at >= until { return false }
         switch kind {
         case "denied": return entry.result == "denied"
-        case "read", "create": return MCPTools.tool(entry.tool)?.kind.rawValue == kind
-        case "created", "edited": return entry.change == kind
+        case "read", "create", "arrange": return MCPTools.tool(entry.tool)?.kind.rawValue == kind
+        case "created", "edited", "arranged": return entry.change == kind
         default: return true
         }
     }
@@ -320,6 +346,12 @@ actor MCPAccess {
     /// Ids of apps Lima can't verify start with this, so they never share a
     /// record with a verified app of the same name.
     static let unverifiedPrefix = "unverified-"
+    /// Arranging's own switch, the folders on the Mac apps may arrange, and
+    /// page summaries' switch (Settings → Integrations → Arranging). Off and
+    /// empty by default.
+    static let arrangeKey = "mcp.external.arrange"
+    static let fileFoldersKey = "mcp.external.fileFolders"
+    static let summariesKey = "mcp.external.summaries"
 
     private let store: EncryptedStore
     private var loaded = false
@@ -631,7 +663,56 @@ actor MCPAccess {
         await load()
         guard let app = connections[connection], app.enabled else { return false }
         if capability.allowedByDefault { return true }
+        if MCPCapability.ownSwitch.contains(capability) { return await switchedOn(capability) }
         return app.limits.map { $0.contains(capability) } ?? true
+    }
+
+    /// Whether the switch for an arranging or summary kind is on (and, for
+    /// files, at least one folder is chosen).
+    func switchedOn(_ capability: MCPCapability) async -> Bool {
+        switch capability {
+        case .arrangeFolders: return await setting(Self.arrangeKey)
+        case .arrangeFiles:
+            guard await setting(Self.arrangeKey) else { return false }
+            return !(await fileFolders()).isEmpty
+        case .pageSummary: return await setting(Self.summariesKey)
+        default: return true
+        }
+    }
+
+    private func setting(_ key: String) async -> Bool {
+        (try? await store.get(Bool.self, collection: "settings", id: key)) == true
+    }
+
+    /// The folders on the Mac apps may arrange, as you chose them.
+    func fileFolders() async -> [String] {
+        (try? await store.get([String].self, collection: "settings", id: Self.fileFoldersKey)) ?? []
+    }
+
+    func setFileFolders(_ folders: [String]) async throws {
+        try await store.put(folders, collection: "settings", id: Self.fileFoldersKey)
+    }
+
+    func setSwitch(_ key: String, _ value: Bool) async throws {
+        try await store.put(value, collection: "settings", id: key)
+    }
+
+    /// Why an own-switch kind is refused, in words an app can pass on.
+    func refusal(_ capability: MCPCapability) async -> String? {
+        switch capability {
+        case .arrangeFolders, .arrangeFiles:
+            if !(await setting(Self.arrangeKey)) {
+                return "The user hasn't let apps arrange folders and files in Lima. They can turn it on in Lima's Settings → Integrations → Arranging."
+            }
+            if capability == .arrangeFiles, (await fileFolders()).isEmpty {
+                return "The user hasn't chosen any folders on their Mac for apps to arrange. They can add one in Lima's Settings → Integrations → Arranging."
+            }
+            return nil
+        case .pageSummary:
+            return await setting(Self.summariesKey) ? nil
+                : "The user hasn't let apps read page summaries. They can turn it on in Lima's Settings → Integrations → Arranging."
+        default: return nil
+        }
     }
 
     // MARK: Presets
@@ -712,15 +793,16 @@ extension MCPAccess {
 
     /// What no app can do, however it asks. Lima offers no tool for any of it.
     static let neverList = ["See what a page holds: its text, what you selected or a picture of it",
-                            "Control your browser: open, close, move, switch or reload tabs",
-                            "Organize tab folders, run Cleanup, Clear All or automations, or change Lima's settings",
-                            "Reach files on your Mac, run commands or install anything",
+                            "Control your browser: open, close, switch or reload tabs",
+                            "Run Cleanup, Clear All or automations, or change Lima's settings",
+                            "Reach files on your Mac outside the folders you choose for arranging, delete a file, run commands or install anything",
                             "See passwords, passkeys, cookies or private windows"]
 
     /// Undo kinds Settings can still put back. Entries from Lima 6.0 for
     /// changes apps can no longer make (bookmarks, folders) stay listed
     /// without Undo; Cleanup runs keep theirs.
-    static let undoKinds: Set<String> = ["cleanup", "note", "canvas", "noteCreate", "noteMove", "noteArchive", "noteUnarchive", "noteLink"]
+    static let undoKinds: Set<String> = ["cleanup", "note", "canvas", "noteCreate", "noteMove", "noteArchive", "noteUnarchive", "noteLink",
+                                         "folderCreate", "folderRename", "noteFolderMove", "noteFolderRename", "fileMove", "fileTrash", "fileFolder"]
 }
 
 // MARK: Settings
@@ -732,6 +814,7 @@ extension MCPActivityEntry {
         if result == "denied" { return "denied" }
         guard let tool = MCPTools.tool(tool) else { return "removed" }
         if tool.kind == .read { return "read" }
+        if tool.kind == .arrange { return "arranged" }
         return MCPTools.creators.contains(tool.name) ? "created" : "edited"
     }
 }
@@ -802,6 +885,29 @@ extension Runtime {
             try await self.mcpAccess.setKinds(id, kinds.compactMap(MCPCapability.init(rawValue:)))
             self.broadcast("mcp.access.changed", .object(["connection": .string(id)]))
             return .null
+        }
+        // Arranging (Settings → Integrations → Arranging): its switch, the
+        // summaries switch and the folders on the Mac apps may arrange.
+        // {arrange, summaries, add, remove}; returns the current state.
+        register("mcp.access.arrange") { [unowned self] params, context in
+            try Self.requireLocalSettings(context)
+            if let value = params?["arrange"]?.boolValue { try await self.mcpAccess.setSwitch(MCPAccess.arrangeKey, value) }
+            if let value = params?["summaries"]?.boolValue { try await self.mcpAccess.setSwitch(MCPAccess.summariesKey, value) }
+            var folders = await self.mcpAccess.fileFolders()
+            if let add = params.optionalString("add") {
+                let root = try FileArrange.checkRoot(add)
+                if !folders.contains(root) { folders.append(root) }
+                guard folders.count <= 20 else { throw BridgeError(.badRequest, "Remove a folder before adding another (20 at most).") }
+            }
+            if let remove = params.optionalString("remove") { folders.removeAll { $0 == remove } }
+            if params?["add"] != nil || params?["remove"] != nil { try await self.mcpAccess.setFileFolders(folders) }
+            if params?["arrange"] != nil || params?["summaries"] != nil || params?["add"] != nil || params?["remove"] != nil {
+                self.broadcast("mcp.access.changed", .object([:]))
+            }
+            return .object(["arrange": .bool(await self.mcpAccess.switchedOn(.arrangeFolders)),
+                            "summaries": .bool(await self.mcpAccess.switchedOn(.pageSummary)),
+                            "folders": .array(await self.mcpAccess.fileFolders().map(JSONValue.string)),
+                            "kinds": .array(MCPCapability.ownSwitch.map { .object(["id": .string($0.rawValue), "label": .string($0.label)]) })])
         }
         // The disclaimer the switch shows before it turns on: what any
         // connected app can do and what none can ever do.
@@ -905,6 +1011,10 @@ extension Runtime {
             try await store.delete(collection: Self.relationsCollection, id: id)
             broadcast("notes.relationsChanged", .object([:]))
             return .null
+        case "folderCreate", "folderRename", "noteFolderMove", "noteFolderRename":
+            return try await browserCalls.call(self, kind: "mcp.undo.arrange", payload: ["undo": undo])
+        case "fileMove", "fileTrash", "fileFolder":
+            return try await FileArrange.undo(undo, roots: await mcpAccess.fileFolders())
         default:
             throw BridgeError(.badRequest, "Lima can't undo this.")
         }

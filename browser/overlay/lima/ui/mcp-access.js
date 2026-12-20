@@ -17,8 +17,13 @@ import { appLine, CHANGES, groupByDay, INSTALLABLE, monogram, signerText } from 
  * Advanced holds per-app limits and presets, who signed each app's program,
  * and connections Lima made to other MCP servers before 6.1.
  *
- * Apps only read and create: they never control the browser, reach files,
- * passwords, cookies or private windows, whatever is chosen here. */
+ * 4. Arranging (2026-12-18), off by default: its own switch lets apps
+ *    arrange the Notebook's folders, the sidebar's tab folders and files in
+ *    folders you add here (each change a toast with Undo and a line in
+ *    Activity); a second switch lets them read a page's key sentences.
+ *
+ * Apps never control the browser (open, close, switch or reload tabs), reach
+ * other files, passwords, cookies or private windows, whatever is chosen here. */
 
 const RESULTS = { denied: "Not allowed", failed: "Failed" };
 const home = path => String(path ?? "").replace(/^\/Users\/[^/]+/, "~");
@@ -86,6 +91,7 @@ export function appAccessSettings() {
       el("button", { type: "button", class: "link", onclick: () => disclaimerSheet() }, "What apps can do"), status));
   const appsPart = section("Connected apps", apps, installs);
   const activityPart = section("Activity", chips, days);
+  const arrangePart = arrangeSettings();
   const advancedPart = el("details", { class: "mcp-advanced" }, el("summary", { text: "Advanced" }), advanced);
   // Rows that are open refill their last 10 actions as calls come in.
   const fillers = new Map();
@@ -340,7 +346,46 @@ export function appAccessSettings() {
       if (message.data?.connection && !state.connections.some(app => app.id === message.data.connection)) draw().catch(() => {});
     }
   });
-  return [switchPart, appsPart, activityPart, advancedPart];
+  return [switchPart, appsPart, arrangePart, activityPart, advancedPart];
+}
+
+/** Arranging: its own switch, the folders on the Mac apps may arrange, and
+ * the page summaries switch. Off and empty by default. */
+function arrangeSettings() {
+  const status = el("span", { class: "muted", role: "status" });
+  const arrange = el("input", { type: "checkbox", id: "mcp-arrange", "data-no-saved-check": "" });
+  const summaries = el("input", { type: "checkbox", id: "mcp-summaries", "data-no-saved-check": "" });
+  const folders = el("ul", { class: "list mcp-arrange-folders" });
+  const add = el("button", { type: "button", class: "ghost", "data-arrange-add": "" }, icon("plus"), "Add Folder…");
+  const paint = state => {
+    arrange.checked = !!state.arrange;
+    summaries.checked = !!state.summaries;
+    folders.replaceChildren(...(state.folders ?? []).map(path => el("li", { class: "row mcp-arrange-folder", "data-folder": path },
+      icon("folder"), el("span", { class: "grow", text: home(path) }),
+      el("button", { type: "button", class: "ghost", onclick: () => change({ remove: path }) }, "Remove"))));
+    if (!state.folders?.length) folders.append(el("li", { class: "muted", text: "No folders yet. Apps can't reach any file on your Mac until you add one." }));
+  };
+  async function change(params) {
+    try { paint(await call("mcp.access.arrange", params)); status.textContent = ""; }
+    catch (error) { status.textContent = errorText(error); }
+  }
+  arrange.addEventListener("change", () => change({ arrange: arrange.checked }));
+  summaries.addEventListener("change", () => change({ summaries: summaries.checked }));
+  add.addEventListener("click", async () => {
+    try { const state = await bridge.browser("mcpArrangeFolder", {}); if (state) paint(state); }
+    catch (error) { status.textContent = errorText(error); }
+  });
+  call("mcp.access.arrange").then(paint, error => { status.textContent = errorText(error); });
+  onEvent(message => { if (message.event === "mcp.access.changed") call("mcp.access.arrange").then(paint, () => {}); });
+  return section("Arranging",
+    el("label", { class: "row appearance-checkbox setting-check" }, arrange,
+      el("span", {}, el("strong", { text: "Let apps arrange folders and files" }),
+        el("small", { class: "muted", text: "Move, rename and make Notebook folders, sidebar tab folders and files in the folders below. Files go to the Trash, never deleted. Every change shows a toast with Undo." }))),
+    el("p", { class: "mcp-install-label", text: "Folders on your Mac apps may arrange" }), folders,
+    el("div", { class: "row" }, add, status),
+    el("label", { class: "row appearance-checkbox setting-check" }, summaries,
+      el("span", {}, el("strong", { text: "Let apps read page summaries" }),
+        el("small", { class: "muted", text: "An app can ask for a page's key sentences, picked on your Mac from Reader View's text. Nothing is generated, and lines aimed at AI are left out." }))));
 }
 
 /** Connections Lima 5 and 6.0 made to other MCP servers. Lima no longer adds

@@ -51,7 +51,7 @@ Never remembered: private windows, the vault, containers you exclude, sites you 
 - **Google** gets nothing from Lima. With the Google connection on, Lima only reads what your open Gmail and Calendar tabs already show.
 - **The European Central Bank** is asked for its public exchange rates only when you type something that looks like money.
 - **Update checks** download Lima's signed updates, including new ad-blocking lists, without sending anything that identifies you.
-- **Apps you connect** get only what you allowed when you signed off for them: they read, and create or edit notes, canvases and research boards, but never control the browser. You can block or limit each one (see [Connect an AI app](/help/connect-an-ai-app)).
+- **Apps you connect** get only what you allowed when you signed off for them: they read, and create or edit notes, canvases and research boards, but never control the browser. Only if you turn them on: they arrange folders and files in the folders you choose (with Undo, never deleting), and read a page's key sentences, picked on your Mac. You can block or limit each one (see [Connect an AI app](/help/connect-an-ai-app)).
 - **Lima's report service** gets a problem report only when you press **Send** in Report Issue (below): exactly the lines you saw in the preview. Otherwise Lima sends nothing about you.
 
 ## Report Issue

@@ -293,6 +293,21 @@ export class LiveBeat {
     this.lastBeat = -Infinity;
     this.heardAt = -Infinity;
     this.heardFrom = null;
+    // The full engine, when the readings carry the spectrum.
+    this.onsets = new FluxOnsets();
+    this.clock = new BeatClock();
+    this.melody = new MelodyHeight();
+    this.sections = new SongSections();
+    this.sound = new SoundKind();
+    this.latency = 0;
+    this.beatGaps = [];
+  }
+
+  /** The tempo of the beats heard, whatever heard them (onsets included). */
+  get onsetBpm() {
+    if (this.beatGaps.length < 4) return null;
+    const sorted = [...this.beatGaps].sort((a, b) => a - b);
+    return foldTempo(60000 / sorted[Math.floor(sorted.length / 2)]);
   }
 
   /** Each band against its own loudest recent moment: that moment reads as
@@ -304,9 +319,12 @@ export class LiveBeat {
     return peak > SILENT_RMS ? value * (0.25 / peak) : 0;
   }
 
-  /** One reading ({ rms, low, high } at `time` ms). Returns
-   * { beat, strength, part, energy, bpm, heard, silent }. */
-  feed({ rms = 0, low = 0, high = 0 } = {}, time = 0) {
+  /** One reading ({ rms, low, high, and with the full engine flux, bands,
+   * pitch, clarity, sound, latency } at `time` ms). Returns { beat,
+   * strength, part, energy, bpm, heard, silent, height, section, sound,
+   * instrument, locked, latency }. */
+  feed(reading = {}, time = 0) {
+    const { rms = 0, low = 0, high = 0 } = reading;
     if (this.lastTime != null && (time - this.lastTime > 2000 || time < this.lastTime)) this.reset();
     const step = this.lastTime == null ? 25 : Math.max(1, time - this.lastTime);
     this.lastTime = time;
@@ -319,11 +337,32 @@ export class LiveBeat {
     // (a piano, a voice), but never right after a kick.
     const kicked = this.kick.feed(bass, time);
     const struck = this.full.feed(full, time);
+    // Spectral flux hears onsets the loudness misses (a strum, a syllable).
+    const flux = !silent && this.onsets.feed(reading.flux, time);
     let beat = false;
     let strength = 0;
+    // Without a kick lately (a guitar, a piano, a voice), the onsets lead.
+    const noKick = loudness(bass) < 0.35 || (flux && time - this.kick.lastOnset > 1500);
     if (!silent && kicked) { beat = true; strength = this.kick.strength; }
-    else if (!silent && struck && time - this.lastBeat > 240 && loudness(bass) < 0.35) { beat = true; strength = this.full.strength * 0.85; }
-    if (beat) this.lastBeat = time;
+    else if (!silent && (struck || flux) && time - this.lastBeat > 240 && noKick) {
+      beat = true;
+      strength = Math.max(struck ? this.full.strength * 0.85 : 0, flux ? this.onsets.strength * 0.8 : 0);
+    }
+    // Someone talking (a podcast, a call) isn't a song: no beats.
+    this.sound.feed(reading.sound);
+    if (this.sound.resting) beat = false;
+    if (Number.isFinite(reading.latency)) this.latency = reading.latency;
+    if (!silent) {
+      this.melody.feed(reading.pitch, reading.clarity ?? 0, time);
+      this.sections.feed(reading, time);
+    }
+    if (beat) {
+      const gap = time - this.lastBeat;
+      if (gap < 2000) this.beatGaps = [...this.beatGaps.slice(-11), gap];
+      this.lastBeat = time;
+      this.clock.tempo(this.kick.bpm ?? this.full.bpm ?? this.onsetBpm);
+      this.clock.beat(time);
+    }
     // The part of the song, in decibels against the song itself: loudness
     // now (about ¾ s) against its usual (about 12 s) and its loudest lately
     // (falling 1 dB every 5 s, so a quiet song after a loud one reads quiet).
@@ -347,7 +386,11 @@ export class LiveBeat {
       this.part = part;
       this.partSince = time;
     }
-    return { beat, strength: Math.round(strength * 100) / 100, ...this.pulse, silent };
+    return {
+      beat, strength: Math.round(strength * 100) / 100, ...this.pulse, silent,
+      height: Math.round(this.melody.height * 100) / 100, section: this.sections.current,
+      sound: this.sound.kind, instrument: this.sound.label, locked: this.clock.locked, latency: this.latency,
+    };
   }
 
   #partNow(time) {
@@ -379,7 +422,7 @@ export class LiveBeat {
   /** The tempo heard (the kick's, else the whole sound's), how intense the
    * song is for the notes (from the part), and whether beats are heard. */
   get pulse() {
-    const bpm = this.kick.bpm ?? this.full.bpm ?? DEFAULT_BPM;
+    const bpm = this.kick.bpm ?? this.full.bpm ?? this.onsetBpm ?? DEFAULT_BPM;
     const base = this.level;
     const energy = {
       quiet: Math.min(base, 0.25),
@@ -401,4 +444,288 @@ export function partPlan(plan, part) {
     case "break": return { ...plan, rise: Math.max(12, plan.rise - 6), scale: Math.round(plan.scale * 0.85 * 100) / 100, part };
     default: return { ...plan, part: part ?? null };
   }
+}
+
+/* MARK: The full engine (AudioPulse's spectrum, docs/architecture/music-notes.md).
+ *
+ * Besides loudness, each reading may carry `flux` (how much the spectrum
+ * rose: onsets a loudness jump misses, like a strum or a sung syllable),
+ * `bands` (six band energies), `centroid` (brightness, Hz), `pitch` (the
+ * melody as a MIDI note) with its `clarity`, `sound` (what Apple's
+ * classifier hears: talking, singing, music or an instrument, every 1.5 s
+ * over 3 s) and `latency` (ms from the tap to your ears). */
+
+/** Onsets from spectral flux: a reading whose flux stands well above the
+ * flux of the last second (its median plus a margin) and above the reading
+ * before it. */
+export class FluxOnsets {
+  constructor({ window = 1000, gap = 110, factor = 1.6, floor = 0.002 } = {}) {
+    Object.assign(this, { windowMs: window, gap, factor, floor });
+    this.reset();
+  }
+
+  reset() {
+    this.recent = [];
+    this.previous = 0;
+    this.lastOnset = -Infinity;
+    this.strength = 0;
+  }
+
+  /** One flux value at `time` (ms): true on an onset. */
+  feed(flux, time) {
+    if (!Number.isFinite(flux)) return false;
+    while (this.recent.length && time - this.recent[0].time > this.windowMs) this.recent.shift();
+    const values = this.recent.map(item => item.flux).sort((a, b) => a - b);
+    const median = values.length ? values[Math.floor(values.length / 2)] : flux;
+    const mean = values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : flux;
+    const threshold = Math.max(this.floor, median * this.factor + mean * 0.3);
+    const onset = values.length >= 8 && flux > threshold && flux >= this.previous && time - this.lastOnset >= this.gap;
+    this.recent.push({ time, flux });
+    this.previous = flux;
+    if (onset) {
+      this.lastOnset = time;
+      this.strength = clamp((flux - threshold) / (threshold * 2) + 0.3);
+    }
+    return onset;
+  }
+}
+
+/** A beat clock that predicts the next beat, like a phase-locked loop:
+ * each heard beat nudges its phase (and a little its period) toward where
+ * the beat really was, so the notes can land on beats before (or without)
+ * hearing each one, and a missed kick doesn't lose the time. Its
+ * `confidence` (0…1) rises while the heard beats land where it said. */
+export class BeatClock {
+  constructor() { this.reset(); }
+
+  reset() {
+    this.period = null;
+    this.anchor = null;
+    this.confidence = 0;
+    this.lastError = 0;
+  }
+
+  /** The tempo heard (bpm) sets the period when the clock has none or
+   * drifted from it by more than 4%. */
+  tempo(bpm) {
+    if (!(bpm > 0)) return;
+    const period = 60000 / bpm;
+    if (this.period == null || Math.abs(period - this.period) / this.period > 0.04) {
+      this.period = period;
+      this.confidence *= 0.5;
+    }
+  }
+
+  /** A beat heard at `time` (ms). Returns how far (ms) it was from the
+   * beat the clock expected. */
+  beat(time) {
+    if (this.period == null || this.anchor == null) { this.anchor = time; return 0; }
+    const near = this.nearest(time);
+    const error = time - near;
+    // Off the grid by more than a third of a beat: a syncopated hit, not a
+    // beat; the clock keeps its time.
+    if (Math.abs(error) > this.period / 3) { this.confidence = Math.max(0, this.confidence - 0.1); return error; }
+    this.anchor = near + error * 0.35;
+    this.period += clamp(error * 0.05, -this.period * 0.01, this.period * 0.01);
+    this.confidence = clamp(this.confidence + (Math.abs(error) < 45 ? 0.15 : -0.05));
+    this.lastError = error;
+    return error;
+  }
+
+  nearest(time) {
+    if (this.period == null || this.anchor == null) return time;
+    return this.anchor + Math.round((time - this.anchor) / this.period) * this.period;
+  }
+
+  /** The next beat after `time` (ms), or null before the clock has time. */
+  next(time) {
+    if (this.period == null || this.anchor == null) return null;
+    return this.anchor + Math.floor((time - this.anchor) / this.period + 1) * this.period;
+  }
+
+  get locked() { return this.confidence >= 0.5; }
+}
+
+/** When a note for a beat heard should appear (ms, the same clock as
+ * `now`): the moment of the beat (the reading's time less the analysis
+ * window's lag), snapped to the clock's beat when it's locked and close,
+ * plus the output's latency, since the tap hears the sound before the
+ * speakers (or AirPods) play it. Never in the past. */
+export const ANALYSIS_LAG_MS = 20;
+export function noteTime({ now, at = null, latency = 0, clock = null }) {
+  const heardAt = Number.isFinite(at) ? Math.min(now, at) - ANALYSIS_LAG_MS : now;
+  let beat = heardAt;
+  if (clock?.locked) {
+    const near = clock.nearest(heardAt);
+    if (Math.abs(near - heardAt) <= 70) beat = near;
+  }
+  return Math.max(now, beat + clamp(latency || 0, 0, 500));
+}
+
+/** The melody's height: clear pitches over the last 20 s set the range,
+ * and `height` is where the melody is in it, 0 (its lowest) … 1 (its
+ * highest), smoothed over three readings so a vibrato doesn't jitter. */
+export class MelodyHeight {
+  constructor({ window = 20000, clear = 0.25 } = {}) {
+    Object.assign(this, { windowMs: window, clear });
+    this.reset();
+  }
+
+  reset() {
+    this.pitches = [];
+    this.last = [];
+    this.height = 0.5;
+  }
+
+  feed(pitch, clarity, time) {
+    while (this.pitches.length && time - this.pitches[0].time > this.windowMs) this.pitches.shift();
+    if (!(Number.isFinite(pitch) && clarity >= this.clear)) return this.height;
+    this.pitches.push({ time, pitch });
+    this.last = [...this.last.slice(-2), pitch];
+    const smooth = [...this.last].sort((a, b) => a - b)[Math.floor(this.last.length / 2)];
+    const sorted = this.pitches.map(item => item.pitch).sort((a, b) => a - b);
+    const low = sorted[Math.floor(sorted.length * 0.05)];
+    const high = sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.95))];
+    // Less than a fourth of range: the middle (a drone, one note).
+    this.height = high - low < 5 ? 0.5 : clamp((smooth - low) / (high - low));
+    return this.height;
+  }
+}
+
+/** Song sections from the sound's colour: each second's band energies and
+ * loudness become a signature; when the last 4 s differ enough from the
+ * rest of the section, a new section began where the colour jumped (at
+ * most every 8 s), and is named once 4 s of it are heard. A section that sounds
+ * like an earlier one gets its letter again (A, B, A, C…), so a chorus that
+ * comes back looks the same. */
+export class SongSections {
+  constructor({ novelty = 0.22, minMs = 8000 } = {}) {
+    Object.assign(this, { novelty, minMs });
+    this.reset();
+  }
+
+  reset() {
+    this.seconds = [];
+    this.bucket = null;
+    this.sections = [];
+    this.since = null;
+    this.changed = false;
+    this.pending = null;
+  }
+
+  /** A reading's bands (and rms) at `time` ms. Returns the section now:
+   * { letter, index, returning, since, changed } (changed: just began). */
+  feed({ bands, rms = 0 } = {}, time = 0) {
+    this.changed = false;
+    if (!Array.isArray(bands) || !bands.length) return this.current;
+    this.since ??= time;
+    const second = Math.floor(time / 1000);
+    if (!this.bucket || this.bucket.second !== second) {
+      if (this.bucket?.count) this.#close(this.bucket);
+      this.bucket = { second, count: 0, sums: new Array(bands.length + 1).fill(0) };
+    }
+    const vector = [...bands.map(value => Math.log10(Math.max(value, 1e-6)) / 6 + 1), clamp((20 * Math.log10(Math.max(rms, 1e-6)) + 60) / 60)];
+    vector.forEach((value, index) => { this.bucket.sums[index] += value; });
+    this.bucket.count++;
+    if (!this.sections.length) this.sections.push({ letter: "A", start: time, signature: null });
+    return this.current;
+  }
+
+  #close(bucket) {
+    const vector = bucket.sums.map(sum => sum / bucket.count);
+    const at = bucket.second * 1000;
+    this.seconds.push({ time: at, vector });
+    if (this.seconds.length > 60) this.seconds.shift();
+    const section = this.sections.at(-1);
+    // The first section's colour, once heard.
+    if (!section.signature && !this.pending) {
+      const heard = this.seconds.filter(item => item.time >= section.start);
+      if (heard.length >= 4) section.signature = mean(heard.slice(0, 4).map(item => item.vector));
+    }
+    if (this.pending) {
+      // A new section began: once 4 s of it are heard, name it.
+      const heard = this.seconds.filter(item => item.time > this.pending.start);
+      if (heard.length < 4) return;
+      const signature = mean(heard.slice(0, 4).map(item => item.vector));
+      let letter = null, best = Infinity;
+      for (const earlier of this.sections) {
+        if (!earlier.signature) continue;
+        const apart = distance(signature, earlier.signature);
+        if (apart < best) { best = apart; letter = earlier.letter; }
+      }
+      const returning = best < this.novelty * 0.6 && letter !== section.letter;
+      if (!returning) letter = String.fromCharCode(65 + Math.min(25, new Set(this.sections.map(item => item.letter)).size));
+      this.sections.push({ letter, start: this.pending.start, signature, returning });
+      if (this.sections.length > 40) this.sections.shift();
+      this.pending = null;
+      this.changed = true;
+      return;
+    }
+    // The last 4 s against the rest of this section (at least 4 s of it).
+    const recent = this.seconds.slice(-4);
+    const before = this.seconds.filter(item => item.time >= section.start && item.time < recent[0].time);
+    if (recent.length < 4 || before.length < 4 || at - section.start < this.minMs) return;
+    if (distance(mean(recent.map(item => item.vector)), mean(before.map(item => item.vector))) < this.novelty) return;
+    // Where it changed: the biggest step between two seconds lately.
+    let start = recent[0].time, step = -1;
+    const span = [before.at(-1), ...recent];
+    for (let index = 1; index < span.length; index++) {
+      const jump = distance(span[index].vector, span[index - 1].vector);
+      if (jump > step) { step = jump; start = span[index].time; }
+    }
+    this.pending = { start };
+  }
+
+  get current() {
+    const section = this.sections.at(-1);
+    if (!section) return null;
+    return { letter: section.letter, index: this.sections.length - 1, returning: !!section.returning, since: section.start, changed: this.changed };
+  }
+}
+
+function mean(vectors) {
+  const out = new Array(vectors[0].length).fill(0);
+  for (const vector of vectors) vector.forEach((value, index) => { out[index] += value / vectors.length; });
+  return out;
+}
+
+function distance(a, b) {
+  let sum = 0;
+  for (let index = 0; index < a.length; index++) sum += (a[index] - b[index]) ** 2;
+  return Math.sqrt(sum / a.length) * 4;
+}
+
+/** What the classifier hears, steadied over its last three answers:
+ * "talking" (a podcast, a video call: the notes rest), "singing",
+ * "instrument" (with `label`, its family), "music" or "other". */
+export class SoundKind {
+  constructor() { this.answers = []; this.kind = null; this.label = null; }
+
+  feed(sound) {
+    if (!sound?.kind) return this.kind;
+    this.answers = [...this.answers.slice(-2), sound];
+    const counts = new Map();
+    for (const answer of this.answers) counts.set(answer.kind, (counts.get(answer.kind) ?? 0) + (answer.confidence ?? 0.5));
+    this.kind = [...counts].sort((a, b) => b[1] - a[1])[0][0];
+    this.label = this.kind === "instrument" ? this.answers.filter(answer => answer.kind === "instrument").at(-1)?.label ?? null : null;
+    return this.kind;
+  }
+
+  /** Talking, steadily: no notes for a voice that isn't singing. */
+  get resting() { return this.kind === "talking" && this.answers.filter(answer => answer.kind === "talking").length >= 2; }
+}
+
+/** The glyphs for a section: each letter its own mix, so a chorus that
+ * comes back brings its notes back. */
+const SECTION_GLYPHS = [["♪", "♫", "♪", "♬"], ["♩", "♪", "♩", "♫"], ["♫", "♬", "♫", "♪"], ["♬", "♩", "♬", "♪"]];
+export function glyphsFor(letter) {
+  if (!letter) return SECTION_GLYPHS[0];
+  return SECTION_GLYPHS[(letter.charCodeAt(0) - 65) % SECTION_GLYPHS.length];
+}
+
+/** A note's rise for the melody's height (0…1): high notes fly higher,
+ * low ones stay near the icon, within the plan's rise ±35%. */
+export function melodyRise(rise, height) {
+  if (!Number.isFinite(height)) return rise;
+  return Math.round(rise * (0.65 + clamp(height) * 0.7));
 }

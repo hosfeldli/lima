@@ -41,7 +41,7 @@ test("activity is grouped by day, newest first, and filtered by Read, Created an
   assert.deepEqual(groups.map(([label]) => label).slice(0, 2), ["Today", "Yesterday"]);
   assert.deepEqual(groups.map(([, items]) => items.map(item => item.id)), [["a", "b"], ["c"], ["d"]]);
   assert.equal(dayLabel(NOW, NOW), "Today");
-  assert.deepEqual(Object.keys(CHANGES), ["read", "created", "edited"]);
+  assert.deepEqual(Object.keys(CHANGES), ["read", "created", "edited", "arranged"]);
 });
 
 test("each app gets a two-letter mark", () => {

@@ -9,7 +9,7 @@ extension MCPTools {
     /// apps see tab, history and bookmark titles and addresses only
     /// (decided 2026-12-08). page_read, page_find and page_screenshot are
     /// refused with MCPTools.removedPageMessage.
-    static let catalog: [MCPToolDefinition] = contextTools + tabTools + organizeTools + noteTools + noteBlockTools + canvasTools + placesTools + utilityTools
+    static let catalog: [MCPToolDefinition] = contextTools + tabTools + organizeTools + arrangeTools + summaryTools + noteTools + noteBlockTools + canvasTools + placesTools + utilityTools
 
     // MARK: Shared output shapes
 
