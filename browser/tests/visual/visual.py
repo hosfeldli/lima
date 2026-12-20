@@ -229,6 +229,49 @@ def capture(app: Path, theme: str, out: Path):
                 time.sleep(0.5)
                 shot = send("WebDriver:TakeScreenshot", {"full": False})["value"]
                 (out / f"{name}-{theme}.png").write_bytes(base64.b64decode(shot))
+            # The sidebar with folder colours (a tinted folder, a subfolder
+            # inheriting it, one with its own), a container as one bounded
+            # group, and the Shelf in two rows. After the screens above, so
+            # they keep their sidebar.
+            base = f"http://127.0.0.1:{pages.server_address[1]}"
+            chrome(f"""
+              const doc = win.document;
+              const {{ setFolderColor }} = ChromeUtils.importESModule("resource://lima/LimaFolderIcons.sys.mjs");
+              const {{ LimaContainers }} = ChromeUtils.importESModule("resource://lima/LimaContainers.sys.mjs");
+              const {{ LimaShelf }} = ChromeUtils.importESModule("resource://lima/LimaShelf.sys.mjs");
+              const space = win.gZenWorkspaces.activeWorkspace;
+              const system = Services.scriptSecurityManager.getSystemPrincipal();
+              const page = (path, title) => {{
+                const tab = win.gBrowser.addTab(`{base}/${{path}}?t=${{encodeURIComponent(title)}}`, {{ triggeringPrincipal: system, inBackground: true, createLazyBrowser: true, lazyTabTitle: title }});
+                tab.setAttribute("zen-workspace-id", space);
+                win.gBrowser._setTabLabel(tab, title, {{ _zenChangeLabelFlag: true }});
+                return tab;
+              }};
+              const trip = win.gZenFolders.createFolder([page("flights", "Flights to Lisbon")], {{ label: "Trip", workspaceId: space }});
+              await new Promise(r => win.setTimeout(r, 300));
+              const hotels = win.gZenFolders.createFolder([page("hotels", "Hotels in Alfama")], {{ label: "Hotels", workspaceId: space, insertAfter: trip.groupContainer.lastElementChild }});
+              const food = win.gZenFolders.createFolder([page("food", "Where to eat")], {{ label: "Food", workspaceId: space, insertAfter: hotels }});
+              await new Promise(r => win.setTimeout(r, 300));
+              setFolderColor(trip, "turquoise");
+              setFolderColor(food, "orange");
+              const work = LimaContainers.create(win, {{ label: "Work", rename: false, tabs: [page("plan", "Q4 plan")] }}); work.collapsed = false;
+              await new Promise(r => win.setTimeout(r, 300));
+              const shelf = ["Mail", "Calendar", "Music", "News", "Maps"].map(title => {{
+                const tab = page(title.toLowerCase(), title);
+                win.gZenPinnedTabManager.addToEssentials(tab);
+                return tab;
+              }});
+              await new Promise(r => win.setTimeout(r, 300));
+              LimaShelf.toggleRow(win, shelf[2]);
+              for (const node of doc.querySelectorAll("#lima-toasts .lima-toast")) node.remove();
+              win.gBrowser.selectedTab = win.gBrowser.addTrustedTab("about:lima?view=cleanup");
+              await new Promise(r => win.setTimeout(r, 2600));
+              doc.getElementById("lima-search-input")?.dispatchEvent(new win.KeyboardEvent("keydown", {{ key: "Escape", bubbles: true }}));
+              for (const node of doc.querySelectorAll("#lima-toasts .lima-toast")) node.remove();
+              return 1;""")
+            time.sleep(0.5)
+            shot = send("WebDriver:TakeScreenshot", {"full": False})["value"]
+            (out / f"sidebar-{theme}.png").write_bytes(base64.b64decode(shot))
             # Mini Lima: two pages from Slack in its pages row, Quick, with
             # the key hints line it shows the first few times.
             base = f"http://127.0.0.1:{pages.server_address[1]}"
