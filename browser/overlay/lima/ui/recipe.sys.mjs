@@ -299,9 +299,98 @@ const list = value => [].concat(value ?? []).flatMap(item => typeof item === "st
 const unique = values => [...new Map(values.filter(Boolean).map(value => [value.toLowerCase(), value])).values()];
 const capital = text => text ? text[0].toUpperCase() + text.slice(1) : text;
 
+/* ---------- Sections ---------- */
+
+// Names that say nothing about a part ("Instructions", "Method").
+const GENERIC_SECTION = /^(the )?(ingredients?( list)?|instructions?|directions?|method|methods|steps|preparation|recipe|recipe (instructions|directions|steps)|how to make( it| them| this)?|procedure|what you('|’)?ll need|you('|’)?ll need)$/i;
+const COOKING_START = /^(preheat|heat|bake|roast|stir|mix|whisk|beat|fold|combine|add|pour|cook|simmer|boil|bring|fry|sauté|saute|sear|brown|chop|slice|dice|mince|knead|rest|chill|refrigerate|marinate|season|serve|drain|toss|blend|grill|melt|spread|sprinkle|transfer|remove|place|cover|let|cool|soak|scoop|line|grease|divide|shape|roll|garnish|top|layer|reduce|taste|enjoy|repeat|set|put|cut|peel|wash|rinse|pat|scatter|drizzle|dust|split|fill|pipe|freeze|store)\b/i;
+
+/** A section's name as a cook would say it: "For the crust:" → "For the
+ * crust", "1. Fruit" → "Fruit", "CRUMBLE TOPPING" → "Crumble topping",
+ * "Cake ingredients" → "Cake". Generic names ("Instructions") and the
+ * recipe's own title are no section at all (""). */
+export function sectionName(raw, title = "") {
+  let text = textOf(raw).replace(/\s+/g, " ").trim();
+  text = text.replace(/^[\s*_=~#•·–—-]+|[\s*_=~#•·–—-]+$/g, "").replace(/\s*:\s*$/, "").trim();
+  text = text.replace(/^(part|section|stage|phase)\s*\d{1,2}\s*[:.)–—-]?\s*/i, "").replace(/^\d{1,2}\s*[.):]\s*/, "").trim();
+  text = text.replace(/^ingredients?\s+(for|of)\s+(the\s+)?/i, "").replace(/\s+ingredients?$/i, "").replace(/\s*:\s*$/, "").trim();
+  const letters = text.replace(/[^\p{L}]/gu, "");
+  if (letters.length >= 3 && letters === letters.toUpperCase() && letters !== letters.toLowerCase()) text = text.toLowerCase();
+  if (!text || text.length > 80 || GENERIC_SECTION.test(text)) return "";
+  if (title && text.toLowerCase() === String(title).trim().toLowerCase()) return "";
+  return capital(text);
+}
+
+/** Whether a line in a list of steps or ingredients is a heading for the
+ * lines after it ("For the crust:", "FILLING", "— Fruit —", "To bake").
+ * Bare words ("Filling") count only among steps: among ingredients they're
+ * ingredients ("Salt"). */
+export function looksLikeSectionLine(raw, { ingredient = false } = {}) {
+  const text = String(raw ?? "").replace(/\s+/g, " ").trim();
+  if (text.length < 3 || text.length > 60) return false;
+  if (/^(\*\*|__|[—–=~-]{1,3})\s*[^*_—–=~-].{0,50}\s*(\*\*|__|[—–=~-]{1,3})$/u.test(text)) return true;
+  if (/^[^.!?]{2,50}:$/.test(text)) return !ingredient || !/^\d/.test(text);
+  if (/^for (the )?[\p{L} ,&'’-]{2,40}$/iu.test(text)) return true;
+  const letters = text.replace(/[^\p{L}]/gu, "");
+  if (letters.length >= 4 && letters === letters.toUpperCase() && letters !== letters.toLowerCase() && !/\d/.test(text) && text.length <= 40) return true;
+  if (/^to (make|bake|serve|finish|assemble|decorate|cook|top|garnish|prepare)\b/i.test(text) && !/[.!?]$/.test(text) && text.split(" ").length <= 5) return true;
+  if (ingredient) return false;
+  return !/[.!?,;\d]/.test(text) && text.split(" ").length <= 4 && !COOKING_START.test(text) && /^\p{Lu}/u.test(text);
+}
+
+/** "For the crust" → "Crust", "To bake" → "Bake", "Make the dough" → "Dough". */
+export function partLabel(name) {
+  const text = String(name ?? "").replace(/^(for|to make|make|prepare|making|preparing) (the |your )?/i, "").replace(/^to /i, "").trim();
+  return capital(text || String(name ?? ""));
+}
+
+const partKey = name => partLabel(name).toLowerCase().replace(/[^\p{L}\d ]/gu, "").replace(/\s+/g, " ").trim();
+
+/** A recipe's parts, when its steps are in sections: each with its steps
+ * (indexes) and the ingredients it uses (indexes), in the recipe's order.
+ * Ingredients come from the group of the same name ("For the crust" and
+ * "Crust"), else from the ingredients its steps mention. Steps before the
+ * first section are a part of their own ("" , "Getting started"). Fewer than
+ * two named sections: no parts ([]). */
+export function recipeParts(recipe) {
+  const steps = Array.isArray(recipe?.steps) ? recipe.steps : [];
+  const ingredients = Array.isArray(recipe?.ingredients) ? recipe.ingredients : [];
+  const parts = [];
+  steps.forEach((step, index) => {
+    const name = step?.section ?? "";
+    let part = parts.find(entry => entry.name === name);
+    if (!part) parts.push(part = { name, label: name ? partLabel(name) : "Getting started", steps: [], ingredients: [] });
+    part.steps.push(index);
+  });
+  if (parts.filter(part => part.name).length < 2) return [];
+  const groupOf = item => item?.kind === "group" ? null : item?.group ?? "";
+  const claimed = new Set();
+  for (const part of parts) {
+    if (!part.name) continue;
+    const key = partKey(part.name);
+    ingredients.forEach((item, index) => {
+      const group = groupOf(item);
+      if (!group) return;
+      const other = partKey(group);
+      if (other && (other === key || other.includes(key) || key.includes(other))) { part.ingredients.push(index); claimed.add(index); }
+    });
+  }
+  // Parts without a group of their own: the ingredients their steps mention.
+  for (const part of parts) {
+    if (part.ingredients.length) continue;
+    const words = part.steps.map(index => String(steps[index].text ?? "")).join(" ").toLowerCase();
+    ingredients.forEach((item, index) => {
+      if (groupOf(item) === null) return;
+      const noun = String(item.name ?? item.text ?? "").toLowerCase().replace(/\(.*?\)/g, "").split(",")[0].trim().split(/\s+/).filter(word => word.length > 2).at(-1);
+      if (noun && new RegExp(`\\b${noun.replace(/[^\p{L}\d]/gu, "").replace(/(es|s)$/, "")}`, "u").test(words)) part.ingredients.push(index);
+    });
+  }
+  return parts;
+}
+
 /* ---------- From schema.org ---------- */
 
-function stepsFrom(instructions) {
+function stepsFrom(instructions, title = "") {
   const steps = [], tips = [];
   const addText = (value, section) => {
     for (let line of textOf(value, true).split(/\n+|(?<=[.!?])\s+(?=(?:step\s*)?\d{1,2}[.)]\s)/i)) {
@@ -310,21 +399,57 @@ function stepsFrom(instructions) {
     }
   };
   const visit = (value, section = "", depth = 0) => {
-    if (!value || depth > 6 || steps.length > 80) return;
+    if (!value || depth > 8 || steps.length > 80) return;
     if (typeof value === "string") { addText(value, section); return; }
     if (Array.isArray(value)) { for (const item of value) visit(item, section, depth + 1); return; }
     const types = [].concat(value["@type"] ?? []).map(String).join(" ");
     if (/HowToTip/i.test(types)) { const tip = textOf(value.text ?? value.name); if (tip) tips.push(tip); return; }
-    if (/HowToSection|ItemList/i.test(types) || (value.itemListElement && !value.text)) {
-      visit(value.itemListElement, textOf(value.name) || section, depth + 1);
+    // A list item wrapping the step ({ "@type": "ListItem", item: { … } }).
+    if (/ListItem/i.test(types) && value.item && typeof value.item === "object") { visit(value.item, section, depth + 1); return; }
+    if (/HowToSection/i.test(types) || /ItemList/i.test(types) || (value.itemListElement && !value.text)) {
+      // A section's steps, wherever the site put them; nested sections keep the innermost name.
+      const inner = sectionName(value.name ?? "", title) || section;
+      visit(value.itemListElement ?? value.steps ?? value.step ?? value.recipeInstructions ?? value.text ?? value.description, inner, depth + 1);
       return;
     }
     const text = value.text ?? value.description ?? value.name ?? value.itemListElement;
-    if (typeof text === "string") addText(text, value.section ? textOf(value.section) : section);
+    if (typeof text === "string") addText(text, value.section ? sectionName(value.section, title) : section);
     else visit(text, section, depth + 1);
   };
   visit(instructions);
-  return { steps, tips };
+  // A step that is only a heading ("For the crust:", "FILLING", "To bake")
+  // names the steps after it, up to the next heading or section.
+  const out = [];
+  let heading = null;
+  steps.forEach((step, index) => {
+    const next = steps[index + 1];
+    if (looksLikeSectionLine(step.text) && next && !looksLikeSectionLine(next.text) && next.section === step.section) {
+      const name = sectionName(step.text, title);
+      heading = { base: step.section, name };
+      return;
+    }
+    if (heading && heading.base !== step.section) heading = null;
+    out.push(heading?.name ? { ...step, section: heading.name } : step);
+  });
+  return { steps: out, tips };
+}
+
+/** Ingredients with their groups: group headings among them ("For the
+ * sauce:", "FILLING", "— Fruit —") name the ingredients after them and
+ * aren't ingredients themselves; `groups` (from the page) win when given. */
+function ingredientsFrom(texts, groups, title) {
+  const out = [];
+  let group = "";
+  texts.forEach((text, index) => {
+    const parsed = parseIngredient(text);
+    if (parsed.quantity == null && looksLikeSectionLine(text, { ingredient: true })) {
+      group = sectionName(text, title);
+      return;
+    }
+    const named = typeof groups[index] === "string" ? sectionName(groups[index], title) : group;
+    out.push(named ? { ...parsed, group: named } : parsed);
+  });
+  return out;
 }
 
 function yieldOf(value) {
@@ -385,21 +510,17 @@ export function difficultyOf(recipe, timeline = recipeTimeline(recipe)) {
 /** A clean recipe from schema.org data found on `url`. `details` adds what
  * the page says around it (notes, equipment, storage, swaps, difficulty). */
 export function recipeFrom(data, url, details = {}) {
-  const { steps, tips } = stepsFrom(data.recipeInstructions ?? data.instructions);
+  const name = textOf(data.name);
+  const { steps, tips } = stepsFrom(data.recipeInstructions ?? data.instructions, name);
   const { servings, yieldText } = yieldOf(data.recipeYield ?? data.yield ?? data.servings);
   let site = details.site ?? "";
   try { site ||= new URL(url).host.replace(/^www\./, ""); } catch {}
   const groups = Array.isArray(data.ingredientGroups) ? data.ingredientGroups : [];
   const ingredientTexts = [].concat(data.recipeIngredient ?? data.ingredients ?? [])
     .flatMap(item => typeof item === "string" && item.includes("\n") ? item.split(/\n+/) : [item]).map(item => textOf(item)).filter(Boolean);
-  const ingredients = ingredientTexts.slice(0, 80).map((text, index) => {
-    const parsed = parseIngredient(text);
-    // "For the sauce:" between ingredients is a heading.
-    if (parsed.quantity == null && /:$/.test(text) && text.length <= 40) return { ...parsed, kind: "group", name: text.replace(/:$/, "") };
-    return groups[index] ? { ...parsed, group: groups[index] } : parsed;
-  });
+  const ingredients = ingredientsFrom(ingredientTexts.slice(0, 90), groups, name).slice(0, 80);
   const recipe = {
-    title: textOf(data.name) || "Recipe",
+    title: name || "Recipe",
     author: authorOf(data.author) || textOf(details.author ?? ""),
     source: { url: /^https?:/.test(url ?? "") ? url : "", site },
     image: imageOf(data.image),

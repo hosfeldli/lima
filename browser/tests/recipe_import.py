@@ -10,6 +10,7 @@ when it's done; Cook along runs through the steps.
 """
 import functools
 import http.server
+import json
 from pathlib import Path
 import sys
 import tempfile
@@ -37,6 +38,11 @@ EXPECTED = {
     "not-a-recipe-article.html": None,
     "not-a-recipe-product.html": None,
 }
+# Recipes in parts (fixtures/recipes/sections): each ingredient in its group
+# and each step in its section, read in the real browser as in the node tests.
+SECTIONS = json.loads((FIXTURES / "sections" / "expected.json").read_text())
+for _name, _want in SECTIONS.items():
+    EXPECTED[f"sections/{_name}"] = (_want["title"], _want["ingredients"], _want["steps"])
 HERO = "https://weeknightskillet.example/wp-content/uploads/2026/03/tuscan-pasta-1200.jpg"
 
 
@@ -83,7 +89,8 @@ const done = arguments[arguments.length - 1];
     const offered = !document.getElementById("lima-page-save-recipe").hidden;
     window.gContextMenu = original;
     out[name] = { hinted: LimaRecipes.isRecipePage(browser), offered,
-      recipe: recipe && [recipe.title, recipe.ingredients.length, recipe.steps.length] };
+      recipe: recipe && [recipe.title, recipe.ingredients.length, recipe.steps.length],
+      groups: recipe && recipe.ingredients.map(item => item.group ?? ""), sections: recipe && recipe.steps.map(step => step.section ?? "") };
     gBrowser.removeTab(tab);
   }
   return out;
@@ -193,6 +200,17 @@ const done = arguments[arguments.length - 1];
 """
 
 
+def runs(values):
+    """[[value, count]] runs, in order."""
+    out = []
+    for value in values:
+        if out and out[-1][0] == value:
+            out[-1][1] += 1
+        else:
+            out.append([value, 1])
+    return out
+
+
 def content(lima, script, prefix="about:lima?note="):
     lima.send("Marionette:SetContext", {"value": "content"})
     handles = lima.send("WebDriver:GetWindowHandles", {})
@@ -223,6 +241,11 @@ def main():
                         failures.append(f"{name}: read as a recipe ({got})")
                 elif got.get("recipe") != list(want) or not got.get("hinted") or not got.get("offered"):
                     failures.append(f"{name}: {got} (wanted {list(want)}, recognized on load, offered in the menu)")
+                elif name.startswith("sections/"):
+                    spec = SECTIONS[name.split("/", 1)[1]]
+                    if runs(got.get("groups") or []) != spec["groups"] or runs(got.get("sections") or []) != spec["sections"]:
+                        failures.append(f"{name}: groups {runs(got.get('groups') or [])}, sections {runs(got.get('sections') or [])} "
+                                        f"(wanted {spec['groups']}, {spec['sections']})")
             saved = run_script(lima.send, "chrome", SAVE, [root + "/wprm-yoast-graph.html"])
             if not saved.get("block") or not saved.get("photo") or not saved.get("opened", "").startswith("about:lima?note="):
                 failures.append(f"save: {saved}")
