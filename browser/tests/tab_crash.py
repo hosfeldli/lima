@@ -111,7 +111,13 @@ const toast = [...document.querySelectorAll("*")].some(node => node.childElement
 const { LimaSpeed } = ChromeUtils.importESModule("resource://lima/LimaSpeed.sys.mjs");
 const line = LimaSpeed.diagnostics().find(entry => entry.id === "tab-crashes");
 const other = window.limaOtherTab;
-return { state, ms: Date.now() - started, toast, line, documentURI: (tab.linkedBrowser.documentURI?.spec ?? "").slice(0, 40),
+// Firefox's crashed page, in Lima's look (LimaFirefoxPages).
+let page = null;
+for (let i = 0; state === "crashed page" && i < 60 && !page?.dressed; i++) {
+  try { page = await tab.linkedBrowser.browsingContext.currentWindowGlobal.getActor("LimaFirefoxPage").sendQuery("describe", {}); } catch {}
+  if (!page?.dressed) await wait(100);
+}
+return { state, page: page && { title: page.title, buttons: page.buttons }, ms: Date.now() - started, toast, line, documentURI: (tab.linkedBrowser.documentURI?.spec ?? "").slice(0, 40),
   pid: tab.linkedBrowser.frameLoader?.remoteTab?.osPid, otherAlive: other.linkedBrowser.currentURI.spec === args.other && !other.hasAttribute("crashed") };
 """
 
@@ -154,6 +160,8 @@ def main():
             report["second"] = second
             if second["state"] != "crashed page":
                 failures.append(f"a second crash within a minute should show the crashed page: {second}")
+            elif (second.get("page") or {}).get("title") != "This tab crashed" or "restoreTab" not in (second.get("page") or {}).get("buttons", []):
+                failures.append(f"the crashed page should wear Lima's heading over Firefox's Restore This Tab: {second}")
             # A private window: the tab comes back, and nothing is recorded or listed.
             private_url = f"http://127.0.0.1:{port}/private-window"
             opened = chrome(lima, PRIVATE_OPEN, url=private_url)

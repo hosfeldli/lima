@@ -124,6 +124,11 @@ SCENES = {
     "cookbook": "about:lima?view=cookbook",
     "cookbook-recipe": "about:lima?view=cookbook&recipe={cookbookRecipe}",
     "cookbook-cook": "about:lima?view=cookbook&recipe={cookbookCook}&cook=1",
+    # Firefox's pages as Lima's (LimaFirefoxPages): a site that refuses the
+    # connection, one that doesn't exist, and the new tab.
+    "error-network": "http://127.0.0.1:{closed}/",
+    "error-dns": "https://lima-visual.invalid/",
+    "newtab": "about:newtab",
 }
 
 
@@ -226,6 +231,10 @@ def capture(app: Path, theme: str, out: Path):
             if not str(fixture).startswith("{"):
                 raise RuntimeError(f"The {theme} fixture failed: {fixture}")
             ids = json.loads(fixture)
+            # A port nothing listens on, for the "isn't answering" page.
+            with socket.socket() as probe:
+                probe.bind(("127.0.0.1", 0))
+                ids["closed"] = probe.getsockname()[1]
             steady = json.dumps(STEADY)
             for name, template in SCENES.items():
                 url = template.format(**ids)
