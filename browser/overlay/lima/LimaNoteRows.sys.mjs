@@ -7,7 +7,8 @@
  * folder with that name (ui/note-rows.sys.mjs) and puts the note's row
  * there, exactly where a note you made in that folder would be: unloaded,
  * in the background, never selected and never switching Space. A row an
- * app placed follows the note when it moves again, and goes when the note
+ * app placed (remembered by note, in lima.notes.appPlacedRows) follows the
+ * note when it moves again, and goes when the note
  * moves somewhere the sidebar has no folder for, or is deleted (Undo in
  * Integrations). Rows you placed yourself are left alone.
  *
@@ -23,17 +24,27 @@ ChromeUtils.defineESModuleGetters(lazy, {
   LimaZen: "resource://lima/LimaZenAdapter.sys.mjs",
   parentOf: "resource://lima/LimaSidebarPlaces.sys.mjs",
   tabURL: "resource://lima/LimaTabs.sys.mjs",
-  SessionStore: "resource:///modules/sessionstore/SessionStore.sys.mjs",
 });
 
-/** Marks a row an app placed (kept across restarts with the session). */
-export const PLACED = "lima-note-placed";
+/** The notes whose rows an app placed (a pref, so it outlives a restart
+ * and a row Zen rebuilds as it moves between folders). */
+export const PLACED_PREF = "lima.notes.appPlacedRows";
 /** One placement at a time per note, in the order they were asked for. */
 const queues = new Map();
 
-const placedByApp = tab => {
-  try { return lazy.SessionStore.getCustomTabValue(tab, PLACED) === "1"; } catch { return false; }
-};
+function placedNotes() {
+  try { return new Set(JSON.parse(Services.prefs.getStringPref(PLACED_PREF, "[]"))); } catch { return new Set(); }
+}
+function markPlaced(noteId, placed) {
+  const notes = placedNotes();
+  if (notes.has(noteId) === placed) return;
+  if (placed) notes.add(noteId); else notes.delete(noteId);
+  Services.prefs.setStringPref(PLACED_PREF, JSON.stringify([...notes].slice(-500)));
+}
+/** A row an app placed: one of its note's rows saved in a folder (never a
+ * loose tab of the note you have open). */
+const placedByApp = (tab, noteId) => placedNotes().has(noteId) && tab.pinned && !!tab.group?.isZenFolder;
+const tick = (win, ms) => new Promise(resolve => win.setTimeout(resolve, ms));
 
 function rowsFor(win, noteId) {
   return [...lazy.LimaZen.allTabs(win)].filter(tab => !tab.closing && tab.isConnected &&
@@ -52,10 +63,17 @@ function sidebarFolders(win) {
 }
 
 /** Puts `tab` in `folder` without switching Space or selecting it. */
-function file(win, tab, folder) {
-  const space = folder.closest("zen-workspace")?.id;
-  if (space) lazy.LimaZen.moveTabToSpace(win, tab, space);
-  folder.addTabs([tab]);
+async function file(win, tab, folder) {
+  for (let attempt = 0; attempt < 3 && tab.isConnected && !tab.closing; attempt++) {
+    const space = folder.closest("zen-workspace")?.id;
+    if (space && tab.getAttribute("zen-workspace-id") !== space) lazy.LimaZen.moveTabToSpace(win, tab, space);
+    folder.addTabs([tab]);
+    // Zen settles a new tab into its Space a moment after it opens, which
+    // can take it out of the folder again: check, and file it once more.
+    await tick(win, 60);
+    if (lazy.parentOf(tab) === folder) return true;
+  }
+  return lazy.parentOf(tab) === folder;
 }
 
 async function placeNow(win, noteId) {
@@ -67,22 +85,25 @@ async function placeNow(win, noteId) {
   if (!folder) {
     // Moved where the sidebar has no folder (or archived, or gone): a row
     // an app put somewhere goes; the one you're on stays.
-    const leaving = rows.filter(tab => placedByApp(tab) && !tab.selected);
+    const leaving = rows.filter(tab => placedByApp(tab, noteId) && !tab.selected);
     if (leaving.length) win.gBrowser.removeTabs(leaving, { animate: false });
+    if (!rows.some(tab => tab.isConnected && !tab.closing && !leaving.includes(tab) && placedByApp(tab, noteId))) markPlaced(noteId, false);
     return { placed: false };
   }
   if (rows.some(tab => lazy.parentOf(tab) === folder)) return { placed: true, already: true };
   // A row an app placed earlier, or the note open as a loose tab, moves in;
   // otherwise a new row, as New Note in that folder makes.
   const loose = tab => !tab.pinned && !tab.group && !tab.hasAttribute("zen-essential");
-  let tab = rows.find(placedByApp) ?? rows.find(loose);
+  let tab = rows.find(row => placedByApp(row, noteId)) ?? rows.find(loose);
   if (!tab) {
     tab = win.gBrowser.addTab(lazy.noteURL(noteId), { triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal(),
       inBackground: true, createLazyBrowser: true, skipAnimation: true, lazyTabTitle: where.title || "Untitled" });
-    lazy.SessionStore.setCustomTabValue(tab, PLACED, "1");
+    markPlaced(noteId, true);
+    // Let Zen settle the new tab first.
+    await tick(win, 0);
   }
-  file(win, tab, folder);
-  return { placed: true, folder: folder.label };
+  const placed = await file(win, tab, folder);
+  return { placed, folder: folder.label };
 }
 
 export const LimaNoteRows = {
@@ -99,8 +120,9 @@ export const LimaNoteRows = {
   forget(noteId) {
     for (const win of Services.wm.getEnumerator("navigator:browser")) {
       if (win.closed || !win.gBrowser) continue;
-      const leaving = rowsFor(win, noteId).filter(tab => placedByApp(tab) && !tab.selected);
+      const leaving = rowsFor(win, noteId).filter(tab => placedByApp(tab, noteId) && !tab.selected);
       if (leaving.length) win.gBrowser.removeTabs(leaving, { animate: false });
     }
+    markPlaced(noteId, false);
   },
 };

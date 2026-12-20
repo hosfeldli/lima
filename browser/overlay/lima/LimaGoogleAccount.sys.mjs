@@ -182,10 +182,21 @@ function openSignInTab(win, url) {
  * whichever tab Firefox picks next (often the Gmail Essential, just woken). */
 function closeSignInTab(tab) {
   if (!tab || tab.closing || !tab.isConnected) return;
-  const gBrowser = tab.ownerGlobal.gBrowser;
+  const gBrowser = tab.ownerDocument.defaultView.gBrowser;
   const back = tab.limaReturnTo?.deref();
-  if (tab.selected && back?.isConnected && !back.closing) gBrowser.selectedTab = back;
-  gBrowser.removeTab(tab);
+  const wasSelected = tab.selected;
+  try {
+    if (wasSelected && back?.isConnected && !back.closing) gBrowser.selectedTab = back;
+  } catch (error) {
+    Cu.reportError(error);
+  } finally {
+    gBrowser.removeTab(tab);
+  }
+  // Firefox may have picked another tab as it closed (Zen's empty tab can't
+  // be selected ahead of time): go back once it has.
+  try {
+    if (wasSelected && back?.isConnected && !back.closing && !back.selected) gBrowser.selectedTab = back;
+  } catch {}
 }
 
 async function profile() {

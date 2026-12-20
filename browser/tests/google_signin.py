@@ -145,6 +145,8 @@ const [base, done] = arguments;
   out.tabClosed = gBrowser.tabs.length === tabsBefore;
   // Back on the tab you started from, not whichever Firefox picks next.
   out.backOnStart = gBrowser.selectedTab === startTab;
+  out.tabsDetail = { before: tabsBefore, after: gBrowser.tabs.length, urls: gBrowser.tabs.map(tab => `${tab.linkedBrowser?.currentURI?.spec ?? "lazy"}${tab.selected ? " *" : ""}${tab === startTab ? " start" : ""}${tab.hasAttribute("zen-empty-tab") ? " empty" : ""}`),
+    startConnected: startTab.isConnected };
   out.reading = await LimaGoogleAccount.reading({ force: true });
   // Essentials for Gmail and Calendar that were never loaded, added once signed in, they get badges without loading.
   const principal = Services.scriptSecurityManager.getSystemPrincipal();
@@ -245,6 +247,8 @@ def main(app):
             exchange = next(entry[1] for entry in log if entry[0] == "token" and entry[1]["grant_type"] == ["authorization_code"])
             check(failures, exchange.get("client_secret") == ["not-secret"] and "code_verifier" in exchange, "code exchanged with the PKCE verifier")
             check(failures, out["stored"]["refreshToken"] == "refresh-1", "tokens kept by the runtime")
+            if not out["tabClosed"] or not out["backOnStart"]:
+                print("tabs:", out.get("tabsDetail"))
             check(failures, out["tabClosed"], "the sign-in tab closes")
             check(failures, out["backOnStart"], "you're back on the tab you started from")
             check(failures, any(entry[0] == "token" and entry[1]["grant_type"] == ["refresh_token"] for entry in log)
