@@ -329,9 +329,13 @@
    count, and Undo, at the foot of the sidebar. At most two. */
 :root[lima-window] { --lima-toast-bg: var(--lima-bg); }
 :root[lima-window][lima-theme="dark"] { --lima-toast-bg: color-mix(in srgb, var(--lima-elevated) 70%, var(--lima-sidebar)); }
-#lima-toasts { display: grid; gap: 4px; }
+/* One column exactly as wide as the sidebar: an `auto` column would grow to a
+   long unbroken title (the closed-tab peek keeps its title on one line), and
+   `overflow: clip` doesn't let a card shrink below its content. */
+#lima-toasts { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
 #lima-toasts:empty { display: none; }
 #lima-toasts > .lima-toast {
+  min-inline-size: 0; max-inline-size: 100%;
   display: flex; align-items: center; gap: 4px; min-block-size: 36px; box-sizing: border-box; padding: 5px 4px 5px 10px;
   border: 1px solid var(--lima-hairline); border-radius: var(--lima-radius-sheet); overflow: clip;
   background: var(--lima-toast-bg); color: var(--lima-ink); box-shadow: var(--lima-sheet-shadow);
