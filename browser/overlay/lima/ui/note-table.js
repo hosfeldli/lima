@@ -237,7 +237,11 @@ export function typedTableView(PM, { status }) {
 
     destroy() { this.open?.close(); }
 
+    // The wrapper's own attributes (the view, a pointed cell, an open menu)
+    // are the node view's, not the document's: redrawing for them would
+    // close the menu and lose the handles.
     ignoreMutation(record) {
+      if (record.type === "attributes" && record.target === this.dom) return true;
       return this.handles.contains(record.target) || this.alt.contains(record.target) || super.ignoreMutation(record);
     }
 
