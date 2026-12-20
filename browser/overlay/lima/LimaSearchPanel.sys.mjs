@@ -400,7 +400,7 @@ class Panel {
       this.win.addEventListener("unload", () => this.unwatchAppearance(), { once: true });
     }
     this.scrim.setAttribute("lima-theme", lazy.LimaAppearance.theme());
-    // Dimming behind Search: none by default, at most 30%.
+    // Extra dimming behind Search, over the theme's scrim: none by default, at most 30%.
     const dim = Math.max(0, Math.min(30, Services.prefs.getIntPref(PREFS.dimming, 0)));
     this.scrim.style.setProperty("--lima-search-dim", `${dim}%`);
   }

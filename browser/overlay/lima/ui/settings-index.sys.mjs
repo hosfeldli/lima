@@ -101,7 +101,7 @@ const LIMA_SETTINGS = [
     pref: "lima.search.sources.files", type: "bool", default: false, aliases: ["spotlight", "file results"] },
   { id: "search-suggestion-count", title: "Search Suggestions to Show", description: "How many suggestions from your search engine Search lists", section: "browsing",
     pref: "lima.search.webSuggestions", type: "int", default: 3, min: 0, max: 8, aliases: ["suggestion count", "more suggestions"] },
-  { id: "search-dimming", title: "Search Background Dimming", description: "How much the window darkens behind Search", section: "browsing",
+  { id: "search-dimming", title: "Search Background Dimming", description: "How much more the window darkens behind Search", section: "browsing",
     pref: "lima.search.dimming", type: "int", default: 0, min: 0, max: 30, unit: "%", aliases: ["dim", "backdrop"] },
   { id: "learning", title: "Learn from How I Organize", description: "On this Mac, Lima learns where you file tabs and notes and what you choose, to place and rank things your way",
     section: "privacy", pref: "lima.learning.enabled", type: "bool", default: false, aliases: ["on-device learning", "machine learning", "learn", "personalize", "smart filing", "what lima learned"] },

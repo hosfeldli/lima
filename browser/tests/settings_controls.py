@@ -289,13 +289,24 @@ def search(run):
         run.check((seen["shown"] == count) if count else not seen["asked"], f"Search suggestions to show {count}: {seen}")
         run.results[f"suggestions {count}"] = seen
 
+    # Search always lays the theme's light scrim behind it (direction B);
+    # the setting darkens it further, so 20% must be darker than 0%.
+    def darkness(color):
+        numbers = [float(n) for n in re.findall(r"[\d.]+", color.replace("srgb", ""))]
+        if len(numbers) < 4:
+            return None
+        red, green, blue, alpha = numbers[-4:]
+        scale = 1 if "color(" in color else 255
+        return alpha * (1 - (red + green + blue) / (3 * scale))
+    seen_dim = {}
     for value in (20, 0):
         run.set("Background dimming", value)
         color = run.observe("dimming")
-        alpha = re.findall(r"[\d.]+", color.split("/")[-1] if "/" in color else color.split(",")[-1])
-        run.check(run.pref("lima.search.dimming") == value and alpha and abs(float(alpha[-1]) - value / 100) < 0.01,
-                  f"Background dimming {value}% → {color}")
+        seen_dim[value] = darkness(color)
+        run.check(run.pref("lima.search.dimming") == value and seen_dim[value] is not None, f"Background dimming {value}% → {color}")
         run.results[f"dimming {value}"] = color
+    run.check(None not in seen_dim.values() and seen_dim[20] > seen_dim[0] + 0.1,
+              f"Background dimming 20% darkens more than 0%: {seen_dim}")
 
     seen = run.flip("Use Zen's address field for ⌘T and ⌘L instead of Lima Search", "lima.search.zenAddressBar", "address", on=True, off=False)
     run.check(seen.get("False") is True and seen.get("True") is False, f"Zen's address field: ⌘L follows it ({seen})")
