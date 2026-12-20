@@ -233,6 +233,105 @@ const done = arguments[arguments.length - 1];
 })().catch(error => done({ error: `${error}\n${error.stack}` }));
 """
 
+# Every way out of the panel clears the outlines it drew: Escape, a click
+# elsewhere, Review…, keyboard focus leaving, the pointer crossing a row as
+# the panel fades, a previewed tab closing, Approve, Undo and switching space.
+OUTLINES = r"""
+const [[base, other]] = arguments;
+const done = arguments[arguments.length - 1];
+(async () => {
+  const wait = ms => new Promise(resolve => window.setTimeout(resolve, ms));
+  const until = async (test, ms = 6000) => { for (const end = Date.now() + ms; Date.now() < end; await wait(25)) { const value = test(); if (value) return value; } return test(); };
+  const principal = Services.scriptSecurityManager.getSystemPrincipal();
+  const { LimaCleanupPanel } = ChromeUtils.importESModule("resource://lima/LimaCleanupPanel.sys.mjs");
+  const tip = Cc["@mozilla.org/text-input-processor;1"].createInstance(Ci.nsITextInputProcessor);
+  tip.beginInputTransactionForTests(window);
+  const escape = () => { const press = new KeyboardEvent("", { key: "Escape", code: "Escape", keyCode: 27 }); tip.keydown(press); tip.keyup(press); };
+  const home = gZenWorkspaces.activeWorkspace;
+  const made = [];
+  const add = url => {
+    const tab = gBrowser.addTab(url, { triggeringPrincipal: principal, inBackground: true, createLazyBrowser: true, lazyTabTitle: url });
+    tab.setAttribute("zen-workspace-id", home);
+    tab.updateLastAccessed(Date.now() - 3_600_000);
+    made.push(tab);
+    return tab;
+  };
+  const tabs = [add(base + "/same"), add(base + "/same"), add(base + "/same"), add(other + "/a"), add(other + "/b")];
+  const folder = gZenFolders.createFolder(tabs, { label: "Outlines", workspaceId: home });
+  folder.collapsed = false;
+  await wait(600);
+  const outlined = () => [...document.querySelectorAll("[lima-cleanup-preview]")].length;
+  const open = async () => {
+    const panel = LimaCleanupPanel.open(window, folder);
+    await until(() => panel.hasAttribute("data-filled"));
+    return panel;
+  };
+  const rows = panel => [...panel.querySelectorAll(".lima-cleanup-panel-row")];
+  const point = panel => { rows(panel)[0]?.dispatchEvent(new MouseEvent("mouseenter")); return outlined() > 0; };
+  const result = {};
+  const step = async (name, act) => {
+    const panel = await open();
+    const before = point(panel);
+    const late = await act(panel);
+    await wait(250);
+    result[name] = (before && outlined() === 0 && late !== false) || { before, left: outlined(), late, open: panel.isConnected };
+    LimaCleanupPanel.close(window, { instant: true });
+    for (const node of document.querySelectorAll("[lima-cleanup-preview]")) node.removeAttribute("lima-cleanup-preview");
+  };
+
+  await step("escape", async panel => {
+    escape();
+    // The pointer crosses a row while the panel fades: nothing new is outlined.
+    if (panel.isConnected) rows(panel)[0]?.dispatchEvent(new MouseEvent("mouseenter"));
+    return outlined() === 0;
+  });
+  await step("clickElsewhere", async () => {
+    document.getElementById("browser").dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+  });
+  await step("reviewButton", async panel => {
+    panel.querySelector(".lima-cleanup-panel-review").click();
+    await wait(400);
+    for (const tab of gBrowser.tabs.filter(tab => tab.linkedBrowser.currentURI.spec.startsWith("about:lima?view=cleanup"))) gBrowser.removeTab(tab, { animate: false });
+  });
+  await step("focusLeaves", async panel => {
+    const button = rows(panel)[0].querySelector(".lima-cleanup-panel-approve");
+    rows(panel)[0].dispatchEvent(new MouseEvent("mouseleave"));
+    button.focus();
+    const focused = outlined() > 0;
+    document.getElementById("urlbar-input")?.focus();
+    return focused;
+  });
+  await step("tabClosed", async panel => {
+    const lit = [...document.querySelectorAll("[lima-cleanup-preview]")];
+    gBrowser.removeTab(lit[0], { animate: false });
+    await wait(200);
+    LimaCleanupPanel.close(window);
+  });
+  await step("approve", async panel => {
+    rows(panel)[0].querySelector(".lima-cleanup-panel-approve").click();
+    await until(() => document.querySelector("#lima-action-notice .lima-toast-undo"));
+    await wait(500);
+    // Undo, with the panel still open, brings nothing back outlined.
+    document.querySelector("#lima-action-notice .lima-toast-undo")?.click();
+    await wait(800);
+  });
+  {
+    // Switching space closes the panel and its outlines.
+    const panel = await open();
+    const before = point(panel);
+    const away = await gZenWorkspaces.createAndSaveWorkspace(`Away ${Date.now()}`, undefined, false);
+    await gZenWorkspaces.changeWorkspace(away);
+    await until(() => !panel.isConnected, 3000);
+    result.switchSpace = (before && outlined() === 0 && !panel.isConnected) || { before, left: outlined(), open: panel.isConnected };
+    await gZenWorkspaces.changeWorkspaceWithID(home);
+    try { await gZenWorkspaces.removeWorkspace(away.uuid); } catch {}
+    await wait(300);
+  }
+  gBrowser.removeTabs(made.filter(tab => tab.isConnected && !tab.closing), { animate: false });
+  done(result);
+})().catch(error => done({ error: `${error}\n${error.stack}` }));
+"""
+
 # Review Cleanup… from the broom's arrow: the panel for the whole window.
 WINDOW = r"""
 const [base] = arguments;
@@ -318,6 +417,20 @@ def main(app):
                                         ("previewCleared", "moving away clears the outline"),
                                         ("noPreviewLeft", "no outline is left once the panel closes")]:
                         check(panel.get(name) is True, label, panel.get(name))
+
+                outlines = lima.run_args(OUTLINES, [base, base.replace("127.0.0.1", "localhost")])
+                print(json.dumps(outlines), flush=True)
+                if outlines.get("error"):
+                    check(False, "the outline checks ran", outlines)
+                for name, label in [("escape", "Escape clears the outlines, and a fading panel draws none"),
+                                    ("clickElsewhere", "a click elsewhere clears the outlines"),
+                                    ("reviewButton", "Review… clears the outlines"),
+                                    ("focusLeaves", "keyboard focus leaving the panel clears the outline"),
+                                    ("tabClosed", "a tab closing mid-review leaves no outline"),
+                                    ("approve", "Approve and Undo leave no outline"),
+                                    ("switchSpace", "switching space closes the panel and its outlines")]:
+                    if not outlines.get("error"):
+                        check(outlines.get(name) is True, label, outlines.get(name))
 
                 whole = lima.run_args(WINDOW, base)
                 print(json.dumps(whole), flush=True)
