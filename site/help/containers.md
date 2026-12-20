@@ -15,7 +15,7 @@ It sits among your folders with a thin strip in its colour and a small box mark 
 - **Drag a tab in**, or right-click a tab and choose **Move to Folder**. A page can't change containers while it's open, so Lima reopens it in the container at the same address and says so, with **Undo** to put the original back where it was. You'll be signed in to the site with the container's account, not the one you had before.
 - **Open in Container:** right-click a link and choose **Open Link in Container**, or right-click a tab and choose **Open in Container**. The page opens again in the container you pick, and the original stays.
 
-Links you open from a container tab, sign-in windows and pop-ups, and the pages a site sends you on to all stay in the same container, so signing in with Google, Microsoft or Apple works as usual. Every tab in a container carries its colour strip, wherever it is in the sidebar.
+Links you open from a container tab, sign-in windows and pop-ups, and the pages a site sends you on to all stay in the same container, so signing in with Google, Microsoft or Apple works as usual. An open container reads as one group in the sidebar: its folder and tabs sit together in a rounded panel washed in the container's colour, with a fine edge in it and the container mark on the folder's row. A container tab that's elsewhere in the sidebar (a link you opened from it, say) carries a thin strip in the colour instead. Containers come in eight colours: right-click the folder and choose **Container Color**.
 
 A tab in a call (camera, microphone or screen sharing) is never reopened, so the call carries on.
 

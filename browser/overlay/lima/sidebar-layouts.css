@@ -38,17 +38,28 @@
 .lima-color-option[value="default"]::before { background: none; }
 
 /* Containers (LimaContainers): a folder whose tabs keep their own cookies
-   and sign-ins. It always shows a straight 2 px strip in its colour (the
-   same strip Folder colour strips draw) and the container mark at its end,
-   and so does every tab in it, wherever that tab is in the sidebar. */
-#navigator-toolbox zen-folder[lima-container] > .tab-group-label-container,
+   and sign-ins. The folder and the tabs in it read as one bounded group: a
+   rounded panel in a wash of its colour with a hairline edge in it, the
+   folder row tinted (as every coloured folder is) and the container mark at
+   the row's end. A container tab outside its folder (a link opened into the
+   temporary tabs) carries a straight 2 px strip in the colour instead. */
+:root[lima-window] #navigator-toolbox zen-folder[lima-container][lima-color] {
+  border-radius: calc(var(--lima-radius-row) + 2px);
+  background-color: color-mix(in srgb, var(--lima-folder-color) 5%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--lima-folder-color) 26%, transparent);
+}
+/* Collapsed, the group is its one row, so the edge belongs to the row. */
+:root[lima-window] #navigator-toolbox zen-folder[lima-container][lima-color][collapsed] { background-color: transparent; }
+:root[lima-window] #navigator-toolbox zen-folder[lima-container][lima-color] > .tab-group-label-container { box-shadow: none; }
 #navigator-toolbox .tabbrowser-tab[lima-container-color] > .tab-stack > .tab-background {
   background-image: linear-gradient(var(--lima-folder-color), var(--lima-folder-color));
   background-size: 2px 14px;
   background-position: 2px center;
   background-repeat: no-repeat;
 }
-#navigator-toolbox zen-folder[lima-container] > .tab-group-label-container { box-shadow: none; }
+/* Inside its container the panel already says so: no strip on each tab. */
+#navigator-toolbox zen-folder[lima-container] .tabbrowser-tab[lima-container-color] > .tab-stack > .tab-background { background-image: none; }
+:root[lima-folder-strips] #navigator-toolbox zen-folder[lima-container] .tabbrowser-tab[lima-container-color] > .tab-stack > .tab-background { background-image: none; }
 /* One mark per tab: Lima's strip in place of Firefox's container line. */
 #navigator-toolbox .tabbrowser-tab[lima-container-color] .tab-context-line { display: none !important; }
 #navigator-toolbox zen-folder[lima-container] > .tab-group-label-container::after {
