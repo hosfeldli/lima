@@ -108,7 +108,7 @@ export function install(win) {
 /** Asks a document tab's page about its unsaved changes; true when asked. */
 function askToClose(win, tab) {
   try {
-    const actor = tab.linkedBrowser.browsingContext?.currentWindowGlobal?.getActor("LimaPage");
+    const actor = tab.linkedBrowser.browsingContext?.currentWindowGlobal?.getActor("Lima");
     if (!actor) return false;
     win.gBrowser.selectedTab = tab;
     actor.sendAsyncMessage("event", { event: "document.closeRequested", data: null });
