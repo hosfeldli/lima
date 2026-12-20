@@ -14,11 +14,19 @@
  * Lima, File → Open, the address field, and Downloads. Every one of those
  * loads a file: address into a tab's <browser>, so that is where Lima looks
  * (`install`); a file Gecko shows itself (web pages, text, pictures, media)
- * is left alone. */
+ * is left alone.
+ *
+ * Markdown, plain text, code and CSV are editable: the page sends the whole
+ * text back (`write`) and Lima saves it over the same file, atomically (a
+ * temporary file beside it, then a rename), only if the file on disk is
+ * still the version the page opened; otherwise the page is told, and asks
+ * you. A tab with unsaved changes asks in the page's own card before it
+ * closes (`removeTab`). */
 
-import { documentKind, epubPackagePath, chapterTitle, parsePackage, parseSharedStrings, parseSheet, parseWorkbook, parseDelimited,
+import { documentKind, editableKind, epubPackagePath, chapterTitle, parsePackage, parseSharedStrings, parseSheet, parseWorkbook, parseDelimited,
   safeEntryName, tableMarkdown, viewerURL, zipListing, zipResolve, extensionOf, formatBytes } from "resource://lima/ui/documents.sys.mjs";
 
+import { delimitedStyle, lineEnding, sameVersion } from "resource://lima/ui/text-editing.sys.mjs";
 import { LimaIsolate } from "resource://lima/LimaIsolate.sys.mjs";
 
 const lazy = {};
@@ -75,6 +83,17 @@ export function install(win) {
       return addTab.call(this, uriString, params);
     };
   }
+  // A document tab with unsaved changes asks first, in its own card: the
+  // tab stays, and the page offers Save, Don't Save or Cancel.
+  if (gBrowser?.removeTab && !gBrowser.limaDocumentsClose) {
+    gBrowser.limaDocumentsClose = true;
+    const removeTab = gBrowser.removeTab;
+    gBrowser.removeTab = function (tab, params = {}) {
+      const browser = tab?.linkedBrowser;
+      if (browser?.limaDocumentDirty && !params?.skipPermitUnload && askToClose(win, tab)) return;
+      return removeTab.call(this, tab, params);
+    };
+  }
   const fixup = proto.fixupAndLoadURIString;
   if (fixup) {
     proto.fixupAndLoadURIString = function (uriString, params = {}) {
@@ -84,6 +103,17 @@ export function install(win) {
       return fixup.call(this, uriString, params);
     };
   }
+}
+
+/** Asks a document tab's page about its unsaved changes; true when asked. */
+function askToClose(win, tab) {
+  try {
+    const actor = tab.linkedBrowser.browsingContext?.currentWindowGlobal?.getActor("Lima");
+    if (!actor) return false;
+    win.gBrowser.selectedTab = tab;
+    actor.sendAsyncMessage("event", { event: "document.closeRequested", data: null });
+    return true;
+  } catch { return false; }
 }
 
 function localFile(path) {
@@ -264,14 +294,19 @@ export async function render(path) {
     case "sheet": {
       const parsed = await renderSheet(path, name);
       if (parsed) return { ...base, ...parsed };
-      const text = await IOUtils.readUTF8(path);
-      if (text.length > MAX_TEXT) return { ...base, tooLarge: true };
-      return { ...base, sheets: [{ name, rows: parseDelimited(text, extensionOf(name) === "tsv" ? "\t" : null).slice(0, 20000) }] };
+      if (file.fileSize > MAX_TEXT) return { ...base, tooLarge: true };
+      const { text, utf8 } = await readText(path);
+      const rows = parseDelimited(text, extensionOf(name) === "tsv" ? "\t" : null);
+      // Very long tables show their first 20,000 rows, read-only.
+      return { ...base, ...await versionOf(path), editable: utf8 && rows.length <= 20000 && file.isWritable(),
+        style: delimitedStyle(text, name), sheets: [{ name, rows: rows.slice(0, 20000) }] };
     }
     case "markdown":
-    case "code": {
+    case "code":
+    case "text": {
       if (file.fileSize > MAX_TEXT) return { ...base, tooLarge: true };
-      return { ...base, text: new TextDecoder().decode(await IOUtils.read(path)) };
+      const { text, utf8 } = await readText(path);
+      return { ...base, ...await versionOf(path), text, editable: utf8 && file.isWritable(), eol: lineEnding(text) };
     }
     case "epub": return { ...base, ...await renderEpub(path) };
     case "zip": {
@@ -280,6 +315,70 @@ export async function render(path) {
     }
     case "pdf": return { ...base, data: base64(await IOUtils.read(path)) };
     default: return base;
+  }
+}
+
+/** A file's text, and whether it was all valid UTF-8 (only then may it be
+ * saved back: Lima never rewrites bytes it couldn't read). */
+async function readText(path) {
+  const bytes = await IOUtils.read(path);
+  // A byte-order mark stays in the text, so saving writes it back.
+  try { return { text: new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes), utf8: true }; }
+  catch { return { text: new TextDecoder().decode(bytes), utf8: false }; }
+}
+
+/** The version of the file on disk: when it last changed, and its size. */
+async function versionOf(path) {
+  const info = await IOUtils.stat(path);
+  return { version: { modified: info.lastModified, size: info.size } };
+}
+
+const MAX_WRITE = 20_000_000;
+
+/**
+ * Saves `text` over `path`, which must be a file Lima can edit, only when
+ * the file on disk is still `base` (unless `force`). The text goes to a
+ * temporary file beside it and is renamed over it, so a crash mid-save
+ * leaves the old file whole; the file keeps its permissions. A link is
+ * saved through to the file it points at. Returns the new version.
+ */
+export async function writeText(path, text, { base = null, force = false } = {}) {
+  if (!editableKind(path)) throw new Error("Lima can't save this kind of file.");
+  const value = String(text ?? "");
+  if (value.length > MAX_WRITE) throw new Error("This file is too large to save from Lima.");
+  let target = localFile(path);
+  if (target.isSymlink()) { target = target.clone(); target.normalize(); }
+  if (!target.exists() || !target.isFile()) throw new Error("This file isn't there any more. Save a copy instead.");
+  const info = await IOUtils.stat(target.path);
+  if (!force && base && !sameVersion(base, { modified: info.lastModified, size: info.size })) {
+    const error = new Error("This file changed on disk since you opened it.");
+    error.changed = true;
+    throw error;
+  }
+  const temporary = `${target.path}.lima-saving-${Services.uuid.generateUUID().toString().slice(1, 9)}`;
+  try {
+    await IOUtils.writeUTF8(temporary, value, { mode: "create" });
+    if (info.permissions) await IOUtils.setPermissions(temporary, info.permissions).catch(() => {});
+    await keepAttributes(target.path, temporary);
+    await IOUtils.move(temporary, target.path);
+  } catch (error) {
+    IOUtils.remove(temporary).catch(() => {});
+    throw new Error(/denied|permission/i.test(String(error?.message)) ? "Lima isn't allowed to change this file. Save a copy instead." : `Lima couldn't save this file: ${error?.message ?? error}`);
+  }
+  return versionOf(target.path);
+}
+
+/* What a save must not lose: macOS's quarantine (so Gatekeeper still checks
+ * a downloaded file), Finder tags and colour, and where it came from. Gecko
+ * can't list a file's attributes, so these are copied by name. */
+const KEPT_ATTRIBUTES = ["com.apple.quarantine", "com.apple.metadata:_kMDItemUserTags",
+  "com.apple.FinderInfo", "com.apple.metadata:kMDItemWhereFroms"];
+
+async function keepAttributes(from, to) {
+  for (const name of KEPT_ATTRIBUTES) {
+    let value = null;
+    try { value = await IOUtils.getMacXAttr(from, name); } catch { continue; }
+    if (value?.length) await IOUtils.setMacXAttr(to, name, value).catch(() => {});
   }
 }
 
@@ -389,11 +488,36 @@ export const LimaDocuments = {
         return null;
       }
       case "reveal": { localFile(path).reveal(); return null; }
+      // Editing: the page's own file only (LimaParent checks the path).
+      case "version": return (await versionOf(path)).version;
+      case "write": {
+        // A write error says whether the file changed underneath, so the
+        // page can ask; the message alone crosses the actor.
+        try { return { version: (await writeText(path, payload.text, { base: payload.base ?? null, force: payload.force === true })).version }; }
+        catch (error) { if (error.changed) return { changed: true }; throw error; }
+      }
+      case "dirty": { if (browser) browser.limaDocumentDirty = payload.dirty === true; return null; }
+      // The page asked about unsaved changes and you chose to close.
+      case "close": {
+        if (!browser) return null;
+        browser.limaDocumentDirty = false;
+        const tab = win.gBrowser?.getTabForBrowser(browser);
+        if (tab) win.gBrowser.removeTab(tab, { skipPermitUnload: true });
+        return null;
+      }
       case "save": {
         const source = localFile(path);
         const target = await pickSaveTarget(win, source.leafName);
         if (!target) return null;
         await IOUtils.copy(source.path, target.path);
+        return { saved: target.leafName };
+      }
+      // Save… from an editor: what you see, to a file you pick.
+      case "saveAs": {
+        if (!editableKind(path)) throw new Error("Lima can't save this kind of file.");
+        const target = await pickSaveTarget(win, localFile(path).leafName);
+        if (!target) return null;
+        await IOUtils.writeUTF8(target.path, String(payload.text ?? "").slice(0, MAX_WRITE));
         return { saved: target.leafName };
       }
       case "entryOpen":

@@ -10,7 +10,7 @@ test("each file goes to its viewer, and Gecko keeps what it shows itself", () =>
     "talk.key": "preview", "plan.pages": "preview", "money.numbers": "preview", "README.md": "markdown", "book.epub": "epub",
     "IMG_1.HEIC": "image", "main.swift": "code", "Makefile": "code", ".zshrc": "code", "bundle.zip": "zip", "doc.pdf": "pdf", "thing.xyz": "unknown" };
   for (const [name, kind] of Object.entries(kinds)) assert.equal(documentKind(name), kind, name);
-  for (const name of ["page.html", "notes.txt", "data.json", "photo.jpg", "clip.mp4", "logo.svg"]) assert.equal(documentKind(name), null, name);
+  for (const name of ["page.html", "data.json", "photo.jpg", "clip.mp4", "logo.svg"]) assert.equal(documentKind(name), null, name);
 });
 
 test("the viewer's address carries the path", () => {

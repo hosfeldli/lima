@@ -136,6 +136,23 @@ export function sortOrder(rows, index, type, dir = "asc") {
   });
 }
 
+/** The order of `length` items with the one at `from` moved to `to`
+ * (indices), or null when either is out of range or they're the same. */
+export function moveIndex(length, from, to) {
+  if (!Number.isInteger(from) || !Number.isInteger(to) || from === to || from < 0 || to < 0 || from >= length || to >= length) return null;
+  const order = Array.from({ length }, (_, index) => index);
+  order.splice(to, 0, ...order.splice(from, 1));
+  return order;
+}
+
+/** A column header that isn't taken yet: "Column 3", else "Column 3 (2)"… */
+export function freshColumnName(headers, number) {
+  const taken = new Set(headers.map(header => String(header).trim().toLowerCase()));
+  let name = `Column ${number}`;
+  for (let n = 2; taken.has(name.toLowerCase()); n++) name = `Column ${number} (${n})`;
+  return name;
+}
+
 /** Whether a row (its cells) passes the filter. */
 export function passesFilter(row, columns, filter) {
   if (!filter) return true;

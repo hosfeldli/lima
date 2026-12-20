@@ -1,12 +1,19 @@
 /* about:lima?view=document&path=… — Lima's document viewers. One slim bar
  * on top for every kind (the file's name, Open in [its app], Save and
- * Save to Notebook, plus a kind's own control: Source for Markdown, Copy
- * for code, chapters for EPUB), and the document below. LimaDocuments
- * reads and converts the file on this Mac. */
+ * Save to Notebook, plus a kind's own control: Edit for Markdown, the
+ * language for code, chapters for EPUB), and the document below.
+ * LimaDocuments reads and converts the file on this Mac.
+ *
+ * Markdown, plain text, code and CSV can be edited and saved back to the
+ * file (⌘S). Saving checks the file wasn't changed by another app since
+ * it was opened, and asks if it was; a save can be undone from its toast;
+ * closing the tab with unsaved changes asks in a card of Lima's own. */
 import { bridge, el, errorText, icon, markdown, setPage } from "./lib.js";
-import { codeTokens } from "./note-extras.js";
+import { toast } from "./components.js";
 import { pageStorage } from "./page-prefs.sys.mjs";
-import { codeLanguage, formatBytes, sortRows } from "./documents.sys.mjs";
+import { formatBytes, sortRows } from "./documents.sys.mjs";
+import { detectLanguage, sameVersion, snapshotHistory, toDelimited, withLineEnding } from "./text-editing.sys.mjs";
+import { languagePicker, textEditor } from "./text-editor.js";
 
 const KIND_ICONS = { word: "file", sheet: "table", preview: "file", markdown: "paragraph", epub: "notebook", image: "image", code: "code",
   zip: "archive", pdf: "file", unknown: "file" };
@@ -44,27 +51,106 @@ function binaryBlob(base64, type) {
 
 // MARK: Kinds
 
-function sheetView(model) {
+function sheetView(model, session = null) {
   const sheets = model.sheets ?? [];
+  const editable = !!session;
   const tabs = el("div", { class: "doc-sheet-tabs", role: "tablist", "aria-label": "Sheets", hidden: sheets.length < 2 });
   const holder = el("div", { class: "doc-table-wrap" });
+  const history = snapshotHistory();
   let current = 0, sort = null;
+  const sheetRows = () => sheets[current]?.rows ?? [];
+  /** A change to the table's shape (rows or columns): undoable, and it says so. */
+  const reshape = (message, change) => {
+    history.push(sheetRows());
+    change(sheetRows());
+    session?.changed();
+    paint();
+    toast(message, "ok", "check", { undo: () => undo() });
+  };
+  const undo = () => {
+    const previous = history.undo(sheetRows());
+    if (!previous) return false;
+    sheets[current].rows = previous;
+    session?.changed();
+    paint();
+    return true;
+  };
+  const redo = () => {
+    const next = history.redo(sheetRows());
+    if (!next) return false;
+    sheets[current].rows = next;
+    session?.changed();
+    paint();
+    return true;
+  };
+  const cellMenu = (event, row, column) => {
+    event.preventDefault();
+    const rows = sheetRows();
+    const r = rows.indexOf(row);
+    const width = Math.max(1, ...rows.map(entry => entry.length));
+    const item = (label, run, disabled = false) => el("button", { type: "button", class: "fmt-menu-item", role: "menuitem", disabled: disabled ? "" : null,
+      onclick: () => { menu.remove(); run(); } }, el("span", { text: label }));
+    const menu = el("div", { class: "doc-cell-menu", role: "menu", style: { left: `${event.clientX}px`, top: `${event.clientY}px` } },
+      item("Insert Row Above", () => reshape("Inserted a row", all => all.splice(r, 0, Array(width).fill(""))), r === 0),
+      item("Insert Row Below", () => reshape("Inserted a row", all => all.splice(r + 1, 0, Array(width).fill("")))),
+      item("Delete Row", () => reshape("Deleted a row", all => all.splice(r, 1)), rows.length < 2),
+      el("i", { class: "fmt-menu-sep", role: "separator" }),
+      item("Insert Column Left", () => reshape("Inserted a column", all => all.forEach(entry => entry.splice(column, 0, "")))),
+      item("Insert Column Right", () => reshape("Inserted a column", all => all.forEach(entry => entry.splice(column + 1, 0, "")))),
+      item("Delete Column", () => reshape("Deleted a column", all => all.forEach(entry => entry.splice(column, 1))), width < 2));
+    const dismiss = done => { if (!done || !menu.contains(done.target)) { menu.remove(); removeEventListener("mousedown", dismiss, true); } };
+    const key = keyEvent => { if (keyEvent.key === "Escape") { menu.remove(); removeEventListener("keydown", key, true); } };
+    addEventListener("mousedown", dismiss, true);
+    addEventListener("keydown", key, true);
+    document.body.append(menu);
+    menu.querySelector("button:not([disabled])")?.focus();
+  };
+  /** A cell you can type in: plain text, written back into its row. */
+  const editableCell = (tag, row, column, props = {}) => {
+    const cell = el(tag, { ...props, contenteditable: "plaintext-only", spellcheck: "false", text: row[column] ?? "" });
+    cell.addEventListener("input", () => {
+      while (row.length < column) row.push("");
+      row[column] = cell.textContent.replace(/\r?\n$/, "");
+      session?.changed();
+    });
+    cell.addEventListener("keydown", event => {
+      if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); cell.blur(); }
+    });
+    cell.addEventListener("contextmenu", event => cellMenu(event, row, column));
+    return cell;
+  };
   function paint() {
     const sheet = sheets[current] ?? { rows: [] };
     const rows = sort ? sortRows(sheet.rows, sort.column, sort.ascending) : sheet.rows;
     const width = Math.max(1, ...rows.map(row => row.length));
-    if (!rows.length) { holder.replaceChildren(el("p", { class: "muted doc-empty", text: "This sheet is empty." })); return; }
+    if (!rows.length) {
+      holder.replaceChildren(el("p", { class: "muted doc-empty", text: "This sheet is empty." }),
+        editable ? el("button", { type: "button", class: "ghost", onclick: () => reshape("Added a row", all => all.push([""])) }, "Add a Row") : null);
+      return;
+    }
     const [head, ...body] = rows;
+    const sortButton = (column, active, children) => el("button", { type: "button", class: editable ? "doc-sort doc-sort-small" : "doc-sort",
+      title: "Sort by this column (the file keeps its order)", onclick: () => {
+        sort = active && sort.ascending ? { column, ascending: false } : active ? null : { column, ascending: true };
+        paint();
+      } }, ...children);
     const header = el("tr", {}, Array.from({ length: width }, (_, column) => {
       const active = sort?.column === column;
+      const mark = el("span", { class: "doc-sort-mark", "aria-hidden": "true", text: active ? (sort.ascending ? " ↑" : " ↓") : "" });
       return el("th", { scope: "col", "aria-sort": active ? (sort.ascending ? "ascending" : "descending") : "none" },
-        el("button", { type: "button", class: "doc-sort", title: "Sort by this column", onclick: () => {
-          sort = active && sort.ascending ? { column, ascending: false } : active ? null : { column, ascending: true };
-          paint();
-        } }, head[column] ?? "", el("span", { class: "doc-sort-mark", "aria-hidden": "true", text: active ? (sort.ascending ? " ↑" : " ↓") : "" })));
+        editable ? el("div", { class: "doc-head" }, editableCell("span", head, column, { class: "doc-head-text", "aria-label": `Column ${column + 1} name` }),
+          sortButton(column, active, [mark.textContent ? mark : icon("chevron", "icon doc-sort-icon")]))
+          : sortButton(column, active, [head[column] ?? "", mark]));
     }));
-    holder.replaceChildren(el("table", { class: "doc-table" }, el("thead", {}, header),
-      el("tbody", {}, body.map(row => el("tr", {}, Array.from({ length: width }, (_, column) => el("td", { text: row[column] ?? "" })))))));
+    holder.replaceChildren(el("table", { class: `doc-table${editable ? " editing" : ""}` }, el("thead", {}, header),
+      el("tbody", {}, body.map(row => el("tr", {}, Array.from({ length: width }, (_, column) => editable
+        ? editableCell("td", row, column) : el("td", { text: row[column] ?? "" })))))),
+    editable ? el("div", { class: "doc-table-add" },
+      el("button", { type: "button", class: "ghost", onclick: () => reshape("Added a row", all => all.push(Array(width).fill(""))) }, icon("plus"), "Row"),
+      el("button", { type: "button", class: "ghost", onclick: () => reshape("Added a column", all => all.forEach((entry, index) => {
+        while (entry.length < width) entry.push("");
+        entry.push(index === 0 ? `Column ${width + 1}` : "");
+      })) }, icon("plus"), "Column")) : null);
   }
   sheets.forEach((sheet, index) => tabs.append(el("button", { type: "button", role: "tab", "aria-selected": String(index === 0),
     onclick: event => {
@@ -73,35 +159,53 @@ function sheetView(model) {
       paint();
     } }, sheet.name)));
   paint();
-  return el("div", { class: "doc-sheet" }, tabs, holder);
+  const node = el("div", { class: "doc-sheet" }, tabs, holder);
+  // ⌘Z outside a cell undoes the last row or column change.
+  if (editable) node.addEventListener("keydown", event => {
+    if (!event.metaKey || event.key.toLowerCase() !== "z" || event.target.isContentEditable) return;
+    if (event.shiftKey ? redo() : undo()) event.preventDefault();
+  });
+  return {
+    node,
+    text: () => toDelimited(sheets[0]?.rows ?? [], model.style ?? {}),
+    reload(next) { sheets.splice(0, sheets.length, ...(next.sheets ?? [])); sort = null; paint(); },
+  };
 }
 
-function codeView(model) {
-  const text = model.text ?? "";
-  const code = el("code");
-  const tokens = codeTokens(text, codeLanguage(model.name));
-  let at = 0;
-  for (const token of tokens) {
-    if (token.from > at) code.append(text.slice(at, token.from));
-    code.append(el("span", { class: `tok-${token.kind}`, text: text.slice(token.from, token.to) }));
-    at = token.to;
-  }
-  code.append(text.slice(at));
-  const lines = text.split("\n").length;
-  const gutter = el("pre", { class: "doc-gutter", "aria-hidden": "true", text: Array.from({ length: lines }, (_, i) => i + 1).join("\n") });
-  return el("div", { class: "doc-code" }, gutter, el("pre", { class: "doc-code-text" }, code));
+/** Code and plain text: the editor, straight away. Read-only when the file
+ * can't be saved (not UTF-8, or not yours to change). */
+function codeView(model, extras, session) {
+  const editor = textEditor({ text: model.text ?? "", language: model.kind === "text" ? "" : detectLanguage(model.name, model.text),
+    readOnly: !session, label: model.name, onChange: () => session?.changed() });
+  if (model.kind === "code") extras.push(languagePicker(editor));
+  extras.push(el("button", { type: "button", class: "ghost", "data-action": "copy", onclick: () => {
+    bridge.copy?.(editor.value) ?? navigator.clipboard?.writeText(editor.value);
+    toast("Copied");
+  } }, icon("copy"), "Copy"));
+  return { node: editor.node, text: () => withLineEnding(editor.value, model.eol), reload: next => editor.setValue(next.text ?? ""), focus: () => editor.focus() };
 }
 
-function markdownView(model, extras) {
+/** Markdown: read it rendered; Edit opens the same text in the editor,
+ * and Done shows what you wrote. */
+function markdownView(model, extras, session) {
   const rendered = el("div", { class: "doc-markdown" }, markdown(model.text ?? "", { values: false }));
-  const source = el("pre", { class: "doc-source", hidden: true, text: model.text ?? "" });
-  const toggle = el("button", { type: "button", class: "ghost", "aria-pressed": "false", onclick: () => {
-    const showing = source.hidden;
-    source.hidden = !showing; rendered.hidden = showing;
-    toggle.setAttribute("aria-pressed", String(showing));
-  } }, "Source");
+  const reading = el("div", { class: "doc-reading" }, rendered);
+  const editor = textEditor({ text: model.text ?? "", language: "md", readOnly: !session, label: model.name, onChange: () => session?.changed() });
+  editor.node.hidden = true;
+  const holder = el("div", { class: "doc-markdown-view" }, reading, editor.node);
+  const toggle = el("button", { type: "button", class: "ghost", "data-action": "edit", "aria-pressed": "false", onclick: () => {
+    const editing = editor.node.hidden;
+    editor.node.hidden = !editing;
+    reading.hidden = editing;
+    toggle.setAttribute("aria-pressed", String(editing));
+    toggle.textContent = editing ? "Done" : session ? "Edit" : "Source";
+    if (editing) editor.focus();
+    else rendered.replaceChildren(markdown(editor.value, { values: false }));
+  } }, session ? "Edit" : "Source");
   extras.push(toggle);
-  return el("div", { class: "doc-reading" }, rendered, source);
+  return { node: holder, text: () => withLineEnding(editor.value, model.eol),
+    reload(next) { editor.setValue(next.text ?? ""); if (!reading.hidden) rendered.replaceChildren(markdown(editor.value, { values: false })); },
+    focus: () => editor.focus() };
 }
 
 function epubView(model, extras) {
@@ -177,7 +281,8 @@ function cannotShow(model, open, text) {
     el("button", { type: "button", class: "primary", onclick: open }, model.app ? `Open in ${model.app}` : "Open in Its App"));
 }
 
-function body(model, extras, status, open) {
+/** The document's view: a node, or for a file you can edit, { node, text, reload, focus }. */
+function body(model, extras, status, open, session) {
   if (model.tooLarge) return cannotShow(model, open, "This file is too large to show here");
   switch (model.kind) {
     case "word": return documentFrame(model.html, { label: model.name, css: WORD_CSS });
@@ -191,19 +296,119 @@ function body(model, extras, status, open) {
       return cannotShow(model, open, "macOS can't preview this file");
     case "pdf": return el("iframe", { class: "doc-frame doc-pdf", src: binaryBlob(model.data, "application/pdf"), title: model.name });
     case "image": return el("div", { class: "doc-picture" }, el("img", { src: model.data, alt: model.name }));
-    case "sheet": return sheetView(model);
-    case "markdown": return markdownView(model, extras);
-    case "code": {
-      extras.push(el("button", { type: "button", class: "ghost", onclick: () => {
-        bridge.copy?.(model.text ?? "") ?? navigator.clipboard?.writeText(model.text ?? "");
-        status.textContent = "Copied.";
-      } }, icon("copy"), "Copy"));
-      return codeView(model);
-    }
+    case "sheet": return model.style ? sheetView(model, session) : sheetView(model).node;
+    case "markdown": return markdownView(model, extras, session);
+    case "code":
+    case "text": return codeView(model, extras, session);
     case "epub": return epubView(model, extras);
     case "zip": return zipView(model, status);
     default: return cannotShow(model, open, "Lima can't show this kind of file");
   }
+}
+
+/** A card of Lima's own with a question and its choices; resolves with
+ * the chosen value (Escape is the last choice, Cancel). */
+function askCard(heading, detail, choices) {
+  return new Promise(resolve => {
+    const dialog = el("dialog", { class: "doc-ask", "aria-labelledby": "doc-ask-title" });
+    const done = value => { dialog.close(); dialog.remove(); resolve(value); };
+    dialog.append(el("h2", { id: "doc-ask-title", text: heading }), el("p", { class: "muted", text: detail }),
+      el("div", { class: "doc-ask-actions" }, choices.map(choice => el("button", { type: "button", class: choice.primary ? "primary" : "ghost",
+        "data-choice": choice.value, onclick: () => done(choice.value) }, choice.label))));
+    dialog.addEventListener("cancel", event => { event.preventDefault(); done(choices.at(-1).value); });
+    document.body.append(dialog);
+    dialog.showModal();
+    dialog.querySelector(".primary")?.focus();
+  });
+}
+
+/**
+ * Editing a file: whether it has unsaved changes, saving it over the file
+ * (⌘S) only if no other app changed it meanwhile, Undo for a save, and
+ * the questions before closing or when the file changed on disk.
+ */
+function editingSession(path, model, { status, title, saveButton }) {
+  let view = null;
+  let version = model.version;
+  let saved = null;
+  let dirty = false;
+  const edited = el("span", { class: "doc-edited muted", hidden: true, text: " · Edited" });
+  title.append(edited);
+  const hold = event => event.preventDefault();
+  const setDirty = next => {
+    if (next === dirty) return;
+    dirty = next;
+    edited.hidden = !dirty;
+    saveButton.disabled = !dirty;
+    if (dirty) addEventListener("beforeunload", hold); else removeEventListener("beforeunload", hold);
+    documentRequest(path, { action: "dirty", dirty }).catch(() => {});
+  };
+  const session = {
+    attach(next) { view = next; saved = view.text(); },
+    get dirty() { return dirty; },
+    changed() { setDirty(view?.text() !== saved); },
+    /** Saves; true when the file now holds what you see. */
+    async save({ force = false } = {}) {
+      if (!view) return false;
+      const text = view.text();
+      let result;
+      try { result = await documentRequest(path, { action: "write", text, base: version, force }); }
+      catch (error) { toast(errorText(error), "bad"); return false; }
+      if (result?.changed) {
+        const choice = await askCard(`${model.name} changed on disk`, "Another app changed this file since you opened it. Keep your version, or open theirs and lose your changes?",
+          [{ label: "Save Mine", value: "mine", primary: true }, { label: "Open Theirs", value: "theirs" }, { label: "Cancel", value: "cancel" }]);
+        if (choice === "mine") return session.save({ force: true });
+        if (choice === "theirs") await session.reload();
+        return false;
+      }
+      const before = saved;
+      const beforeVersion = result.version;
+      version = result.version;
+      saved = text;
+      session.changed();
+      // Saving over another app's change can't be undone: Lima never read their version.
+      if (force) { toast(`Saved ${model.name}`); return true; }
+      toast(`Saved ${model.name}`, "ok", "check", { undo: async () => {
+        // Puts the file back as it was; what you see stays, now unsaved.
+        try {
+          const back = await documentRequest(path, { action: "write", text: before, base: beforeVersion });
+          if (back?.changed) { toast(`${model.name} changed again on disk, so Lima left it.`, "bad"); return; }
+          version = back.version;
+          saved = before;
+          session.changed();
+          status.textContent = `${model.name} is back as it was.`;
+        } catch (error) { toast(errorText(error), "bad"); }
+      } });
+      return true;
+    },
+    /** Reads the file again (another app changed it). */
+    async reload() {
+      const next = await documentRequest(path, { action: "render" });
+      version = next.version;
+      model.eol = next.eol;
+      model.style = next.style;
+      view.reload(next);
+      saved = view.text();
+      session.changed();
+    },
+    /** Back in this tab: a file changed elsewhere reloads, unless you have changes of your own. */
+    async check() {
+      let now;
+      try { now = await documentRequest(path, { action: "version" }); } catch { return; }
+      if (sameVersion(now, version)) return;
+      if (!dirty) { await session.reload(); status.textContent = `${model.name} changed on disk, so Lima reloaded it.`; }
+      else status.textContent = `${model.name} changed on disk. Saving will ask which version to keep.`;
+    },
+    async close() {
+      const choice = await askCard(`Save changes to ${model.name}?`, "Your changes will be lost if you don't save them.",
+        [{ label: "Save", value: "save", primary: true }, { label: "Don't Save", value: "discard" }, { label: "Cancel", value: "cancel" }]);
+      if (choice === "cancel") return;
+      if (choice === "save" && !await session.save()) return;
+      removeEventListener("beforeunload", hold);
+      await documentRequest(path, { action: "close" }).catch(() => {});
+    },
+  };
+  return session;
 }
 
 export async function renderDocument(app, path) {
@@ -235,16 +440,36 @@ export async function renderDocument(app, path) {
   bar.querySelector(".doc-icon").replaceChildren(icon(KIND_ICONS[model.kind] ?? "file"));
   if (model.sizeText) title.append(el("span", { class: "muted", text: ` · ${model.sizeText}` }));
   const extras = [];
-  const content = body(model, extras, status, open);
-  actions.replaceChildren(...extras,
+  const saveButton = el("button", { type: "button", class: "ghost", "data-action": "write", title: "Save your changes to the file (⌘S)", disabled: "" }, "Save");
+  const session = model.editable && !model.tooLarge ? editingSession(path, model, { status, title, saveButton }) : null;
+  const view = body(model, extras, status, open, session);
+  const content = view instanceof Node ? view : view.node;
+  if (session && !(view instanceof Node)) {
+    session.attach(view);
+    saveButton.addEventListener("click", () => session.save());
+    document.addEventListener("keydown", event => {
+      if (event.metaKey && !event.shiftKey && !event.altKey && event.key.toLowerCase() === "s") { event.preventDefault(); session.save(); }
+    });
+    onDocumentEvent(event => { if (event?.event === "document.closeRequested") session.close(); });
+    addEventListener("focus", () => session.check());
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) session.check(); });
+  } else if (model.editable === false && ["markdown", "code", "text"].includes(model.kind) || model.kind === "sheet" && model.style && !model.editable) {
+    title.append(el("span", { class: "muted", text: " · Read-only" }));
+  }
+  actions.replaceChildren(...extras, session ? saveButton : null,
     el("button", { type: "button", class: "ghost", "data-action": "open", title: "Open the file in the app macOS uses for it", onclick: open },
       model.app ? `Open in ${model.app}` : "Open in Its App"),
-    el("button", { type: "button", class: "ghost", "data-action": "save", onclick: () => act({ action: "save" }, result => result?.saved ? `Saved ${result.saved}.` : "") }, "Save…"),
+    el("button", { type: "button", class: "ghost", "data-action": "save", title: "Save a copy somewhere else",
+      onclick: () => act(session ? { action: "saveAs", text: view.text() } : { action: "save" }, result => result?.saved ? `Saved ${result.saved}.` : "") }, "Save…"),
     el("button", { type: "button", class: "ghost", "data-action": "notebook", onclick: () => act({ action: "saveToNotebook" }, result => result ? "Saved to your Notebook." : "") },
       icon("notebook"), "Save to Notebook"));
   main.removeAttribute("aria-busy");
   main.replaceChildren(content);
+  if (session) view.focus?.();
 }
+
+/** Events the browser sends this page (a close asking about unsaved changes). */
+function onDocumentEvent(listener) { bridge?.on?.(listener); }
 
 const escapeHTML = text => String(text ?? "").replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
 

@@ -3,21 +3,25 @@
  * read and converted on this Mac; nothing is uploaded. */
 
 /** How each kind of file shows. Files Gecko already shows well (web pages,
- * PDFs, plain text, JSON, pictures it decodes, audio and video) stay
+ * PDFs, JSON, pictures it decodes, audio and video) stay
  * Gecko's; PDFs get the viewer bar on top of Firefox's own PDF viewer. */
 const KINDS = {
   word: ["docx", "doc", "rtf", "rtfd", "odt", "wordml", "webarchive"],
-  sheet: ["xlsx", "xlsm", "csv", "tsv"],
+  sheet: ["xlsx", "xlsm", "xltx", "xltm", "csv", "tsv"],
   // Converted by macOS Quick Look: slides as pages, and the iWork and old
   // Office formats it reads that Lima can't parse itself.
-  preview: ["pptx", "ppt", "key", "pages", "numbers", "xls", "ods", "odp"],
+  preview: ["pptx", "ppt", "ppsx", "pps", "potx", "key", "pages", "numbers", "xls", "ods", "odp", "odg"],
   markdown: ["md", "markdown", "mdown", "mkd"],
   epub: ["epub"],
   image: ["heic", "heif", "tif", "tiff", "psd", "dng", "cr2", "cr3", "nef", "arw", "raf", "orf", "tga", "exr", "jp2"],
   code: ["js", "mjs", "cjs", "ts", "tsx", "jsx", "py", "rb", "go", "rs", "java", "kt", "swift", "c", "h", "cc", "cpp", "hpp", "m", "mm",
     "cs", "php", "pl", "lua", "r", "scala", "sh", "bash", "zsh", "fish", "sql", "css", "scss", "less", "yaml", "yml", "toml", "ini", "cfg",
     "conf", "env", "gradle", "properties", "plist", "lock", "gitignore", "dockerfile", "makefile", "vue", "svelte", "dart", "ex", "exs",
-    "hs", "clj", "elm", "erl", "zig", "nim", "tf", "proto", "graphql", "gql", "bat", "ps1", "cmake", "mk", "patch", "diff", "log"],
+    "hs", "clj", "elm", "erl", "zig", "nim", "tf", "proto", "graphql", "gql", "bat", "ps1", "cmake", "mk", "patch", "diff",
+    "mts", "cts", "pyi", "pyw", "kts", "groovy", "cxx", "jl", "ml", "mli", "fs", "fsx", "v", "sv", "vhd", "asm", "s", "nix", "rkt", "lisp",
+    "el", "scm", "cr", "d", "pas", "f90", "awk", "tcl", "vim", "astro", "jsonc", "json5", "jsonl", "ndjson", "command", "rake", "editorconfig"],
+  // Plain text, edited in Lima's editor.
+  text: ["txt", "text", "log", "rst", "adoc", "asciidoc", "org", "tex", "bib", "srt", "vtt", "nfo", "todo"],
   zip: ["zip"],
   pdf: ["pdf"],
 };
@@ -27,7 +31,7 @@ const CODE_NAMES = new Set(["makefile", "dockerfile", "gemfile", "rakefile", "pr
   ".gitattributes", ".editorconfig", ".npmrc", ".zshrc", ".bashrc", ".bash_profile", ".profile", ".env"]);
 
 /** What Gecko shows itself: never routed to a Lima viewer. */
-const GECKO = new Set(["html", "htm", "xhtml", "shtml", "xml", "svg", "txt", "text", "json", "png", "jpg", "jpeg", "gif", "webp", "avif",
+const GECKO = new Set(["html", "htm", "xhtml", "shtml", "xml", "svg", "json", "png", "jpg", "jpeg", "gif", "webp", "avif",
   "bmp", "ico", "jxl", "mp3", "mp4", "m4a", "m4v", "mov", "webm", "ogg", "oga", "ogv", "wav", "flac", "opus", "aac"]);
 
 export function extensionOf(name) {
@@ -37,7 +41,7 @@ export function extensionOf(name) {
 }
 
 /** The viewer for a file name: "word", "sheet", "preview", "markdown",
- * "epub", "image", "code", "zip", "pdf", "unknown", or null for files
+ * "epub", "image", "code", "text", "zip", "pdf", "unknown", or null for files
  * Gecko shows itself. */
 export function documentKind(name) {
   const base = String(name ?? "").split("/").pop().toLowerCase();
@@ -46,6 +50,14 @@ export function documentKind(name) {
   if (GECKO.has(ext)) return null;
   for (const [kind, list] of Object.entries(KINDS)) if (list.includes(ext)) return kind;
   return "unknown";
+}
+
+/** Whether Lima can edit and save a file of this name: Markdown, plain
+ * text, code, and CSV or TSV tables. */
+export function editableKind(name) {
+  const kind = documentKind(name);
+  if (kind === "markdown" || kind === "code" || kind === "text") return true;
+  return kind === "sheet" && ["csv", "tsv"].includes(extensionOf(name));
 }
 
 /** Every extension a viewer handles (for Info.plist and the tests). */
