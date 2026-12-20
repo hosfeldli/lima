@@ -17,6 +17,8 @@ OUT = HERE.parent / "public" / "help"
 # Reading order: what a new user needs first.
 ORDER = ["getting-started", "tabs-and-folders", "mini-lima", "containers", "clear-all-and-cleanup", "command-palette", "notebook",
          "timeline", "today-and-google", "automations", "import-bookmarks", "connect-an-ai-app", "camera-and-microphone", "when-something-goes-wrong", "sync", "data", "privacy"]
+# A new topic not placed above still gets built, after the others.
+ORDER += sorted(path.stem for path in HERE.glob("*.md") if path.stem not in ORDER)
 
 
 def inline(text):
@@ -110,7 +112,7 @@ HEAD = """<!doctype html>
 """
 FOOT = """  <footer class="foot">
     <p>Can't find it? Email <a href="mailto:lima.issues@gmail.com">lima.issues@gmail.com</a> or open an <a href="https://github.com/hosfeldli/lima/issues">issue on GitHub</a>.</p>
-    <p><a href="/">Lima</a> · <a href="/help/">Help</a> · <a href="/legal/privacy">Privacy</a> · <a href="/legal">Legal</a></p>
+    <p><a href="/">Lima</a> · <a href="/help/">Help</a> · <a href="/features">All features</a> · <a href="/legal/privacy">Privacy</a> · <a href="/legal">Legal</a></p>
   </footer>
 </body>
 </html>
@@ -149,6 +151,7 @@ def index(docs):
                        path="/help/") + f"""  <main class="help-index" id="content">
     <h1>Lima Help</h1>
     <p class="help-summary">Short answers for getting things done. Press ⌘K in Lima and type what you're after; most of these are one command away.</p>
+    <p class="help-all">Looking for something specific? <a href="/features">See every feature in one list</a>.</p>
     <ol class="help-topics">{rows}
     </ol>
   </main>
