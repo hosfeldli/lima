@@ -10,7 +10,7 @@ import {
 } from "resource://lima/ui/search-ranking.sys.mjs";
 import { CALCULATING_TOOLS, looksLikeCurrency, nativeTool } from "resource://lima/ui/search-tools.sys.mjs";
 import { chainExpression, rememberCalculation } from "resource://lima/ui/calculator.sys.mjs";
-import { SHORTCUTS_PREF, parseShortcuts as parseSiteShortcuts, shortAddress, shortcutURL } from "resource://lima/ui/site-shortcuts.sys.mjs";
+import { SHORTCUTS_PREF, parseShortcuts as parseSiteShortcuts, shortcutTarget, shortcutTitle } from "resource://lima/ui/site-shortcuts.sys.mjs";
 
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
@@ -659,7 +659,10 @@ class Panel {
     const tool = this.toolRow(text);
     if (tool) rows.push(tool);
     // A website shortcut you saved ("gh" → github.com) is an address.
-    const shortcut = shortcutURL(text, Services.prefs.getStringPref(SHORTCUTS_PREF, "{}"));
+    // "gh/hosfeldli/lima" adds the rest as a path, or a search on
+    // search-style sites (ui/site-shortcuts.sys.mjs).
+    const target = shortcutTarget(text, Services.prefs.getStringPref(SHORTCUTS_PREF, "{}"));
+    const shortcut = target?.url ?? null;
     const url = shortcut ?? navigationURL(text);
     // An open tab you mean (its address, its site, or its title) comes
     // first as Switch to Tab, so Return doesn't open a duplicate.
@@ -673,7 +676,7 @@ class Panel {
     if (lead) rows.splice(match?.by === "title" ? 0 : rows.length, 0, { ...this.commandRow(lead.command, lead), lead: true });
     if (url) {
       if (!match) {
-        const row = { key: `nav:${url}`, icon: "globe", title: shortcut ? `${text.trim().toLowerCase()} → ${shortAddress(url)}` : text,
+        const row = { key: `nav:${url}`, icon: "globe", title: shortcut ? shortcutTitle(target) : text,
           subtitle: shortcut ? "Website shortcut" : url, url, action: "Open", browser: true, run: () => this.openURL(url) };
         rows.push(row);
         const generation = this.generation;

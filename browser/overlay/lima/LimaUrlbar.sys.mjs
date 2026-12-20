@@ -9,11 +9,12 @@
  * a duplicate. ⌥Return (Firefox's action override) still opens a new tab.
  *
  * Website shortcuts: when the whole entry is a shortcut you saved ("gh"),
- * Return opens its site, or switches to a tab already on it
+ * Return opens its site, or switches to a tab already on it; "gh/rest" adds
+ * the rest as a path, or a search on search-style sites
  * (ui/site-shortcuts.sys.mjs; Settings → Browsing, or ⌘K). */
 
 import { openTabMatch } from "resource://lima/ui/search-ranking.sys.mjs";
-import { SHORTCUTS_PREF, shortAddress, shortcutURL } from "resource://lima/ui/site-shortcuts.sys.mjs";
+import { SHORTCUTS_PREF, shortcutTarget, shortcutTitle, shortcutURL } from "resource://lima/ui/site-shortcuts.sys.mjs";
 
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
@@ -124,12 +125,12 @@ function makeShortcutProvider() {
     }
 
     async startQuery(queryContext, addCallback) {
-      const word = queryContext.trimmedSearchString.toLowerCase();
-      const url = siteShortcut(word);
-      if (!url) return;
+      const target = shortcutTarget(queryContext.trimmedSearchString, Services.prefs.getStringPref(SHORTCUTS_PREF, "{}"));
+      if (!target) return;
+      const { url } = target;
       // A tab already on that site is where you're going.
       const open = lazy.UrlbarPrefs.get("suggest.openpage") ? openTabMatch(url, openTabs({ isPrivate: queryContext.isPrivate })) : null;
-      const title = `${word} → ${shortAddress(url)}`;
+      const title = shortcutTitle(target);
       if (open && open.tab.url !== queryContext.currentPage) {
         addCallback(this, new lazy.UrlbarResult({
           type: Shared.RESULT_TYPE.TAB_SWITCH, source: Shared.RESULT_SOURCE.TABS, heuristic: true, group: Shared.RESULT_GROUP.HEURISTIC_TEST,
