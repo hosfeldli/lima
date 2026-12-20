@@ -5,14 +5,16 @@
   2. A save that crossed a change made elsewhere (an AI app saving the same
      note) merges both instead of asking you to save a copy.
   3. Edits a crash left in the journal are offered back when the note opens.
-  4. Two Macs (two profiles and runtimes sharing one stand-in iCloud Drive
-     folder): the first turns sync on and gets a code; the second joins with
-     it (a wrong code is refused), receives the note under the same id,
-     edits it; the first, opening its Notebook, has the edit. The folder
-     holds no readable text.
+  4. Two Macs (two profiles and runtimes on one stand-in iCloud account,
+     through Lima's relay run locally): the first turns sync on and gets a
+     code; the second joins with it (a wrong code is refused), receives the
+     note under the same id, edits it; the first, opening its Notebook, has
+     the edit. The relay holds no readable text, and nothing goes to the old
+     iCloud Drive folder.
 
   python3 browser/tests/notebook_sync.py build/Lima.app
 """
+import atexit
 import json
 from pathlib import Path
 import sys
@@ -21,6 +23,7 @@ import time
 
 from lima_fixture import Lima
 from source_smoke import run_script
+from sync_everything import start_relay
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -76,6 +79,8 @@ def start(root, sync_dir, same_mac_as=None):
     root.mkdir()
     lima = Lima(APP, root)
     lima.environment["LIMA_SYNC_DIR"] = str(sync_dir)
+    lima.environment["LIMA_RELAY_URL"] = RELAY_URL
+    lima.environment["LIMA_ICLOUD_ACCOUNT"] = "fixture-account"
     if same_mac_as:
         lima.environment["LIMA_DATA_DIR"] = str(same_mac_as / "runtime")
         lima.environment["LIMA_KEY_FILE"] = str(same_mac_as / "key")
@@ -84,10 +89,11 @@ def start(root, sync_dir, same_mac_as=None):
 
 
 APP = None
+RELAY_URL = None
 
 
 def main(app):
-    global APP
+    global APP, RELAY_URL
     APP = app
     failures, results = [], {}
     def check(ok, message):
@@ -99,6 +105,8 @@ def main(app):
         drive = base / "CloudDocs"
         drive.mkdir()
         sync_dir = drive / "Lima Notebook Sync"
+        relay, RELAY_URL = start_relay(base)
+        atexit.register(relay.terminate)
 
         # ---- Mac A: journal, merge, recovery, then sync on.
         lima = start(base / "mac-a", sync_dir)
@@ -176,8 +184,10 @@ def main(app):
         finally:
             lima.shut_down()
 
-        sealed = b"".join(path.read_bytes() for path in sync_dir.iterdir())
-        check(b"castle" not in sealed and b"Lisbon" not in sealed and b"Trip" not in sealed, "the iCloud folder holds readable note text")
+        check(not sync_dir.exists(), "nothing goes to iCloud Drive any more")
+        sealed = b"".join(path.read_bytes() for path in base.glob("relay.db*"))
+        check(len(sealed) > 1024, "the relay holds the note's history")
+        check(b"castle" not in sealed and b"Lisbon" not in sealed and b"Trip" not in sealed, "the relay holds readable note text")
 
         # ---- Mac B: joins with the code, gets the note, edits it.
         lima = start(base / "mac-b", sync_dir)
