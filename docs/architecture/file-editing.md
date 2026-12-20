@@ -46,8 +46,8 @@ so a viewer can read and save its own file and nothing else
 (`documents.py` checks a page asking to write another path is refused).
 Saving is plain text written by the browser; no parsing happens, so it
 doesn't need the isolated helper that risky parsing uses (`file_isolation.py`).
-Renaming over the file replaces its extended attributes (Finder tags,
-quarantine) with the new file's; permissions are carried over.
+The new file gets the old one's permissions and, by name, its quarantine,
+Finder tags, Finder info and "Where from" (Gecko can't list attributes, so others are lost).
 
 ## Why no third-party editor
 

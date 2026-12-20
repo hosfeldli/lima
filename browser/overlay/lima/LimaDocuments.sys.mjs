@@ -359,12 +359,27 @@ export async function writeText(path, text, { base = null, force = false } = {})
   try {
     await IOUtils.writeUTF8(temporary, value, { mode: "create" });
     if (info.permissions) await IOUtils.setPermissions(temporary, info.permissions).catch(() => {});
+    await keepAttributes(target.path, temporary);
     await IOUtils.move(temporary, target.path);
   } catch (error) {
     IOUtils.remove(temporary).catch(() => {});
     throw new Error(/denied|permission/i.test(String(error?.message)) ? "Lima isn't allowed to change this file. Save a copy instead." : `Lima couldn't save this file: ${error?.message ?? error}`);
   }
   return versionOf(target.path);
+}
+
+/* What a save must not lose: macOS's quarantine (so Gatekeeper still checks
+ * a downloaded file), Finder tags and colour, and where it came from. Gecko
+ * can't list a file's attributes, so these are copied by name. */
+const KEPT_ATTRIBUTES = ["com.apple.quarantine", "com.apple.metadata:_kMDItemUserTags",
+  "com.apple.FinderInfo", "com.apple.metadata:kMDItemWhereFroms"];
+
+async function keepAttributes(from, to) {
+  for (const name of KEPT_ATTRIBUTES) {
+    let value = null;
+    try { value = await IOUtils.getMacXAttr(from, name); } catch { continue; }
+    if (value?.length) await IOUtils.setMacXAttr(to, name, value).catch(() => {});
+  }
 }
 
 /** A Quick Look picture of a file on this Mac, for Lima Search's preview:

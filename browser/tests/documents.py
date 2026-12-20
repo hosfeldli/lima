@@ -263,6 +263,11 @@ def editing(send, folder):
     """Edits and saves Markdown, code and CSV; Undo, conflicts, closing, and the page's reach."""
     note = folder / "edit.md"
     note.write_bytes(b"# Edit me\r\n\r\nfirst line\r\n")
+    # A downloaded, tagged file: saving must keep both (Gatekeeper's check, Finder's tag).
+    quarantine = "0081;675a1f00;Safari;"
+    subprocess.run(["xattr", "-w", "com.apple.quarantine", quarantine, str(note)], check=True)
+    subprocess.run(["xattr", "-wx", "com.apple.metadata:_kMDItemUserTags",
+                    "62706C6973743030A101564F72616E67650A3608080A0000000000000101000000000000000200000000000000000000000000000011", str(note)], check=True)
     opened = run_script(send, "chrome", OPEN, [note.as_uri(), "tab"])
     handle = opened["handle"]
     def content(script, args):
@@ -277,6 +282,10 @@ def editing(send, folder):
     check(saved["toast"] == "Saved edit.md" and not saved["dirty"], "⌘S saves", saved)
     check(note.read_bytes() == b"# Edit me\r\n\r\nchanged line\r\n", "The file holds the edit, with its own line endings", note.read_bytes().decode())
     check(not [p for p in folder.iterdir() if ".lima-saving-" in p.name], "No temporary file is left behind", [p.name for p in folder.iterdir()])
+    attributes = subprocess.run(["xattr", str(note)], capture_output=True, text=True).stdout.split()
+    kept = subprocess.run(["xattr", "-p", "com.apple.quarantine", str(note)], capture_output=True, text=True).stdout.strip()
+    check(kept == quarantine and "com.apple.metadata:_kMDItemUserTags" in attributes,
+          "Saving keeps the file's quarantine and Finder tags", [kept, attributes])
     undone = content("""const done = arguments[0];
       document.querySelector(".toast-undo").click();
       setTimeout(() => done({ dirty: !document.querySelector(".doc-edited").hidden }), 600);""", [])
