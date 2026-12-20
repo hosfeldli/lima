@@ -74,10 +74,12 @@ export const LimaRouting = {
     // brings the tab back.
     const back = () => { win.SessionWindowUI ? win.SessionWindowUI.undoCloseTab(win) : win.undoCloseTab(); };
     if (offer.kind === "glance") {
-      const owner = tab.owner?.isConnected && !tab.owner.closing ? tab.owner : null;
-      if (owner) win.gBrowser.selectedTab = owner;
-      win.gBrowser.removeTab(tab, { animate: true });
-      win.gZenGlanceManager?.openGlance?.({ url, triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal() });
+      // Over the tab you came from (or the one beside it), once this one is gone.
+      const owner = tab.owner?.isConnected && !tab.owner.closing ? tab.owner : win.gBrowser._findTabToBlurTo?.(tab);
+      if (!owner || !win.gZenGlanceManager?.openGlance) return;
+      win.gBrowser.selectedTab = owner;
+      win.gBrowser.removeTab(tab, { animate: false });
+      win.gZenGlanceManager.openGlance({ url, triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal() });
     } else if (offer.kind === "mini") {
       win.gBrowser.removeTab(tab, { animate: true });
       await lazy.LimaMini.open(url);

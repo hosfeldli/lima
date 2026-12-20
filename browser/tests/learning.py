@@ -175,8 +175,9 @@ const done = arguments[arguments.length - 1];
   const chipAsks = !chipBefore && offer?.kind === "glance" && !chip.hidden && chip.querySelector("label").getAttribute("value") === "Glance?"
     && chip.getAttribute("lima-route") === "glance" && story.isConnected && !story.hasAttribute("zen-glance-tab");
   await LimaRouting.accept(window, chip.limaSuggestion, story);
-  const movedOnChoice = !story.isConnected && !!await until(() => document.querySelector("tab[zen-glance-tab]"), 40)
-    && [...document.querySelectorAll(".lima-toast")].some(node => /Opened in Glance/.test(node.textContent) && /Undo/.test(node.textContent));
+  const reopened = !!await until(() => document.querySelector("tab[zen-glance-tab]"), 40);
+  const toasts = [...document.querySelectorAll(".lima-toast")].map(node => node.textContent);
+  const movedOnChoice = !story.isConnected && reopened && toasts.some(text => /Opened in Glance/.test(text) && /Undo/.test(text));
   gZenGlanceManager.closeGlance();
   await wait(600);
   LimaRouting.dismiss("news.example.net");
@@ -205,7 +206,7 @@ const done = arguments[arguments.length - 1];
   const reset = await LimaBridge.request("learning.reset");
   const resetAll = reset.totals.associations === 0 && reset.recent.length === 0;
   const snapshotShape = ["version", "enabled", "models", "totals", "recent", "corrections"].every(key => key in reset);
-  return { glanced: !!glanced, glanceTaught, chipAsks, movedOnChoice, dismissedQuiet, miniLearned, miniKept, miniSays, newModels, ...(!miniSays ? { keepTitle } : {}),
+  return { glanced: !!glanced, glanceTaught, chipAsks, movedOnChoice, dismissedQuiet, miniLearned, miniKept, miniSays, newModels, ...(!miniSays ? { keepTitle } : {}), ...(!movedOnChoice ? { storyGone: !story.isConnected, reopened, toasts } : {}),
     meaning: !!meaning, searchRises, commandRises, revisits, offByDefault, offLearnsNothing, turnedOn, grouped, movedByHand, taught: !!taught, learnedFiling, unrelatedStays, ruleWins,
     toast: /filed the way you do/.test(toast), undone, correction, privateNothing, offNotUsed, resetAll, snapshotShape,
     ...(!learnedFiling ? { second, labelsBefore, items: taught?.models?.find(model => model.id === "placement")?.items?.map(item => item.from), urls: [sameWords, sameSite].map(row => row.linkedBrowser?.currentURI?.spec) } : {}),
