@@ -48,6 +48,10 @@ test("> starts a command search and question marks remain in searches", () => {
   assert.deepEqual(partialScopes("@no"), ["notes"]);
   assert.deepEqual(partialScopes("@b"), ["bookmarks"]);
   assert.deepEqual(partialScopes("plain"), []);
+  // Recipes have their own scope, the Cookbook.
+  assert.deepEqual(parseQuery("@cookbook bread"), { text: "bread", target: "cookbook" });
+  assert.deepEqual(parseQuery("@recipes pie"), { text: "pie", target: "cookbook" });
+  assert.deepEqual(partialScopes("@coo"), ["cookbook"]);
 });
 
 test("exact matches outrank prefixes, word prefixes and substrings", () => {

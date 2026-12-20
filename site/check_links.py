@@ -7,14 +7,18 @@ Resolves paths the way site/nginx.conf does (try_files $uri $uri.html
 $uri/ index.html, plus its exact locations) against site/public, and checks
 #fragments against the target page's ids. External links are not fetched.
 PENDING lists assets another change adds; they're reported, not failed.
+It also fails when features.html is out of date with the help pages or
+release notes (site/catalog/build.py --check).
 """
+import importlib.util
 import re
 import sys
 from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import urljoin, urlsplit
 
-PUBLIC = Path(__file__).resolve().parent / "public"
+SITE = Path(__file__).resolve().parent
+PUBLIC = SITE / "public"
 # Served by nginx.conf locations rather than files.
 ROUTES = {"/download": "download.html", "/download/mac": None, "/n": "n.html", "/health": None}
 # Assets another Lima 6 change adds to site/public (the new app icon).
@@ -46,6 +50,13 @@ def resolve(path):
     return None
 
 
+def catalog_is_current():
+    spec = importlib.util.spec_from_file_location("lima_catalog_build", SITE / "catalog" / "build.py")
+    catalog = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(catalog)
+    return catalog.main(["--check"]) == 0
+
+
 def main():
     pages = {}
     for file in PUBLIC.rglob("*.html"):
@@ -72,7 +83,8 @@ def main():
     for line in broken:
         print(f"broken: {line}")
     print(f"checked {len(pages)} pages, {len(broken)} broken")
-    return 1 if broken else 0
+    current = catalog_is_current()
+    return 1 if broken or not current else 0
 
 
 if __name__ == "__main__":

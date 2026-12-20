@@ -2,6 +2,41 @@
 
 > Lima 6: the ranking, scopes and layout rules still apply. Ask Lima, Quick Ask, agent handoff (⌘↩) and the `@workspace` scope were removed with built-in AI. Since 2026-12-04 there is no separate command palette: see the revision below.
 
+## Revision of 2026-12-20 (direction B: the list with a preview)
+
+This revision wins over every section below where they conflict, the 2026-12-04 one included.
+
+- **Layout.** One 780 px panel centred over the page area, 72 px below its top (`panelPlacement` in
+  `ui/search-preview.sys.mjs`; `LimaSearchPanel` `place()`), `--lima-panel-radius`, `--lima-overlay-shadow`,
+  the window behind on `--lima-scrim`. A 52 px field (20 px sides, 18 px icon, 17 px query, an esc hint);
+  a chosen scope is a chip before the query (12 px semibold on `--lima-accent-fill`, 6 px corners). Below
+  it two columns at least 340 px tall split by `--lima-hairline`: results 400 px wide (8 px padding) and
+  the preview (20 px padding, 12 px gaps). Rows are 36 px with 8 px corners, a 16 px icon, the title on one
+  line (long titles lose their middle, `middleTruncate`) and a 12 px meta in `--lima-muted` on the right
+  (`rowMeta`); the selected row is `--lima-accent-fill`. The footer: ↑↓ move, ↩ open, ⌘↩ new tab, ⌘L this
+  tab, ⇥ scope, → actions. Below 900 px of window the preview hides and the panel is a 560 px list.
+- **Preview.** Follows the selection; the first button is always the ↩ action, in ink (`previewButtons`).
+  Tab: the picture Lima kept (`LimaTabPreview.pictureFor`, else a live picture of a loaded tab or the
+  cached one of an unloaded tab; never loads it), site, folder, when you last looked; Switch to tab,
+  Duplicate (toast with Undo), Move to folder… (the folders as buttons; Undo through `LimaFolderMenu.act`).
+  Note: first lines (`firstLines`), folder path, last edit, backlinks; Open note, Open beside this tab
+  (split view), Copy link. Recipe: through `CookbookAdapter` (LimaCookbook when present, else recipe
+  notes in the Notebook's Recipes folder): cover or spot drawing, time and servings, one line of
+  ingredients (`recipeSummary`); Open in Cookbook, Start Cook along, Add to shopping list (Undo). File: a
+  Quick Look picture (`LimaDocuments.quickLookPicture`, `qlmanage -t`), folder, kind, size, last change;
+  Open in Lima, Open in its own app, Show in Finder. History or bookmark: Browsing Rewind's picture; Open,
+  Open in new tab. Command: what it does and its shortcut; Run. Everything else a result can do follows
+  those buttons.
+- **States.** Before you type: Recent places and commands, the first row selected and previewed. No
+  results: "Try instead" (search the web, selected; inside open tabs ⌥⌘F; older history; remembered pages
+  by meaning when Recall is on) and the "l." mark with one line on what was searched. While `@` is typed
+  with no scope chosen, the preview shows the scope chips and the keys. A scope titles the list with its
+  count ("Notes · 3"); `@cookbook` (aliases `@recipes`) is a scope. Private windows: no history, Recall,
+  note or recipe previews.
+- **Keys.** ↑↓ move (the selection glides 120 ms; none under Reduce Motion); ↩ the first action; ⌘↩ a new
+  tab; ⌘L this tab; ⇧↩ split view; ⌥↩ a new tab; → into the preview's buttons, ← or esc back; ⇥ ⇧⇥ next or
+  previous scope; esc clears the query, then closes.
+
 ## Revision of 2026-12-04 (one surface)
 
 This revision wins over every section below where they conflict.

@@ -16,7 +16,22 @@ Everything is in one list, best first. A command ranks by how well its name matc
 
 With nothing typed, Lima Search shows your recent places and recent commands together, at most eight. If you've selected text, the commands that suit it come first.
 
-Each row shows what kind of result it is, and a command shows its keyboard shortcut. Pages and open tabs also open elsewhere: **⌘↩** in Glance, **⇧↩** in split view beside this page, **⌥↩** in a new tab, and **→** lists every choice. The footer always shows the keys that work for the row you're on. When you highlight an open tab, a small picture of it appears.
+## The list and the preview
+Lima Search shows your results on the left and the one you've selected on the right, so you can see what you'd get before you open it. Move with **↑** and **↓** and the preview follows:
+- **An open tab:** the picture Lima kept of it (it never loads a tab to take one), its site and folder, and when you last looked. **Switch to tab**, **Duplicate** or **Move to folder…**.
+- **A note:** its first lines, its folder, when you last edited it and what links to it. **Open note**, **Open beside this tab** or **Copy link**.
+- **A recipe:** its picture, time and servings, and what goes in it. **Open in Cookbook**, **Start Cook along** or **Add to shopping list**.
+- **A file:** a Quick Look picture, its folder, kind, size and when it changed. **Open in Lima**, **Open in its own app** or **Show in Finder**.
+- **A page from history or a bookmark:** Browsing Rewind's picture of it, where there is one. **Open** or **Open in new tab**.
+- **A command:** what it does and its shortcut. **Run**.
+
+The first button always does what **↩** does. Press **→** to move to the buttons, and **←** or **esc** to come back to the list. **⌘↩** opens the selected page in a new tab and **⌘L** in this tab; **⇧↩** opens it in split view beside this page. **esc** clears what you typed, and a second **esc** closes Lima Search.
+
+If nothing matches, Lima Search offers what to try instead: searching the web, searching inside your open tabs (**⌥⌘F**), searching older history and, with [Remember what you read](/help/privacy#remember-what-you-read) on, pages you read, by meaning.
+
+In a window narrower than 900 points the preview steps aside and Lima Search is a single list; **→** then lists a result's choices in place.
+
+Each row shows what kind of result it is, and a command shows its keyboard shortcut. Long titles lose their middle, so the end that tells them apart stays.
 
 Results that match your words have those words marked. A note or page found by what your words mean rather than the words themselves says **by meaning**, quietly, next to its name. (Finding by meaning uses your Mac's own language model; nothing is sent anywhere.)
 
@@ -32,12 +47,12 @@ The top row answers simple questions right away:
 
 Press **→** on an answer for **Save to note**, which keeps the answer with what you typed. If exchange rates haven't loaded yet (you're offline, or search suggestions are off), Search says so rather than guessing; once loaded, the answer shows the date of the rate.
 
-To narrow a search, type `@` and pick a scope such as `@tabs`, `@notes`, `@history`, `@bookmarks`, `@reading` or `@undo`. Type `>` first to see only commands and settings. Neither is ever needed.
+To narrow a search, type `@` and pick a scope such as `@tabs`, `@notes`, `@cookbook`, `@history`, `@bookmarks`, `@reading` or `@undo`, or press **⇥** (and **⇧⇥**) to step through them. While you type `@`, the preview shows the scopes and the keys. The chosen scope shows in the field, and the list says how many it found ("Notes · 3"). Type `>` first to see only commands and settings. Neither is ever needed. Private windows search tabs, the web, this page and commands, without history, notes or recipes.
 
 Search matches every word you type, in any order, so `lima github` finds "GitHub - lima". In notes, it also finds words inside longer words (`script` finds JavaScript) and words with one slip (`recipie`), after the exact matches. Add a time to the start or end to search history and notes from then too: `github yesterday`, `recipes last week`, `invoice 3 days ago`, `this morning`. With [Remember what you read](/help/privacy#remember-what-you-read) on, Search also finds pages you read by what they said (`that article about Postgres vacuum from last month`) and words inside your open tabs, and choosing one opens it at that passage.
 
 ## Website shortcuts and keywords
-A website shortcut is a keyword that opens a site: type `gh` and Return opens github.com. Put `%s` in the address and the words after the keyword fill it in: `w lima` with `w en.wikipedia.org/wiki/%s` opens Wikipedia's page for Lima. Add them in Settings → Browsing → Universal Search, one per line, or with **Add Website Shortcut…** in Lima Search. Search engine keywords (such as `@wikipedia lima`) and keywords you gave bookmarks work too. Your own shortcuts come first.
+A website shortcut is a keyword that opens a site: type `gh` and Return opens github.com, or `gh/hosfeldli/lima` for a page on it (on search sites the part after the slash is a search). Put `%s` in the address and the words after the keyword fill it in: `w lima` with `w en.wikipedia.org/wiki/%s` opens Wikipedia's page for Lima. Add them in Settings → Browsing → Universal Search, one per line, or with **Add Website Shortcut…** in Lima Search. Search engine keywords (such as `@wikipedia lima`) and keywords you gave bookmarks work too. Your own shortcuts come first.
 
 Settings → Browsing → Universal Search chooses where Search looks (tabs, bookmarks and history, notes, files on this Mac), whether it shows calculations, recent places and search suggestions, and how much it dims the page behind it.
 

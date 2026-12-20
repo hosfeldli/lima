@@ -39,3 +39,31 @@
   .help-nav { position: static; order: 2; }
   .help-topics { grid-template-columns: 1fr; }
 }
+
+/* Every Lima feature (/features, built by site/catalog/build.py): the help
+   index's rows, grouped by area, with one search field. */
+.help-all { margin: -18px 0 30px; font-size: 15px; color: var(--muted); }
+.help-all a { color: var(--fg); }
+.catalog [hidden] { display: none !important; }
+.catalog-search { display: grid; gap: 6px; margin: 0 0 24px; position: sticky; top: 60px; z-index: 2; padding: 10px 0; background: var(--bg); }
+.catalog-search label { font-size: 12px; font-weight: 650; color: var(--muted); }
+.catalog-search input { font: inherit; font-size: 16px; color: var(--fg); width: 100%; padding: 9px 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
+.catalog-search input:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; background: var(--bg); }
+.catalog-status { margin: 0; min-height: 1.2em; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.catalog-contents ol { list-style: none; margin: 0 0 12px; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 14px; }
+.catalog-contents a { color: var(--secondary); }
+.catalog-count { font-size: 12px; font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; }
+.catalog-group { margin-top: 40px; }
+.catalog-group h2 { font-size: 22px; letter-spacing: -.015em; margin: 0 0 4px; scroll-margin-top: 150px; }
+.catalog-group h2 a { color: inherit; text-decoration: none; }
+.catalog-group h2 a:hover { text-decoration: underline; text-underline-offset: 4px; text-decoration-thickness: 1px; }
+.catalog-summary { margin: 0 0 8px; font-size: 15px; color: var(--secondary); }
+.catalog-list { list-style: none; margin: 0; padding: 0; }
+.catalog-list li { display: grid; gap: 2px; padding: 10px 4px; border-top: 1px solid var(--hairline); line-height: 1.45; }
+.catalog-list a { color: inherit; text-decoration: none; }
+.catalog-list strong { font-size: 15.5px; font-weight: 620; }
+.catalog-list a:hover strong { text-decoration: underline; text-underline-offset: 3px; text-decoration-thickness: 1px; }
+.catalog-desc { font-size: 14.5px; color: var(--secondary); }
+.catalog-context { font-size: 12.5px; color: var(--muted); }
+.catalog-tag { margin-inline-start: 8px; padding: 1px 6px; border-radius: 999px; background: var(--accent-fill); font-size: 11.5px; font-weight: 600; color: var(--secondary); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.catalog-empty { margin: 32px 0; color: var(--secondary); }

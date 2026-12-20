@@ -90,6 +90,7 @@ const done = arguments[arguments.length - 1];
   await p.type(new URL(alpha).host);
   out.bySite = p.rows()[0]?.dataset.key?.startsWith("tab:") && /Switch to tab/.test(p.rows()[0]?.textContent);
   p.press("Escape");
+  p.press("Escape");
 
   // ⌥Return opens a new tab anyway.
   gBrowser.selectedTab = other;
@@ -140,6 +141,7 @@ const done = arguments[arguments.length - 1];
   await p.type("lima browser");
   out.silent = !p.rows().some(row => row.dataset.key?.startsWith("tool:"));
   p.press("Escape");
+  p.press("Escape");
   // ⌘K → Calculator: the answer and recent calculations.
   LimaSearchPanel.open(window, "", { target: "commands" });
   await p.type("calculator");
@@ -153,7 +155,8 @@ const done = arguments[arguments.length - 1];
 
 CLEAR = r"""
 const done = arguments[arguments.length - 1];
-document.getElementById("lima-search-input").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+// Escape clears the query, then closes.
+for (let i = 0; i < 2; i++) document.getElementById("lima-search-input").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
 Services.obs.notifyObservers(null, "browser:purge-session-history");
 done(!Services.prefs.prefHasUserValue("lima.calculator.history"));
 """
@@ -196,7 +199,8 @@ const done = arguments[arguments.length - 1];
   const { LimaBridge } = ChromeUtils.importESModule("resource://lima/LimaBridge.sys.mjs");
   const { LimaAutomations } = ChromeUtils.importESModule("resource://lima/LimaAutomations.sys.mjs");
   const out = {};
-  document.getElementById("lima-search-input").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  // Escape clears the query, then closes.
+for (let i = 0; i < 2; i++) document.getElementById("lima-search-input").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
   const automation = { id: "packaged-test", title: "Open Fixtures and Tidy Up", trigger: { kind: "command" }, enabled: true,
     steps: [{ id: "s1", type: "openURLs", urls: [alpha, beta] }, { id: "s2", type: "cleanup" }], createdAt: Date.now(), updatedAt: Date.now() };
   await LimaBridge.request("automation.save", { automation });
@@ -305,7 +309,7 @@ def main(app):
                 out = chrome(SWITCH, [alpha])
                 expect("an open tab is row one", out["first"], out["first"])
                 expect("it says Switch to tab", (out["hint"] or "").startswith("Switch to tab"), out["hint"])
-                expect("the footer offers ⌥↩ New tab", "New tab" in out["foot"], out["foot"])
+                expect("the footer offers ⌘↩ new tab", "new tab" in out["foot"].lower(), out["foot"])
                 expect("Return switches, no duplicate", out["switched"], out["switched"])
                 expect("the site's address finds its tab", out["bySite"], out["bySite"])
                 expect("⌥Return opens a new tab", out["altNew"], out["altNew"])
