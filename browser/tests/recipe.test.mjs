@@ -203,3 +203,11 @@ test("a site announces a recipe at most once a day", () => {
   assert.equal(announceOnce(first.record, "food.example", "2026-12-05").allowed, true);
   assert.equal(announceOnce({}, "", "2026-12-04").allowed, false);
 });
+
+test("Cook along sizes a step by its length, so a long one wraps and scrolls in its card", async () => {
+  const { stepSize } = await import("../overlay/lima/ui/recipe.sys.mjs");
+  assert.equal(stepSize("Simmer for 20 minutes."), "short");
+  assert.equal(stepSize("x".repeat(260)), "long");
+  assert.equal(stepSize("x".repeat(900)), "very-long");
+  assert.equal(stepSize(undefined), "short");
+});

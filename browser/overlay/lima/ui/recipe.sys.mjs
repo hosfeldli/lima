@@ -233,6 +233,13 @@ export function recipeTimeline(recipe) {
   return { entries: plan.entries, total: Math.round(plan.total), active: Math.round(active), handsOff: Math.max(0, Math.round(plan.total - active)) };
 }
 
+/** How a step reads in Cook along: "short" in large type, "long" smaller
+ * and left-aligned, "very-long" smaller still (the card scrolls past that). */
+export function stepSize(text) {
+  const length = String(text ?? "").length;
+  return length > 420 ? "very-long" : length > 200 ? "long" : "short";
+}
+
 const today = (now = new Date()) => `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
 
 /** Whether `host` may announce a recipe (the address field's chip) today,
