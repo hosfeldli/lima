@@ -256,6 +256,8 @@ def capture(app: Path, theme: str, out: Path):
               setFolderColor(food, "orange");
               const work = LimaContainers.create(win, {{ label: "Work", rename: false, tabs: [page("plan", "Q4 plan")] }}); work.collapsed = false;
               await new Promise(r => win.setTimeout(r, 300));
+              // Moving a tab into a container reopens it there, lazily, without its title.
+              for (const tab of work.tabs ?? []) win.gBrowser._setTabLabel(tab, "Q4 plan", {{ _zenChangeLabelFlag: true }});
               const shelf = ["Mail", "Calendar", "Music", "News", "Maps"].map(title => {{
                 const tab = page(title.toLowerCase(), title);
                 win.gZenPinnedTabManager.addToEssentials(tab);
@@ -268,6 +270,9 @@ def capture(app: Path, theme: str, out: Path):
               await new Promise(r => win.setTimeout(r, 2600));
               doc.getElementById("lima-search-input")?.dispatchEvent(new win.KeyboardEvent("keydown", {{ key: "Escape", bubbles: true }}));
               for (const node of doc.querySelectorAll("#lima-toasts .lima-toast")) node.remove();
+              // The top of the sidebar, where the Shelf, the folders and the container are.
+              for (const host of doc.querySelectorAll("#tabbrowser-arrowscrollbox, .workspace-arrowscrollbox")) if (host.scrollbox) host.scrollbox.scrollTop = 0;
+              await new Promise(r => win.setTimeout(r, 400));
               return 1;""")
             time.sleep(0.5)
             shot = send("WebDriver:TakeScreenshot", {"full": False})["value"]

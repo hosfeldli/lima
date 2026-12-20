@@ -105,6 +105,10 @@ async function keepLastSeen(win, tab) {
     if (lazy.PrivateBrowsingUtils.isWindowPrivate(win)) return null;
     const url = lazy.tabURL(tab) ?? "";
     if (!mayPicture(tab, url)) { pictures.delete(tab); return null; }
+    // One picture a minute per page is plenty: switching back and forth
+    // doesn't draw it again.
+    const kept = pictures.get(tab);
+    if (kept?.url === url && Date.now() - kept.at < FRESH_MS) return kept.data;
     // Rewind's picture of this page, if it has a fresh one, is the same picture.
     const rewind = tab.limaThumbnail;
     if (rewind?.url === url && rewind.data && Date.now() - rewind.at < FRESH_MS) {
