@@ -295,7 +295,7 @@ export function placeOf(node) {
 export function popupPosition(node) {
   const place = placeOf(node);
   if (place === "toolbar") {
-    const win = node.ownerGlobal;
+    const win = node.ownerDocument.defaultView;
     const box = node.getBoundingClientRect();
     return box.left + box.width / 2 > win.innerWidth / 2 ? "after_end" : "after_start";
   }

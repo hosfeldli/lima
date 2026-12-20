@@ -135,7 +135,7 @@ export const LimaTabPreview = {
    * null. Synchronous; never loads, wakes or pictures anything. */
   pictureFor(tab) {
     if (!tab?.isConnected || tab.closing) return null;
-    const win = tab.ownerGlobal;
+    const win = tab.ownerDocument?.defaultView;
     if (!win || lazy.PrivateBrowsingUtils.isWindowPrivate(win)) return null;
     const url = lazy.tabURL(tab) ?? "";
     const kept = pictures.get(tab);
