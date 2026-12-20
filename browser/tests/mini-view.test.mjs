@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { HINT_USES, KEY_HINTS, joinedHint, keyHints, modeView, navShown, pageForDigit, pageTooltip, pagesView, siteName, sourceName, stepPage } from "../overlay/lima/ui/mini-view.sys.mjs";
+import { HINT_USES, KEY_HINTS, joinedHint, keyHints, modeLesson, modeView, navShown, openingMode, pageForDigit, pageTooltip, pagesView, siteName, sourceName, stepPage } from "../overlay/lima/ui/mini-view.sys.mjs";
 import { BEHAVIOR, LEVEL, panelBehavior, parseHandle } from "../overlay/lima/ui/mini-panel.sys.mjs";
 
 test("the header shows the site's name, not the address", () => {
@@ -86,4 +86,22 @@ test("the panel joins every Space over full-screen apps, without behaviours AppK
   assert.equal(parseHandle("0x1234abcd"), 0x1234abcdn);
   assert.equal(parseHandle("nonsense"), 0n);
   assert.equal(parseHandle(""), 0n);
+});
+
+test("learning only ever opens a Mini Lima page Kept, never Quick against your setting", () => {
+  assert.deepEqual(openingMode({}), { mode: "quick", keptBy: "" });
+  assert.deepEqual(openingMode({ learned: { mode: "kept" } }), { mode: "kept", keptBy: "learned" });
+  assert.deepEqual(openingMode({ learned: { mode: "quick" } }), { mode: "quick", keptBy: "" });
+  assert.deepEqual(openingMode({ keptByDefault: true, learned: { mode: "quick" } }), { mode: "kept", keptBy: "you" });
+  assert.match(modeView("kept", "learned", { app: "Slack" }).keepTitle, /usually keep pages from Slack/);
+  assert.match(modeView("kept", "learned").keepTitle, /usually keep/);
+});
+
+test("only your own Quick and Keep choices teach, and Quick over a learned Keep is a correction", () => {
+  assert.deepEqual(modeLesson({ mode: "quick" }, "kept"), { mode: "kept", amount: 1, corrected: false });
+  assert.deepEqual(modeLesson({ mode: "kept", keptBy: "learned" }, "quick"), { mode: "quick", amount: 1, corrected: true });
+  assert.deepEqual(modeLesson({ mode: "kept", keptBy: "typing" }, "quick"), { mode: "quick", amount: 1, corrected: false });
+  assert.equal(modeLesson({ mode: "kept" }, "kept"), null);
+  assert.deepEqual(modeLesson({ mode: "quick" }, "quick", "dismissed"), { mode: "quick", amount: 0.25, corrected: false });
+  assert.equal(modeLesson({ mode: "kept" }, "quick", "dismissed"), null);
 });

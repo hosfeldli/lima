@@ -88,7 +88,9 @@ extension LearningEngine {
                 .map { row in
                     let taught = taughtAt["\(model.rawValue)\u{1F}\(row.context)\u{1F}\(row.label)"]
                     return LearningSnapshot.Item(model: model.rawValue, context: row.context, label: row.label,
-                                                 from: Features.readable(model == .search || model == .command ? "query:\(row.context)" : row.context),
+                                                 from: model == .miniMode && row.context.hasPrefix("app:")
+                                                     ? state.names[row.context] ?? String(row.context.dropFirst(4))
+                                                     : Features.readable(model == .search || model == .command ? "query:\(row.context)" : row.context),
                                                  to: target(model, row.label, state: state),
                                                  strength: ((1 - exp(-row.weight / 2)) * 100).rounded() / 100, actions: row.count,
                                                  learnedAt: taught?.first, confirmedAt: taught?.last)
@@ -116,6 +118,8 @@ extension LearningEngine {
         case .revisit: "you come back to it"
         case .session: "you bring it back"
         case .noteFolder, .noteTag: label
+        case .miniMode: label == "kept" ? "Kept" : "Quick"
+        case .routing: LearningEngine.routeNames[label] ?? label
         }
     }
 }

@@ -80,21 +80,48 @@ export function keyHints(uses, { enabled = true, limit = HINT_USES } = {}) {
 
 const KEPT_BECAUSE = {
   you: "Kept: it stays until you close it (⌘W).",
+  learned: "Kept because you usually keep these pages: it stays until you close it (⌘W). Quick lets it go.",
   typing: "Kept because you typed in the page: it stays until you close it (⌘W).",
   media: "Kept because it's playing: it stays until you close it (⌘W).",
   download: "Kept while a download finishes: it stays until you close it (⌘W).",
   popup: "Kept while its sign-in window is open: it stays until you close it (⌘W).",
 };
 
-/** The Quick/Keep switch: which half is on and what it says. */
-export function modeView(mode = "quick", reason = "") {
+/** The Quick/Keep switch: which half is on and what it says. `app`: the
+ * app the page came from, for "you usually keep pages from Slack". */
+export function modeView(mode = "quick", reason = "", { app = "" } = {}) {
   const kept = mode === "kept";
+  const from = String(app ?? "").trim();
+  const learned = from ? `Kept because you usually keep pages from ${from}: it stays until you close it (⌘W). Quick lets it go.` : KEPT_BECAUSE.learned;
   return {
     kept,
     quickTitle: "Quick: Esc or clicking elsewhere puts it away (it waits in Browsing Rewind)",
     keepLabel: kept ? "Kept" : "Keep",
-    keepTitle: kept ? KEPT_BECAUSE[reason] ?? KEPT_BECAUSE.you : "Keep this page open until you close it",
+    keepTitle: kept ? (reason === "learned" ? learned : KEPT_BECAUSE[reason] ?? KEPT_BECAUSE.you) : "Keep this page open until you close it",
   };
+}
+
+/** How a Mini Lima page opens: your setting, except that on-device learning
+ * (`learned`: { mode } from LimaLearning, or null) may open it Kept when
+ * you usually keep pages from that app or site. Learning never opens a page
+ * Quick against a Kept setting, since Quick can put a page away: it only
+ * ever keeps more. Returns { mode, keptBy }. */
+export function openingMode({ keptByDefault = false, learned = null } = {}) {
+  if (keptByDefault) return { mode: "kept", keptBy: "you" };
+  if (learned?.mode === "kept") return { mode: "kept", keptBy: "learned" };
+  return { mode: "quick", keptBy: "" };
+}
+
+/** What a Quick/Keep choice teaches LimaLearning, or null. `from`: the
+ * state before ({ mode, keptBy }); `to`: the mode you chose; `how`:
+ * "switch" (you clicked Quick or Keep) or "dismissed" (Esc on a Quick
+ * page). Only your own choices teach: keeping by itself (typing, media, a
+ * download) doesn't. */
+export function modeLesson(from = {}, to, how = "switch") {
+  if (how === "dismissed") return from.mode === "quick" ? { mode: "quick", amount: 0.25, corrected: false } : null;
+  if (to !== "quick" && to !== "kept") return null;
+  if (from.mode === to) return null;
+  return { mode: to, amount: 1, corrected: from.keptBy === "learned" && to === "quick" };
 }
 
 /** The note when a page arrives in a Mini Lima that's already open. A page
