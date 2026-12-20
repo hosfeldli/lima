@@ -2141,3 +2141,50 @@
 /* The Shelf (Zen's Essentials, LimaShelf): a tile that starts a row begins
    a new line of the grid, so tiles group into rows. */
 .zen-essentials-container > .tabbrowser-tab[zen-essential][lima-shelf-row] { grid-column-start: 1; }
+
+/* Today's greeting on the day's first open (LimaToday.greet): it covers the
+ * window, the greeting rises in, the day at a glance fades up under it, and
+ * the whole sheet shrinks into Today's tab. Still under Reduce Motion. */
+:root[lima-window] #lima-today-greeting {
+  position: fixed; inset: 0; z-index: 2147483500;
+  display: grid; place-items: center; padding: 24px;
+  background: color-mix(in srgb, var(--lima-bg) 94%, transparent);
+  backdrop-filter: blur(18px);
+  color: var(--lima-fg);
+  font: var(--lima-text-label)/1.45 var(--lima-font);
+  transform-origin: center;
+  -moz-window-dragging: drag;
+  animation: lima-today-veil 360ms var(--lima-ease) both;
+}
+@keyframes lima-today-veil { from { opacity: 0; } }
+:root[lima-window] #lima-today-greeting .lima-today-card { display: grid; justify-items: center; gap: 6px; text-align: center; max-width: 560px; }
+:root[lima-window] #lima-today-greeting .lima-today-date {
+  margin: 0; font-size: var(--lima-text-section); font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--lima-muted);
+  animation: lima-today-rise 420ms 120ms var(--lima-ease) both;
+}
+:root[lima-window] #lima-today-greeting h1 {
+  margin: 4px 0 2px; font-size: 44px; line-height: 1.1; font-weight: 650; letter-spacing: -.02em;
+  animation: lima-today-rise 620ms 220ms var(--lima-ease) both;
+}
+:root[lima-window] #lima-today-greeting .lima-today-glance {
+  margin: 4px 0 0; min-height: 1.45em; color: var(--lima-secondary); font-size: 15px; opacity: 0;
+  transition: opacity 320ms var(--lima-ease), translate 320ms var(--lima-ease); translate: 0 4px;
+}
+:root[lima-window] #lima-today-greeting .lima-today-glance[shown] { opacity: 1; translate: none; }
+:root[lima-window] #lima-today-greeting .lima-today-open {
+  appearance: none; margin: 18px 0 0; min-height: 30px; padding: 5px 16px; border-radius: var(--lima-radius);
+  border: 1px solid var(--lima-border); background: var(--lima-bg); color: var(--lima-fg); font: 500 var(--lima-text-label) var(--lima-font);
+  animation: lima-today-rise 420ms 520ms var(--lima-ease) both;
+}
+:root[lima-window] #lima-today-greeting .lima-today-open:hover { background: var(--lima-state-hover); }
+:root[lima-window] #lima-today-greeting .lima-today-open:focus-visible { outline: none; box-shadow: var(--lima-focus-ring); }
+:root[lima-window] #lima-today-greeting .lima-today-skip { margin: 10px 0 0; color: var(--lima-muted); font-size: var(--lima-text-meta); }
+:root[lima-window] #lima-today-greeting[leaving] { pointer-events: none; overflow: hidden; }
+:root[lima-window] #lima-today-greeting[leaving] .lima-today-card { transition: opacity 160ms var(--lima-ease-exit); opacity: 0; }
+@keyframes lima-today-rise { from { opacity: 0; translate: 0 10px; } }
+:root[lima-window] #lima-today-greeting[still],
+:root[lima-window] #lima-today-greeting[still] :is(.lima-today-date, h1, .lima-today-open) { animation: lima-today-veil 160ms linear both; }
+:root[lima-window] #lima-today-greeting[still] .lima-today-glance { transition: opacity 160ms linear; translate: none; }
+@media (prefers-reduced-motion: reduce) {
+  :root[lima-window] #lima-today-greeting, :root[lima-window] #lima-today-greeting :is(.lima-today-date, h1, .lima-today-open) { animation: lima-today-veil 160ms linear both; }
+}

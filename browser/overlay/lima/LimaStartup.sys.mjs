@@ -122,6 +122,8 @@ export const LimaStartup = {
     // Speed and network (round 8, LimaSpeed): parallel downloads, recovery after
     // a network change, the foreground tab first, crashed tabs, back-forward cache.
     step("speed", () => ChromeUtils.importESModule("resource://lima/LimaSpeed.sys.mjs").LimaSpeed.start());
+    // Firefox's error, crash and new-tab pages in Lima's look (docs/architecture/lima-pages.md).
+    step("firefox pages", () => ChromeUtils.importESModule("resource://lima/LimaFirefoxPages.sys.mjs").LimaFirefoxPages.start());
     step("sidebar migration", () => lazy.readLegacyGroupDisclosure());
     step("about:lima", () => {
       ChromeUtils.importESModule("resource://lima/LimaAbout.sys.mjs").registerAboutLima();

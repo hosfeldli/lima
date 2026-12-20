@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>When something goes wrong · Lima Help</title>
-  <meta name="description" content="Safe start, updates that put themselves back, snapshots before updates, features that switch themselves off, and sites that need fewer protections.">
+  <meta name="description" content="Safe start, updates that put themselves back, snapshots before updates, features that switch themselves off, pages that can&#x27;t load, and sites that need fewer protections.">
   <meta name="color-scheme" content="light dark">
   <link rel="canonical" href="https://lima.liamhosfeld.com/help/when-something-goes-wrong">
   <link rel="icon" href="/lima.svg" type="image/svg+xml">
@@ -24,7 +24,7 @@
     <nav class="help-nav" aria-label="Help topics"><p><a href="/help/">Help</a></p><ol><li><a href="/help/getting-started">Getting started</a></li><li><a href="/help/tabs-and-folders">Tabs and folders</a></li><li><a href="/help/mini-lima">Mini Lima</a></li><li><a href="/help/containers">Containers</a></li><li><a href="/help/clear-all-and-cleanup">Clear All and Cleanup</a></li><li><a href="/help/command-palette">Lima Search</a></li><li><a href="/help/notebook">The Notebook</a></li><li><a href="/help/cookbook">Cookbook</a></li><li><a href="/help/timeline">The timeline (Browsing Rewind)</a></li><li><a href="/help/today-and-google">Today, Gmail and Calendar</a></li><li><a href="/help/automations">Automations</a></li><li><a href="/help/import-bookmarks">Import bookmarks</a></li><li><a href="/help/connect-an-ai-app">Connect an AI app over MCP</a></li><li><a href="/help/camera-and-microphone">Camera and microphone</a></li><li><a href="/help/when-something-goes-wrong" aria-current="page">When something goes wrong</a></li><li><a href="/help/sync">Sync between your Macs</a></li><li><a href="/help/data">Your data, backups and cleanup</a></li><li><a href="/help/privacy">Privacy</a></li></ol></nav>
     <article class="help-body">
       <h1>When something goes wrong</h1>
-      <p class="help-summary">Safe start, updates that put themselves back, snapshots before updates, features that switch themselves off, and sites that need fewer protections.</p>
+      <p class="help-summary">Safe start, updates that put themselves back, snapshots before updates, features that switch themselves off, pages that can&#x27;t load, and sites that need fewer protections.</p>
 <p>Lima tries to keep working when part of it doesn't. Here's what it does, and what you can do.</p>
 <h2 id="lima-didn-t-start-twice">Lima didn't start twice</h2>
 <p>If Lima crashes or freezes while it's starting, twice in a row, the next launch is a <strong>safe start</strong>: a plain browser, with your tabs, without Lima's sidebar features. A bar at the top says <strong>Lima's features are off after two failed starts</strong>.</p>
@@ -38,6 +38,10 @@
 <h2 id="a-feature-that-keeps-failing">A feature that keeps failing</h2>
 <p>Each Lima feature runs on its own. If one keeps failing, Lima switches it off, shows a short note, and carries on: the sidebar, your tabs and browsing keep working. You'll find it in <strong>Settings → About Lima → Diagnostics and support → Features</strong>, with the error and <strong>Turn Back On</strong>.</p>
 <p>The same list shows every newer feature's switch. <strong>Automatic</strong> follows Lima's default; you can turn one on or off for this Mac. If a feature misbehaves for everyone, Lima can switch it off remotely with a signed switch that comes with update checks. To try a feature early on this Mac, send us the code shown there: nothing is sent to learn it.</p>
+<h2 id="a-page-that-can-t-load">A page that can't load</h2>
+<p>When Lima can't reach a site, it says what went wrong in plain words ("Lima can't find example.com", "example.com isn't answering", "You're offline") with what to try, <strong>Try Again</strong>, and <strong>Check Connection</strong>, which compares your network's DNS with Lima's and shows any proxy or VPN. <strong>Details</strong> has the address and the error Firefox reported; <strong>Console insights</strong> lists what else failed in that tab (the page, scripts and requests, with their answers) and how your network is set up. If you saved the page with Read Later, <strong>Open Saved Copy</strong> shows it. While you wait, <strong>Lime Orbit</strong> keeps you company: Space, a click or a tap moves the lime to the other track, past the lost packets.</p>
+<p>A page whose certificate can't be trusted, or a site Safe Browsing reports as harmful, says so in the same plain way and offers exactly the choices Firefox does: go back, or, where Firefox allows it, Advanced. Lima adds no shortcut past them.</p>
+<p>The new tab and a private window's page are Lima's too, and a tab that crashed twice, the restore page after a crash and the restart page wear Lima's look. Firefox View opens Browsing Rewind.</p>
 <h2 id="a-site-that-won-t-load">A site that won't load</h2>
 <p>When a site won't load but would in another browser, Lima offers <strong>Try Again with Fewer Protections</strong>, for that site only. If it works, Lima asks once whether it may share that fix: only the site's name and which protections it relaxed, nothing else. When enough people found the same fix, Lima applies it by itself the next time that site won't load, tells you, and offers <strong>Undo</strong>. See <a href="/help/privacy">Privacy</a>.</p>
 <h2 id="lima-feels-slow">Lima feels slow</h2>
@@ -47,7 +51,7 @@
   </main>
   <footer class="foot">
     <p>Can't find it? Email <a href="mailto:lima.issues@gmail.com">lima.issues@gmail.com</a> or open an <a href="https://github.com/hosfeldli/lima/issues">issue on GitHub</a>.</p>
-    <p><a href="/">Lima</a> · <a href="/help/">Help</a> · <a href="/legal/privacy">Privacy</a> · <a href="/legal">Legal</a></p>
+    <p><a href="/">Lima</a> · <a href="/help/">Help</a> · <a href="/features">All features</a> · <a href="/legal/privacy">Privacy</a> · <a href="/legal">Legal</a></p>
   </footer>
 </body>
 </html>

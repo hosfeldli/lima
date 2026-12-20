@@ -16,12 +16,13 @@
 import { GOOGLE_PREF, googleEnabled, googleEssentialTabs, googleLatest } from "resource://lima/LimaGoogleEssentials.sys.mjs";
 import { mergeMeetings } from "resource://lima/ui/google-readers.sys.mjs";
 import { LEARNING_PREF } from "resource://lima/ui/learning.sys.mjs";
-import { dayKey, dueToday, forecastURL, geocodeURL, readForecast, readPlaces, temperatureUnit } from "resource://lima/ui/today.sys.mjs";
+import { dayKey, dueToday, forecastURL, glanceLine, greeting, geocodeURL, readForecast, readPlaces, temperatureUnit } from "resource://lima/ui/today.sys.mjs";
 
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
   LimaBridge: "resource://lima/LimaBridge.sys.mjs",
   LimaComeBack: "resource://lima/LimaComeBack.sys.mjs",
+  LimaFocusGuard: "resource://lima/LimaFocusGuard.sys.mjs",
   LimaGoogleAccount: "resource://lima/LimaGoogleAccount.sys.mjs",
   LimaLearning: "resource://lima/LimaLearning.sys.mjs",
   LimaTabs: "resource://lima/LimaTabs.sys.mjs",
@@ -39,6 +40,8 @@ export const TODAY_PREFS = {
   lastShown: "lima.today.lastShown",
   place: "lima.today.place",
   calendarApp: "lima.today.calendarApp",
+  // The day the full-window greeting last played ("2026-12-20").
+  greetedWindow: "lima.today.greetedWindow",
 };
 const WEATHER_FRESH_MS = 30 * 60_000;
 const NETWORK_TIMEOUT_MS = 8000;
@@ -186,7 +189,7 @@ export function isTodayTab(tab) {
 }
 
 /** Opens Today without taking focus; see the top of this file. */
-function show(win, { select = null } = {}) {
+function show(win, { select = null, notice = true } = {}) {
   if (!isRegular(win)) return null;
   const gBrowser = win.gBrowser;
   let tab = [...gBrowser.tabs].find(isTodayTab);
@@ -197,7 +200,7 @@ function show(win, { select = null } = {}) {
   }
   const active = Services.focus.activeWindow === win;
   if (select ?? !active) gBrowser.selectedTab = tab;
-  else if (!tab.selected) {
+  else if (!tab.selected && notice) {
     lazy.showSidebarNotice(win, { title: "Your day is ready", detail: "Weather, meetings, mail and notes",
       actions: [["Open", () => { if (!tab.closing) gBrowser.selectedTab = tab; }]] });
   }
@@ -208,12 +211,126 @@ function maybeShow(win) {
   const enabled = Services.prefs.getBoolPref(TODAY_PREFS.enabled, false);
   if (!dueToday({ enabled, lastShown: Services.prefs.getStringPref(TODAY_PREFS.lastShown, "") }) || !isRegular(win)) return false;
   Services.prefs.setStringPref(TODAY_PREFS.lastShown, dayKey());
-  return show(win) ?? false;
+  // The greeting covers the window, then settles into Today's tab, in place of the notice.
+  const tab = show(win, { notice: false });
+  if (tab) greetWhenActive(win, tab);
+  return tab ?? false;
+}
+
+// MARK: The day's greeting (item 30)
+//
+// On the day's first open Today covers the whole window: the date, "Good
+// morning" rising in, and the day at a glance (weather, meetings, mail),
+// then it shrinks into Today's tab in the sidebar. It plays only while Lima
+// is the app in front (LimaFocusGuard.whenActive: it never brings Lima
+// forward; it waits for you), once a day, and a click or Esc skips it.
+// Under Reduce Motion it fades in and out without moving.
+
+const GREETING = "lima-today-greeting";
+const HOLD_MS = 2600;
+const reduceMotion = win => win.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+async function glance(win) {
+  const quick = (promise, fallback) => Promise.race([promise.catch(() => fallback), new Promise(done => lazy.setTimeout(() => done(fallback), 900))]);
+  const [weatherState, mac] = await Promise.all([quick(forecast(), { forecast: null }), quick(calendarApp(), { on: false, events: [] })]);
+  const google = googleState(win);
+  const line = glanceLine({ google, calendarApp: { on: mac.on },
+    meetings: mergeMeetings((google.calendar?.meetings ?? []).map(meeting => ({ ...meeting, source: "google" })), mac.events) }, clock());
+  const sky = weatherState?.forecast ? `${weatherState.forecast.label}, ${weatherState.forecast.temperature}°` : "";
+  return [sky, line].filter(Boolean).join(" · ");
+}
+
+function greetWhenActive(win, tab) {
+  const key = dayKey(new Date(clock()));
+  if (Services.prefs.getStringPref(TODAY_PREFS.greetedWindow, "") === key) return;
+  lazy.LimaFocusGuard.whenActive().then(() => {
+    if (win.closed || tab.closing || Services.prefs.getStringPref(TODAY_PREFS.greetedWindow, "") === key) return;
+    // Back on a later day: that day's first open greets instead.
+    if (dayKey(new Date(clock())) !== key) return;
+    Services.prefs.setStringPref(TODAY_PREFS.greetedWindow, key);
+    greet(win, tab).catch(error => Services.console.logStringMessage(`[lima] today greeting: ${error}`));
+  });
+}
+
+/** Plays the greeting over `win` and settles it into `tab`. Resolves when it's gone. */
+async function greet(win, tab) {
+  const doc = win.document;
+  if (doc.getElementById(GREETING) || doc.documentElement.hasAttribute("lima-censor")) return false;
+  const HTML = "http://www.w3.org/1999/xhtml";
+  const el = (tag, props = {}, ...children) => {
+    const node = doc.createElementNS(HTML, tag);
+    for (const [key, value] of Object.entries(props)) {
+      if (key === "text") node.textContent = value;
+      else node.setAttribute(key, value);
+    }
+    node.append(...children.filter(Boolean));
+    return node;
+  };
+  const now = new Date(clock());
+  const line = el("p", { class: "lima-today-glance", text: "" });
+  const open = el("button", { type: "button", class: "lima-today-open", text: "Open Today" });
+  const card = el("div", { class: "lima-today-card" },
+    el("p", { class: "lima-today-date", text: now.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" }) }),
+    el("h1", { text: greeting(now) }), line, open,
+    el("p", { class: "lima-today-skip", text: "Click anywhere or press Esc to continue" }));
+  const overlay = el("div", { id: GREETING, role: "dialog", "aria-label": "Today", "aria-live": "polite" }, card);
+  const still = reduceMotion(win);
+  if (still) overlay.setAttribute("still", "true");
+  doc.body.append(overlay);
+  glance(win).then(text => { if (text && overlay.isConnected) { line.textContent = text; line.setAttribute("shown", "true"); } }).catch(() => {});
+
+  return new Promise(resolve => {
+    let timer = null;
+    let leaving = false;
+    const leave = (fast = false) => {
+      if (leaving) return;
+      leaving = true;
+      lazy.clearTimeout(timer);
+      win.removeEventListener("keydown", onKey, true);
+      // Shrink toward Today's row in the sidebar (or just fade where it can't be seen).
+      const row = tab.isConnected && !tab.closing ? tab.getBoundingClientRect() : null;
+      const box = overlay.getBoundingClientRect();
+      let frames;
+      if (still || !row || !row.width) {
+        frames = [{ opacity: 1 }, { opacity: 0 }];
+      } else {
+        const x = row.left + row.width / 2 - (box.left + box.width / 2);
+        const y = row.top + row.height / 2 - (box.top + box.height / 2);
+        const scale = Math.max(row.width / box.width, 0.05);
+        frames = [{ transform: "none", opacity: 1, borderRadius: "0px" },
+          { transform: `translate(${x}px, ${y}px) scale(${scale}, ${Math.max(row.height / box.height, 0.02)})`, opacity: 0.15, borderRadius: "40px" }];
+        overlay.setAttribute("leaving", "true");
+      }
+      const animation = overlay.animate(frames, { duration: still ? 200 : fast ? 320 : 560, easing: "cubic-bezier(.2, .8, .25, 1)", fill: "forwards" });
+      const finish = () => {
+        overlay.remove();
+        if (!tab.closing && tab.isConnected) {
+          try { ChromeUtils.importESModule("resource://lima/LimaSignal.sys.mjs").LimaSignal.check(tab); } catch {}
+        }
+        resolve(true);
+      };
+      animation.finished.then(finish, finish);
+    };
+    const onKey = event => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      event.stopPropagation();
+      leave(true);
+    };
+    overlay.addEventListener("click", event => {
+      if (event.target === open && !tab.closing) win.gBrowser.selectedTab = tab;
+      leave(true);
+    });
+    win.addEventListener("keydown", onKey, true);
+    timer = lazy.setTimeout(() => leave(false), HOLD_MS + (still ? 0 : 500));
+    win.limaTodayGreeting = { leave, overlay };
+  });
 }
 
 export const LimaToday = {
   maybeShow,
   show,
+  greet,
 
   /** A regular window: the first one of the day gets Today. */
   install(win) {
