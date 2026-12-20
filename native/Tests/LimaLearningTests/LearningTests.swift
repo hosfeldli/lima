@@ -260,3 +260,48 @@ private let folders = ["cooking": "Cooking", "work": "Work", "travel": "Travel"]
     let keys = Features.tab(url: "https://docs.google.com/spreadsheets/d/AbCdEf/edit", title: "Household Budget - Google Sheets").map(\.key)
     #expect(keys.contains("word:budget") && keys.contains("word:household") && !keys.contains("word:google"))
 }
+
+// MARK: Mini Lima's Quick or Kept, and where links open
+
+@Test func miniLimaLearnsToKeepPagesFromAnAppOnlyAfterTwoChoices() throws {
+    let learner = engine()
+    let slack = "com.tinyspeck.slackmacgap"
+    learner.chooseMiniMode(app: slack, appName: "Slack", url: "https://docs.example.com/a", mode: "kept")
+    #expect(learner.miniMode(app: slack, url: "https://other.example.org/") == nil, "one choice isn't a habit")
+    learner.chooseMiniMode(app: slack, appName: "Slack", url: "https://docs.example.com/b", mode: "kept")
+    let kept = try #require(learner.miniMode(app: slack, url: "https://other.example.org/"))
+    #expect(kept.label == "kept" && kept.confidence >= LearningEngine.miniModeConfidence)
+    // Another app and another site: nothing learned about them.
+    #expect(learner.miniMode(app: "com.apple.mail", url: "https://news.example.net/") == nil)
+    // Putting pages away counts for far less than choosing (a quarter).
+    learner.chooseMiniMode(app: "com.apple.mail", appName: "Mail", url: "https://news.example.net/1", mode: "quick", amount: 0.25)
+    learner.chooseMiniMode(app: "com.apple.mail", appName: "Mail", url: "https://news.example.net/2", mode: "quick", amount: 0.25)
+    #expect(learner.miniMode(app: "com.apple.mail", url: "https://news.example.net/3") == nil)
+    // Choosing Quick on a page Lima kept is a correction that wins.
+    learner.chooseMiniMode(app: slack, appName: "Slack", url: "https://docs.example.com/c", mode: "quick", corrected: true)
+    #expect(learner.miniMode(app: slack, url: "https://other.example.org/")?.label != "kept")
+    let snapshot = learner.snapshot()
+    let mini = try #require(snapshot.models.first { $0.id == "miniMode" })
+    #expect(mini.items.contains { $0.from == "Slack" && $0.to == "Kept" })
+    #expect(snapshot.corrections.first?.model == "miniMode")
+}
+
+@Test func linksLearnWhereYouReadThemAndOffNothingIsLearned() throws {
+    let learner = engine()
+    learner.routed(url: "https://www.nytimes.com/a", to: "glance")
+    #expect(learner.route(url: "https://nytimes.com/b") == nil)
+    learner.routed(url: "https://www.nytimes.com/c", to: "glance")
+    let glance = try #require(learner.route(url: "https://nytimes.com/b"))
+    #expect(glance.label == "glance")
+    #expect(learner.routed(url: "https://example.com", to: "somewhere") == nil, "only Glance, Mini Lima or a tab")
+    // Making a Glance a full tab moves the habit.
+    learner.routed(url: "https://nytimes.com/d", to: "tab", from: "glance")
+    learner.routed(url: "https://nytimes.com/e", to: "tab", from: "glance")
+    #expect(learner.route(url: "https://nytimes.com/f")?.label != "glance")
+    let routing = try #require(learner.snapshot().models.first { $0.id == "routing" })
+    #expect(routing.items.contains { $0.from == "nytimes.com" && $0.to == "a full tab" })
+    let off = engine(enabled: false)
+    #expect(off.routed(url: "https://nytimes.com/a", to: "glance") == nil)
+    #expect(off.chooseMiniMode(app: "x", appName: "X", url: "https://a.com", mode: "kept") == nil)
+    #expect(off.route(url: "https://nytimes.com/a") == nil && off.miniMode(app: "x", url: "https://a.com") == nil)
+}

@@ -78,6 +78,12 @@ extension Runtime {
                 event = engine.chooseCommand(query: try params.string("query"), id: try params.string("id"), title: params.optionalString("title") ?? "")
             case "revisit":
                 event = engine.revisited(url: try params.string("url"))
+            case "miniMode":
+                event = engine.chooseMiniMode(app: params.optionalString("app"), appName: params.optionalString("appName"), url: try params.string("url"),
+                                              mode: try params.string("mode"), amount: params?["amount"]?.doubleValue ?? 1,
+                                              corrected: params?["corrected"]?.boolValue == true)
+            case "routed":
+                event = engine.routed(url: try params.string("url"), to: try params.string("to"), from: params.optionalString("from"))
             case "restored":
                 event = engine.restored(urls: (params?["urls"]?.arrayValue ?? []).prefix(500).compactMap(\.stringValue))
             case "noteFiled", "noteTagged":
@@ -106,6 +112,20 @@ extension Runtime {
                 .object(["folder": .string(placement.label), "confidence": .number(placement.confidence), "evidence": .number(placement.evidence),
                          "because": .string(Features.readable(placement.because))])
             })
+        }
+        // Mini Lima: how to open a page from `app` at `url` ("kept" or
+        // "quick"), or null for your setting.
+        register("learning.miniMode") { [unowned self] params, context in
+            try browserOnly(context)
+            guard let found = self.learning.miniMode(app: params.optionalString("app"), url: try params.string("url")) else { return .null }
+            return .object(["mode": .string(found.label), "confidence": .number(found.confidence), "evidence": .number(found.evidence),
+                            "because": .string(found.because.hasPrefix("app:") ? "app" : "site")])
+        }
+        // Where you usually read this site's links ("glance", "mini", "tab"), or null.
+        register("learning.route") { [unowned self] params, context in
+            try browserOnly(context)
+            guard let found = self.learning.route(url: try params.string("url")) else { return .null }
+            return .object(["to": .string(found.label), "confidence": .number(found.confidence), "evidence": .number(found.evidence)])
         }
         register("learning.commandBoosts") { [unowned self] params, context in
             try browserOnly(context)

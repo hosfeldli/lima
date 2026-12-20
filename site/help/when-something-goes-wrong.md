@@ -10,7 +10,7 @@ If Lima crashes or freezes while it's starting, twice in a row, the next launch 
 - **Turn Back On** restarts Lima with everything on again.
 - **Send Report** opens Report Issue, so you can tell us what happened. You see every line before anything is sent.
 
-Your lock, Censor Mode and the vault keep working in a safe start, and Lima still checks for updates, since the fix may be one.
+The Lock and the vault keep working in a safe start, and Lima still checks for updates, since the fix may be one.
 
 ## An update that doesn't work
 Lima keeps the version you had before each update. If the new one fails to start twice, or keeps freezing in its first days, Lima puts the previous version back by itself and says so. It won't install that update again; a fixed one will come.

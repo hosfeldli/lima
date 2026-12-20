@@ -11,7 +11,7 @@
  * if Mini Lima still isn't on screen in front of you does Lima bounce its
  * Dock icon once and post a notification, "Opened in Mini Lima", that
  * brings it forward; it never silently vanishes. Inside it, a page that
- * joins the open cards slides in on top and the "+1" pulses. Pure, so it's
+ * joins the open ones gets a pill in the pages row, which flashes. Pure, so it's
  * tested in Node. */
 
 /** What to do a moment after a page arrives:

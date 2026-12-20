@@ -6,8 +6,11 @@
  * What teaches it: filing a tab into a folder by hand, moving a tab Cleanup
  * filed somewhere else, undoing a Cleanup that filed by what it learned,
  * choosing a search result or a ⌘K command, coming back to a tab you'd left
- * for a while, bringing pages back from Browsing Rewind, and filing or
- * tagging a note. Private windows never teach it or ask it anything. It
+ * for a while, bringing pages back from Browsing Rewind, filing or tagging
+ * a note, choosing Quick or Keep in Mini Lima (by the app a link came from
+ * and its site), and where you read a site's links: a Glance you read and
+ * closed, a page you kept or saved in Mini Lima, or one you made a full tab
+ * (Glance's Open as Tab, Mini Lima's Open in Lima). Private windows never teach it or ask it anything. It
  * runs only when one of those happens or a screen needs an answer: no
  * timers. What it learned only ranks and places; Folder Rules win, and it
  * never closes, deletes or unloads anything you hadn't already set up. */
@@ -17,6 +20,7 @@ import { LEARNING_PREF, countFiled } from "resource://lima/ui/learning.sys.mjs";
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
   LimaBridge: "resource://lima/LimaBridge.sys.mjs",
+  setTimeout: "resource://gre/modules/Timer.sys.mjs",
   PrivateBrowsingUtils: "resource://gre/modules/PrivateBrowsingUtils.sys.mjs",
   tabURL: "resource://lima/LimaTabs.sys.mjs",
 });
@@ -28,6 +32,11 @@ export const REVISIT_AFTER_MS = 10 * 60_000;
 /** Tabs Cleanup filed by what Lima learned, and where: moving one elsewhere
  * by hand is a correction. */
 const learnedPlace = new WeakMap();
+/** A Glance read this long and then closed teaches "read in Glance". */
+export const GLANCE_READ_MS = 5_000;
+/** Open Glance tabs: when they opened, and the observer that notices one
+ * opened as a full tab (a page's own pop-ups excluded). */
+const glances = new WeakMap();
 /** The last revisit scores the runtime gave, by address. */
 const revisitCache = new Map();
 let synced = null;
@@ -91,7 +100,47 @@ export const LimaLearning = {
       if (/^https?:/.test(url)) record(win, { kind: "revisit", url });
     };
     win.gBrowser.tabContainer.addEventListener("TabSelect", onSelect);
-    win.addEventListener("unload", () => win.gBrowser?.tabContainer?.removeEventListener("TabSelect", onSelect), { once: true });
+    // Where you read a site's links: a Glance you opened (not a page's own
+    // pop-up), read and closed teaches Glance; one you opened as a full tab
+    // teaches the tab. Zen says when a Glance opens and closes; opening it
+    // as a tab only takes its attribute away, which one observer per open
+    // Glance notices.
+    const onGlanceOpen = event => {
+      const tab = event.target;
+      if (!learningEnabled() || !tab?.hasAttribute?.("zen-glance-tab") || glances.has(tab)) return;
+      let popup = false;
+      try { popup = !!tab.linkedBrowser?.browsingContext?.opener; } catch {}
+      if (popup) return;
+      const watch = new win.MutationObserver(() => {
+        if (tab.hasAttribute("zen-glance-tab")) return;
+        watch.disconnect();
+        // Closing takes the attribute away too, just before the tab goes.
+        if (tab.closing || !tab.isConnected || !glances.has(tab)) return;
+        glances.delete(tab);
+        const url = lazy.tabURL(tab) ?? "";
+        if (/^https?:/.test(url)) LimaLearning.routed(win, url, "tab", "glance");
+      });
+      watch.observe(tab, { attributes: true, attributeFilter: ["zen-glance-tab"] });
+      glances.set(tab, { at: Date.now(), watch });
+    };
+    const onGlanceClose = event => {
+      const tab = event.target;
+      const open = glances.get(tab);
+      if (!open) return;
+      glances.delete(tab);
+      open.watch.disconnect();
+      const url = lazy.tabURL(tab) ?? "";
+      if (/^https?:/.test(url) && Date.now() - open.at >= GLANCE_READ_MS) LimaLearning.routed(win, url, "glance");
+    };
+    // On the window: a Glance over an Essential sits outside the tab strip.
+    win.addEventListener("GlanceOpen", onGlanceOpen);
+    win.addEventListener("GlanceClose", onGlanceClose);
+    win.addEventListener("unload", () => {
+      const container = win.gBrowser?.tabContainer;
+      container?.removeEventListener("TabSelect", onSelect);
+      win.removeEventListener("GlanceOpen", onGlanceOpen);
+      win.removeEventListener("GlanceClose", onGlanceClose);
+    }, { once: true });
   },
 
   enabled: learningEnabled,
@@ -178,6 +227,41 @@ export const LimaLearning = {
   /** The scores last fetched (Cleanup's review orders by them, without waiting). */
   cachedRevisits() {
     return learningEnabled() ? Object.fromEntries(revisitCache) : {};
+  },
+
+  /** You chose Quick or Keep in Mini Lima for a page at `url` that came
+   * from `app` ({ bundleId, name }, or null), or put a Quick page away
+   * (`amount` 0.25). `corrected`: Lima had opened it the other way because
+   * of what it learned. */
+  choseMiniMode(win, { app = null, url = "", mode, amount = 1, corrected = false } = {}) {
+    if (!/^https?:/.test(url) || !["quick", "kept"].includes(mode)) return Promise.resolve(null);
+    return record(win, { kind: "miniMode", url, mode, amount, corrected, ...app?.bundleId ? { app: app.bundleId, appName: app.name ?? "" } : {} });
+  },
+
+  /** How to open a Mini Lima page from `app` at `url`: { mode, because } or
+   * null (off, unsure, slow: your setting decides). */
+  async miniMode(url, { app = null, timeout = 300 } = {}) {
+    if (!learningEnabled() || !/^https?:/.test(String(url ?? ""))) return null;
+    try {
+      return await Promise.race([
+        lazy.LimaBridge.request("learning.miniMode", { url, ...app?.bundleId ? { app: app.bundleId } : {} }),
+        new Promise(resolve => lazy.setTimeout(() => resolve(null), timeout)),
+      ]) ?? null;
+    } catch (error) { log(error); return null; }
+  },
+
+  /** You read a page from `url`'s site in `to` ("glance", "mini" or "tab"),
+   * moving it there from `from`. */
+  routed(win, url, to, from = undefined) {
+    if (!/^https?:/.test(String(url ?? ""))) return Promise.resolve(null);
+    return record(win, { kind: "routed", url, to, ...from ? { from } : {} });
+  },
+
+  /** Where you usually read `url`'s site: { to, confidence } or null. */
+  async route(win, url) {
+    if (!learningEnabled() || privateWindow(win) || !/^https?:/.test(String(url ?? ""))) return null;
+    try { return await lazy.LimaBridge.request("learning.route", { url }) ?? null; }
+    catch (error) { log(error); return null; }
   },
 
   /** You ran `command` after typing `query` in ⌘K. */

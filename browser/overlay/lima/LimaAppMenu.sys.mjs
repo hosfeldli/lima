@@ -48,10 +48,10 @@ const log = message => Services.console.logStringMessage(`[lima] app menu: ${mes
 const system = () => Services.scriptSecurityManager.getSystemPrincipal();
 const reducedMotion = win => win.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-/** App Lock or Censor Mode holds the window: nothing behind it opens. */
+/** The Lock holds the window: nothing behind it opens. */
 function held(win) {
   const root = win.document.documentElement;
-  return root.hasAttribute("lima-locked") || root.hasAttribute("lima-censor") || !!lazy.LimaCensor?.on;
+  return root.hasAttribute("lima-censor") || !!lazy.LimaCensor?.on;
 }
 
 /** "⌘T", from the window's <key> (empty when it has none). */
@@ -450,7 +450,7 @@ export const LimaAppMenu = {
     // App Lock or Censor Mode starting: the menu closes with everything else.
     const root = doc.documentElement;
     const observer = new win.MutationObserver(() => { if (held(win)) this.close(win); });
-    observer.observe(root, { attributes: true, attributeFilter: ["lima-locked", "lima-censor"] });
+    observer.observe(root, { attributes: true, attributeFilter: ["lima-censor"] });
     // The zoom shown follows the page while the menu is open (⌘+ included).
     win.addEventListener("FullZoomChange", () => { if (this.isOpen(win)) paintZoom(win); });
     win.addEventListener("unload", () => observer.disconnect(), { once: true });

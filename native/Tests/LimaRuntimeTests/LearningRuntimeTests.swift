@@ -55,3 +55,25 @@ private func result(_ response: BridgeResponse) -> JSONValue? { response.result 
     #expect(meaning.contains { $0["noteId"] == .string(other.id) }, "\(related)")
     #expect(!meaning.contains { $0["title"] == .string("Chocolate cake") })
 }
+
+@Test(.timeLimit(.minutes(1))) func miniLimaAndLinkHabitsAreAskedForOnlyByLimaAndOnlyWhileOn() async throws {
+    let dir = TestEnvironment.freshDirectory()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let runtime = try await Runtime.open(paths: paths(dir))
+    let kept: [String: JSONValue] = ["kind": .string("miniMode"), "app": .string("com.tinyspeck.slackmacgap"), "appName": .string("Slack"),
+                                     "url": .string("https://docs.example.com/a"), "mode": .string("kept")]
+    let glance: [String: JSONValue] = ["kind": .string("routed"), "url": .string("https://www.nytimes.com/a"), "to": .string("glance")]
+    // Off: nothing learned, nothing suggested.
+    #expect(result(await call(runtime, "learning.record", kept))?["learned"] == .bool(false))
+    #expect(result(await call(runtime, "learning.miniMode", ["app": .string("com.tinyspeck.slackmacgap"), "url": .string("https://x.org")])) == .null)
+    _ = await call(runtime, "learning.setEnabled", ["enabled": .bool(true)])
+    for _ in 0..<2 {
+        #expect(result(await call(runtime, "learning.record", kept))?["learned"] == .bool(true))
+        #expect(result(await call(runtime, "learning.record", glance))?["learned"] == .bool(true))
+    }
+    let mode = result(await call(runtime, "learning.miniMode", ["app": .string("com.tinyspeck.slackmacgap"), "url": .string("https://x.org")]))
+    #expect(mode?["mode"] == .string("kept") && mode?["because"] == .string("app"))
+    #expect(result(await call(runtime, "learning.route", ["url": .string("https://nytimes.com/b")]))?["to"] == .string("glance"))
+    #expect(await call(runtime, "learning.route", ["url": .string("https://nytimes.com/b")], origin: .mcp).error?.code == .notAuthorized)
+    #expect(await call(runtime, "learning.miniMode", ["url": .string("https://nytimes.com/b")], origin: .shortcuts).error?.code == .notAuthorized)
+}

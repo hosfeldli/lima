@@ -7,7 +7,7 @@ import { UTILITY_SHORTCUTS, utilityLayout } from "resource://lima-ui/sidebar-app
  *  - The dock above Zen's footer: the now-playing pill (4.x music bar). */
 
 import { folderIconURL, paintFolderColor, paintFolderIcon, setFolderIcon } from "resource://lima/LimaFolderIcons.sys.mjs";
-import { GOOGLE_PREF, googleEnabled, googleEssentialTabs, refreshGoogleEssentials } from "resource://lima/LimaGoogleEssentials.sys.mjs";
+import { GOOGLE_PREF, googleEnabled, googleEssentialTabs, quietGoogleTabs, refreshGoogleEssentials } from "resource://lima/LimaGoogleEssentials.sys.mjs";
 import { isLeaving, popIn, sinkAway } from "resource://lima/LimaMotion.sys.mjs";
 import { LISTEN_PREF, attachMusicNotes, openAudioSettings } from "resource://lima/LimaMusicNotes.sys.mjs";
 import { ask, openSheet, showToast } from "resource://lima/LimaToast.sys.mjs";
@@ -1206,9 +1206,9 @@ function attachServices(win, dock, rail, spotify, hideSpotify) {
     .map(id => [UTILITY_SHORTCUTS[id], extra[id][0], extra[id][1]]),
   // Automations, a tool of its own (round 7).
   ...(!privateMode ? [["Automations", "bolt", () => launch("about:lima?view=automations")]] : []),
-  // Censor Mode (LimaCensor); also ⌘K and ⌃⌘H.
-  lazy.LimaCensor.on ? ["Turn Off Censor Mode…", "eye", () => lazy.LimaCensor.set(false, { win })]
-    : ["Censor Mode", "eye-off", () => lazy.LimaCensor.set(true, { win })]]));
+  // Lock Lima (LimaCensor); also ⌘K and ⌃⌘H.
+  lazy.LimaCensor.on ? ["Unlock Lima…", "lock", () => lazy.LimaCensor.set(false, { win })]
+    : ["Lock Lima", "lock", () => lazy.LimaCensor.set(true, { win })]]));
   history.setAttribute("aria-haspopup", "menu");
   more.setAttribute("aria-haspopup", "menu");
   const extra = {
@@ -1378,6 +1378,8 @@ function attachServices(win, dock, rail, spotify, hideSpotify) {
       paint();
     } finally { readingTabs = false; }
   }
+  // Gmail and Calendar tabs you aren't on never pull you to them.
+  quietGoogleTabs(win);
   const tabEvents = ["TabSelect", "TabOpen", "TabClose", "TabAttrModified", "SSTabRestored"];
   let refreshTimer;
   const scheduleTabs = () => {

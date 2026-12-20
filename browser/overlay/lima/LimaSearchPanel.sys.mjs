@@ -2315,8 +2315,8 @@ export const LimaSearchPanel = {
   TARGETS,
 
   open(win, initial = "", options = {}) {
-    // Never over the lock screen (LimaAppLock), at startup or otherwise.
-    if (win.document.documentElement.hasAttribute("lima-locked")) return;
+    // Never over the Lock (LimaCensor), at startup or otherwise.
+    if (win.document.documentElement.hasAttribute("lima-censor")) return;
     if (!panels.has(win)) panels.set(win, new Panel(win));
     panels.get(win).open(initial, options);
   },

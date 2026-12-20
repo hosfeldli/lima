@@ -3,13 +3,15 @@ import LimaProtocol
 import LimaStorage
 import LocalAuthentication
 
-/// "Require a PIN to open Lima" (Settings → Privacy & Security). The
-/// browser draws the lock screen; the runtime keeps the PIN's hash, counts
-/// wrong tries, and refuses connected apps (MCP) while Lima is locked.
+/// Lima's one Lock (Settings → Privacy & Security → Lock). The browser
+/// draws the lock (the blur and the PIN card, LimaCensor); the runtime keeps
+/// the PIN's hash, counts wrong tries, keeps whether Lima is locked
+/// (`security.censor`, which survives a restart) and refuses connected apps
+/// (MCP) and Shortcuts while Lima is locked.
 ///
-/// Lima starts locked whenever a PIN is set, and locks again when its last
-/// window closes, so an app connected over MCP can't use Lima while you're
-/// away from it.
+/// With "Lock when Lima opens" Lima starts locked, and locks again when its
+/// last window closes, so an app connected over MCP can't use Lima while
+/// you're away from it.
 final class AppLock: @unchecked Sendable {
     private let lock = NSLock()
     private var locked = false
@@ -19,10 +21,10 @@ final class AppLock: @unchecked Sendable {
 
     static let pinID = "security.pin"
     static let lockoutID = "security.pinLockout"
-    /// Whether Censor Mode is on. The browser's `lima.censor.on` pref only
-    /// mirrors it; this record turns off only after the right PIN or the
-    /// browser's Touch ID / Mac password check, so editing prefs (about:config
-    /// or prefs.js) can't turn Censor Mode off.
+    /// Whether Lima is locked now (the record from Censor Mode, which became
+    /// the Lock). The browser's `lima.censor.on` pref only mirrors it; this
+    /// record turns off only after the right PIN or the unlock card's check,
+    /// so editing prefs (about:config or prefs.js) can't unlock Lima.
     static let censorID = "security.censor"
 
     /// Whether this Mac can use Touch ID (no prompt).
@@ -67,6 +69,8 @@ extension Runtime {
         // So does the vault (the browser sealed it as its windows closed).
         await vaultState.set(nil)
         if let record = await pinRecord(), record.locksOnOpen { appLock.set(true) }
+        // Locked when Lima last closed: still locked.
+        if await censorRecord()?.on == true { appLock.set(true) }
     }
 
     func lockStatus(_ record: PINRecord?, _ lockout: PINLockout) -> JSONValue {
@@ -222,9 +226,11 @@ extension Runtime {
             let resume = await markUnlocked()
             return lockStatus(await pinRecord(), PINLockout()).withResume(resume)
         }
-        // Censor Mode: on needs nothing; off needs the PIN (counted like any
-        // other try) or the browser's Touch ID / Mac password check
-        // (`deviceOwner`), the only way when no PIN is set.
+        // The Lock: on needs nothing (and connected apps wait from then);
+        // off is unlocking, and needs the PIN (counted like any other try)
+        // or the unlock card's grant (`deviceOwner` only where the card
+        // couldn't show), the only way when no PIN is set. Unlocking starts
+        // a session, as `security.lock.verify` does.
         register("security.censor.status") { [unowned self] _, context in
             try Runtime.requireLocalSettings(context)
             return censorStatus(await censorRecord())
@@ -233,6 +239,8 @@ extension Runtime {
             try Runtime.requireLocalSettings(context)
             if params.bool("on", default: false) {
                 try await store.put(CensorRecord(on: true), collection: "settings", id: AppLock.censorID)
+                appLock.set(true)
+                await forgetResume()
                 return censorStatus(CensorRecord(on: true))
             }
             // Off already, or never saved: nothing to guard.
@@ -242,7 +250,7 @@ extension Runtime {
             }
             var extra: [String: JSONValue] = [:]
             if Self.claimsOwner(params) {
-                try requireOwner(params, for: [.censor])
+                try requireOwner(params, for: [.censor, .unlock])
                 try await store.put(PINLockout(), collection: "settings", id: AppLock.lockoutID)
             } else {
                 guard let record = await pinRecord() else {
@@ -254,7 +262,8 @@ extension Runtime {
                 extra = tried
             }
             try await store.put(CensorRecord(on: false), collection: "settings", id: AppLock.censorID)
-            return censorStatus(CensorRecord(on: false), extra: extra.merging(["ok": .bool(true)]) { _, new in new })
+            let resume = await markUnlocked()
+            return censorStatus(CensorRecord(on: false), extra: extra.merging(["ok": .bool(true)]) { _, new in new }).withResume(resume)
         }
         register("security.lock.disable") { [unowned self] params, context in
             try Runtime.requireLocalSettings(context)

@@ -5,9 +5,9 @@
  *
  * The chip says which app the link came from; the site name stands for the
  * address (the whole of it on click or ⌘L). Back, forward and reload appear
- * once you've navigated inside the card. Pages that arrive while one is open
- * stack as cards: the newest on top, the one before it peeking above with
- * "+1"; click the peek to fan them out. The hint line shows the keys for the
+ * once you've navigated inside the card. With two or more pages, a row of
+ * page pills sits under the header: every page, the one you're on lit,
+ * picked with a click, ⌘1–9 or ⌃Tab. The hint line shows the keys for the
  * first few times you use Mini Lima. Quick or Kept is always visible: a
  * Quick card goes with Esc or a click elsewhere, a Kept one stays. */
 
@@ -40,11 +40,36 @@ export function navShown({ canGoBack = false, canGoForward = false } = {}) {
   return !!(canGoBack || canGoForward);
 }
 
-/** The card stack for `count` pages: how many peek above the top card (at
- * most two) and the badge on the first ("+1", "+2"…). */
-export function stackView(count) {
-  const others = Math.max(0, Number(count) - 1 || 0);
-  return { peeks: Math.min(2, others), badge: others ? `+${others}` : "" };
+/** The pages row for `count` pages: shown from two, with what it reads to
+ * VoiceOver ("2 pages"). */
+export function pagesView(count) {
+  const n = Math.max(0, Number(count) || 0);
+  return { shown: n > 1, label: n === 1 ? "1 page" : `${n} pages` };
+}
+
+/** The page `delta` steps from `index` among `count`, wrapping round
+ * (⌃Tab, ⌃⇧Tab, the arrow keys in the row). */
+export function stepPage(index, count, delta) {
+  const n = Math.max(0, Number(count) || 0);
+  if (!n) return -1;
+  const from = Math.min(n - 1, Math.max(0, Number(index) || 0));
+  return ((from + Number(delta || 0)) % n + n) % n;
+}
+
+/** ⌘1–⌘8 pick that page and ⌘9 the last, as in a main window; -1 for none. */
+export function pageForDigit(digit, count) {
+  const d = Number(digit), n = Math.max(0, Number(count) || 0);
+  if (!Number.isInteger(d) || d < 1 || d > 9 || !n) return -1;
+  if (d === 9) return n - 1;
+  return d <= n ? d - 1 : -1;
+}
+
+/** A pill's tooltip: the title, the site and its key ("⌘2"). */
+export function pageTooltip({ title = "", spec = "", index = 0, count = 1 } = {}) {
+  const site = siteName(spec);
+  const name = String(title ?? "").trim() || site || "Page";
+  const key = index < 8 ? `⌘${index + 1}` : index === count - 1 ? "⌘9" : "";
+  return [name, site && site !== name ? site : "", key].filter(Boolean).join(" · ");
 }
 
 /** The key hints for the `uses`-th Mini Lima (counting from 0); none once
@@ -55,21 +80,48 @@ export function keyHints(uses, { enabled = true, limit = HINT_USES } = {}) {
 
 const KEPT_BECAUSE = {
   you: "Kept: it stays until you close it (⌘W).",
+  learned: "Kept because you usually keep these pages: it stays until you close it (⌘W). Quick lets it go.",
   typing: "Kept because you typed in the page: it stays until you close it (⌘W).",
   media: "Kept because it's playing: it stays until you close it (⌘W).",
   download: "Kept while a download finishes: it stays until you close it (⌘W).",
   popup: "Kept while its sign-in window is open: it stays until you close it (⌘W).",
 };
 
-/** The Quick/Keep switch: which half is on and what it says. */
-export function modeView(mode = "quick", reason = "") {
+/** The Quick/Keep switch: which half is on and what it says. `app`: the
+ * app the page came from, for "you usually keep pages from Slack". */
+export function modeView(mode = "quick", reason = "", { app = "" } = {}) {
   const kept = mode === "kept";
+  const from = String(app ?? "").trim();
+  const learned = from ? `Kept because you usually keep pages from ${from}: it stays until you close it (⌘W). Quick lets it go.` : KEPT_BECAUSE.learned;
   return {
     kept,
     quickTitle: "Quick: Esc or clicking elsewhere puts it away (it waits in Browsing Rewind)",
     keepLabel: kept ? "Kept" : "Keep",
-    keepTitle: kept ? KEPT_BECAUSE[reason] ?? KEPT_BECAUSE.you : "Keep this page open until you close it",
+    keepTitle: kept ? (reason === "learned" ? learned : KEPT_BECAUSE[reason] ?? KEPT_BECAUSE.you) : "Keep this page open until you close it",
   };
+}
+
+/** How a Mini Lima page opens: your setting, except that on-device learning
+ * (`learned`: { mode } from LimaLearning, or null) may open it Kept when
+ * you usually keep pages from that app or site. Learning never opens a page
+ * Quick against a Kept setting, since Quick can put a page away: it only
+ * ever keeps more. Returns { mode, keptBy }. */
+export function openingMode({ keptByDefault = false, learned = null } = {}) {
+  if (keptByDefault) return { mode: "kept", keptBy: "you" };
+  if (learned?.mode === "kept") return { mode: "kept", keptBy: "learned" };
+  return { mode: "quick", keptBy: "" };
+}
+
+/** What a Quick/Keep choice teaches LimaLearning, or null. `from`: the
+ * state before ({ mode, keptBy }); `to`: the mode you chose; `how`:
+ * "switch" (you clicked Quick or Keep) or "dismissed" (Esc on a Quick
+ * page). Only your own choices teach: keeping by itself (typing, media, a
+ * download) doesn't. */
+export function modeLesson(from = {}, to, how = "switch") {
+  if (how === "dismissed") return from.mode === "quick" ? { mode: "quick", amount: 0.25, corrected: false } : null;
+  if (to !== "quick" && to !== "kept") return null;
+  if (from.mode === to) return null;
+  return { mode: to, amount: 1, corrected: from.keptBy === "learned" && to === "quick" };
 }
 
 /** The note when a page arrives in a Mini Lima that's already open. A page
@@ -77,27 +129,6 @@ export function modeView(mode = "quick", reason = "") {
 export function joinedHint({ app = "" } = {}) {
   const from = String(app ?? "").trim();
   return from ? `New page from ${from}` : "New page";
-}
-
-/** Fanned-out cards: up to five abreast, centred, the outer ones turned a
- * little like a hand of cards. Returns [{ x, y, rotate }] (card centres,
- * relative to the middle of the area) for `count` cards in `width`. */
-export function fanLayout(count, width, { card = 220, gap = 16, perRow = 5, rowHeight = 210 } = {}) {
-  const n = Math.max(0, Number(count) || 0);
-  const columns = Math.max(1, Math.min(perRow, n, Math.floor((Math.max(width, card) + gap) / (card + gap))));
-  const rows = Math.ceil(n / columns);
-  return Array.from({ length: n }, (_, index) => {
-    const row = Math.floor(index / columns);
-    const inRow = row === rows - 1 ? n - row * columns : columns;
-    const column = index - row * columns;
-    const middle = (inRow - 1) / 2;
-    const offset = column - middle;
-    return {
-      x: Math.round(offset * (card + gap)),
-      y: Math.round((row - (rows - 1) / 2) * rowHeight + Math.abs(offset) * 6),
-      rotate: inRow > 1 ? Math.round(offset * 3 * 10) / 10 : 0,
-    };
-  });
 }
 
 /** Where pages a Mini Lima from another app was dismissed with go: the

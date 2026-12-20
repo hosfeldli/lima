@@ -229,7 +229,7 @@ def capture(app: Path, theme: str, out: Path):
                 time.sleep(0.5)
                 shot = send("WebDriver:TakeScreenshot", {"full": False})["value"]
                 (out / f"{name}-{theme}.png").write_bytes(base64.b64decode(shot))
-            # Mini Lima: two pages from Slack stacked as cards, Quick, with
+            # Mini Lima: two pages from Slack in its pages row, Quick, with
             # the key hints line it shows the first few times.
             base = f"http://127.0.0.1:{pages.server_address[1]}"
             chrome(f"""

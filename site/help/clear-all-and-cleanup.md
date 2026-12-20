@@ -22,7 +22,7 @@ Click the **broom** for a one-click tidy. It:
 - groups two or more related tabs under a sensible name, such as the site ("YouTube") or a topic ("News"), and folds the new groups closed;
 - puts tabs that fit no site or topic with the group they're most like, or gathers them by meaning under a word their titles share ("Lisbon");
 - removes empty groups;
-- files tabs into folders whose [Folder Rules](/help/tabs-and-folders) you turned on.
+- files tabs into folders whose [Folder Rules](/help/tabs-and-folders) you turned on. A page that's already in the folder isn't filed twice: the loose copy closes as a duplicate.
 
 Cleanup never moves tabs you arranged by hand, and it leaves tabs that fit nowhere where they are. When it's done, one message says what happened, for example "21 tabs in 7 groups · 9 tabs closed", and **Undo** puts everything back exactly. A new group's row glows lime twice as it appears, so you can see where your tabs went.
 
@@ -58,4 +58,4 @@ Nothing changes until you approve it. Every approval shows a message with **Undo
 ## Grouping by meaning
 To group tabs by what they're about, Cleanup compares their titles and addresses with your Mac's own on-device language model (Apple's), on your Mac only. It isn't generative AI: group names are always words from your tabs' titles or the names of their sites. Nothing is sent anywhere or kept, and private windows are never looked at. To group by sites and shared words only, turn off **Group tabs by meaning** in Settings → Organization → Advanced.
 
-With **Learn from how I organize** on (Settings → Privacy & Security, off until you turn it on), the broom also files tabs the way you do. Move a tab into one of your folders (drag it, or right-click → Move to Folder) and the next Cleanup puts similar tabs (from the same site, or with the same words in their titles) there too, after your Folder Rules, which always win. If it gets one wrong, move the tab or Undo the Cleanup and it learns from that. It never makes folders, files into live folders or closes anything. See [Privacy](/help/privacy).
+With **Learn from how I organize** on (Settings → Privacy & Security, off until you turn it on), the broom also files tabs the way you do. Move a tab into one of your folders (drag it, or right-click → Move to Folder) and the next Cleanup puts similar tabs (from the same site, or with the same words in their titles) there too, after your Folder Rules, which always win. If it gets one wrong, move the tab or Undo the Cleanup and it learns from that. It never makes folders or files into live folders, and the only tab it closes is a loose copy of a page already in the folder it would go to. See [Privacy](/help/privacy).
