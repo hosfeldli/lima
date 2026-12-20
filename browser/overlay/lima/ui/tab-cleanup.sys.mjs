@@ -301,7 +301,7 @@ export function analyze(tabs, { now = Date.now(), inactiveDays = INACTIVE_DAYS, 
     const kept = keptCopies.get(key);
     if (kept) {
       return group.map(tab => take(tab, { action: "close", keepTabId: kept.id,
-        reason: kept.selected ? "The copy you're on stays open" : kept.folder ? `Already open in ${kept.folder}` : kept.essential ? "Already open in Essentials" : "Already open as a pinned tab" }));
+        reason: kept.selected ? "The copy you're on stays open" : kept.folder ? `Already open in ${kept.folder}` : kept.essential ? "Already on the Shelf" : "Already open as a pinned tab" }));
     }
     if (group.length < 2) return [];
     const [keep, ...rest] = [...group].sort((a, b) => (b.selected - a.selected) || (b.lastAccessed || 0) - (a.lastAccessed || 0));

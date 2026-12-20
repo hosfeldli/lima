@@ -687,6 +687,7 @@ function installBuiltins() {
   });
   // Snooze's choices and its list (LimaSnooze).
   try { registerCommands(lazy.LimaSnooze.commands()); } catch (error) { Services.console.logStringMessage(`[lima] snooze commands: ${error}`); }
+  try { registerCommands(ChromeUtils.importESModule("resource://lima/LimaShelf.sys.mjs").LimaShelf.commands()); } catch (error) { Services.console.logStringMessage(`[lima] shelf commands: ${error}`); }
   registerCommands(formatterCommands());
   registerCommands(readingCommands());
   // Focus sessions (LimaFocus) and ad blocking's switches (LimaAdBlock).

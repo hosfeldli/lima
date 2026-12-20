@@ -84,7 +84,7 @@ export function syncSettings() {
   });
   paint();
   return [
-    el("p", { class: "muted", text: "Through iCloud Drive, sealed with a code only your Macs know: Apple sees only encrypted data. Each record keeps the latest change; lists like Essentials merge. Cookies, site data, sign-ins and security settings never sync." }),
+    el("p", { class: "muted", text: "Through iCloud Drive, sealed with a code only your Macs know: Apple sees only encrypted data. Each record keeps the latest change; lists like the Shelf merge. Cookies, site data, sign-ins and security settings never sync." }),
     status, codeRow, pairRow,
     el("h3", { class: "sync-heading", text: "What syncs" }), kinds,
     el("div", { class: "row" }, syncNow),

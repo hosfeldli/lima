@@ -70,6 +70,48 @@ const done = arguments[arguments.length - 1];
   result.folder = space.pinnedTabsContainer.contains(folder) && !LimaZen.temporaryGroups(window).includes(folder);
   gBrowser.removeTabs([tab, other], { animate: false });
   try { await folder.delete(); } catch {}
+  // The Shelf (Zen's Essentials): its tiles in order, moved the way Zen's
+  // drag moves them, rows and sorting (LimaShelf), each with Undo.
+  const { LimaShelf } = ChromeUtils.importESModule("resource://lima/LimaShelf.sys.mjs");
+  const tile = (path, title) => {
+    const made = gBrowser.addTab(`https://${path}/`, { triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal(),
+      inBackground: true, createLazyBrowser: true, lazyTabTitle: title });
+    gZenPinnedTabManager.addToEssentials(made);
+    return made;
+  };
+  const before = LimaZen.essentialTabs(window).length;
+  const [c, a, b] = [tile("c.example", "Charlie"), tile("a.example", "Alpha"), tile("b.example", "Bravo")];
+  await wait(400);
+  const shelf = () => LimaZen.essentialTabs(window).slice(before).map(item => item.label);
+  result.shelf = !!LimaZen.essentialsSection(window) && JSON.stringify(shelf()) === JSON.stringify(["Charlie", "Alpha", "Bravo"]);
+  result.shelfMove = LimaZen.moveEssential(window, b, c) && JSON.stringify(shelf()) === JSON.stringify(["Bravo", "Charlie", "Alpha"])
+    && LimaZen.moveEssential(window, b, null) && shelf().at(-1) === "Bravo" && !LimaZen.moveEssential(window, b, b);
+  const sorted = LimaShelf.sort(window, "name");
+  await wait(200);
+  const names = shelf();
+  result.shelfSort = sorted && names.indexOf("Alpha") < names.indexOf("Bravo") && names.indexOf("Bravo") < names.indexOf("Charlie");
+  const undo = [...document.querySelectorAll("#lima-toasts .lima-toast")].find(node => node.textContent.includes("Shelf sorted"))?.querySelector(".lima-toast-undo");
+  undo?.click();
+  await wait(300);
+  result.shelfUndo = !!undo && JSON.stringify(shelf()) === JSON.stringify(["Charlie", "Alpha", "Bravo"]);
+  // A row from Alpha: it begins a new line of the grid, and a sort keeps the rows.
+  result.shelfRow = LimaShelf.toggleRow(window, a) && a.hasAttribute("lima-shelf-row") && LimaShelf.rowStart(a)
+    && getComputedStyle(a).gridColumnStart === "1";
+  LimaShelf.sort(window, "name");
+  await wait(200);
+  const tiles = LimaShelf.tiles(window).slice(before);
+  result.shelfRowsKept = tiles.map(item => item.title).join() === "Charlie,Alpha,Bravo" && tiles[1].rowStart;
+  // The tab menu offers Arrange Shelf on a tile only.
+  const menu = document.getElementById("tabContextMenu");
+  TabContextMenu.contextTab = a;
+  menu.dispatchEvent(new Event("popupshowing"));
+  result.shelfMenu = !document.getElementById("lima-tabctx-shelf").hidden && document.getElementById("lima-tabctx-shelf-row").getAttribute("label") === "Join the Row Above";
+  const plain = gBrowser.addTab("https://example.net/", { triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal(), inBackground: true, createLazyBrowser: true });
+  TabContextMenu.contextTab = plain;
+  menu.dispatchEvent(new Event("popupshowing"));
+  result.shelfMenuOnlyTiles = document.getElementById("lima-tabctx-shelf").hidden;
+  for (const item of [a, b, c]) gZenPinnedTabManager.removeEssentials(item);
+  gBrowser.removeTabs([a, b, c, plain], { animate: false });
   return result;
 })().then(done, error => done({ error: `${error}\n${error.stack}` }));
 """

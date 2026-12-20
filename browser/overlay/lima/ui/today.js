@@ -78,7 +78,7 @@ function meetingsView(data) {
   }));
   const rows = [...list(today), ...list(tomorrow, "Tomorrow")];
   const source = data.google.enabled && !data.google.calendar && !data.calendarApp.on
-    ? el("p", { class: "muted today-source" }, "Open Google Calendar in a tab (an Essential works best) and its meetings appear here. ",
+    ? el("p", { class: "muted today-source" }, "Open Google Calendar in a tab (a Shelf tile works best) and its meetings appear here. ",
       el("a", { href: "#", onclick: event => { event.preventDefault(); open("https://calendar.google.com/calendar/u/0/r"); } }, "Open Calendar"))
     : data.calendarApp.error ? el("p", { class: "muted today-source", text: data.calendarApp.error }) : null;
   return el("div", {},
@@ -95,7 +95,7 @@ function mailView(data) {
   const mail = google.mail;
   const inbox = `https://mail.google.com/mail/u/${mail?.account ?? 0}/#inbox`;
   if (!mail) {
-    return el("p", { class: "muted today-empty" }, "Open Gmail in a tab (an Essential works best) and your unread mail appears here. ",
+    return el("p", { class: "muted today-empty" }, "Open Gmail in a tab (a Shelf tile works best) and your unread mail appears here. ",
       el("a", { href: "#", onclick: event => { event.preventDefault(); open(inbox); } }, "Open Gmail"));
   }
   const previews = (mail.previews ?? []).slice(0, 4);
@@ -420,7 +420,7 @@ export function googleSettings() {
       const latest = state.googleLatest?.[service];
       const tab = state.googleTabs?.[service];
       const words = !state.google ? "Off" : latest ? `${service === "mail" ? `${latest.unread ?? 0} unread` : `${latest.meetings ?? 0} upcoming`} · read ${relativeTime(latest.at)}`
-        : tab ? "Reading from your open tab…" : `Open ${name} in a tab, or keep it as an Essential`;
+        : tab ? "Reading from your open tab…" : `Open ${name} in a tab, or keep it on the Shelf`;
       return el("div", { class: "settings-link-row" }, el("span", {}, el("strong", { text: name }), el("small", { class: "muted", text: words })),
         state.google ? el("button", { type: "button", class: "ghost", onclick: () => open(url) }, "Open…") : null);
     };

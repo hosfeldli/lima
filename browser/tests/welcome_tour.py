@@ -308,7 +308,7 @@ def main():
             tried = chrome(TRY_IT)
             expect("Try It opens Lima Search over the tour", tried["searchOpen"] and tried["tourHidden"] and tried["rows"] > 0, tried)
             expect("closing it carries the tour on to the sidebar", tried["resumed"], tried["state"])
-            expect("Essentials, pinned tabs and folders, in two lines", len(tried["lines"]) == 2 and "Essentials" in tried["lines"][0], tried["lines"])
+            expect("Essentials, pinned tabs and folders, in two lines", len(tried["lines"]) == 2 and "Shelf" in tried["lines"][0], tried["lines"])
             expect("trying Lima Search ticked it off", "search" in (tried["state"] or {}).get("done", []), tried["state"])
             expect("no Essentials or pinned tabs yet: it points at the tab list", tried["anchor"] == "tabs", tried["anchor"])
             expect("the callout glides to the next control", tried["glide"] and tried["transition"] not in ("0s", ""), (tried["glide"], tried["transition"]))

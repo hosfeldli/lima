@@ -13,7 +13,7 @@ Lima needs a Mac with Apple Silicon and macOS 14 or later.
 ## Find your way around
 Lima looks and works like Zen, the browser it's built on. Everything lives in the sidebar on the left:
 
-- **Essentials** at the top: a few sites you always want, as small tiles.
+- **The Shelf** at the top: a few sites you always want, as small tiles (Zen calls it Essentials).
 - **Pinned tabs and folders**: tabs you keep.
 - **Tabs**: temporary tabs, with the Cleanup broom and **Clear All** on their header.
 - The **utility bar** at the bottom: Notes, Downloads, History and More.

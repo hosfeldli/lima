@@ -25,4 +25,4 @@ Once a day, while you're away from your Mac, Lima removes things it no longer ne
 It never removes tabs, notes, bookmarks, history, sign-ins, saved sessions or backups. Settings → Data & Backup → **Storage cleanup** shows how much space the last cleanup reclaimed and the total so far. Click **Clean Up Now** to run it at once, or turn off **Clean up automatically**.
 
 ## Sync
-To have your Notebook, folders, Essentials, pinned tabs and settings on your other Macs, see [Sync between your Macs](/help/sync).
+To have your Notebook, folders, the Shelf, pinned tabs and settings on your other Macs, see [Sync between your Macs](/help/sync).

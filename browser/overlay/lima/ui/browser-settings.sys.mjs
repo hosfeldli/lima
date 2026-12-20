@@ -55,7 +55,7 @@ const search = { section: "browsing", card: "Search engine", from: F };
 const addressField = { section: "browsing", card: "Zen's address field", advanced: true, from: F };
 const containers = { section: "browsing", card: "Containers", advanced: true, from: F };
 const passwords = { section: "browsing", card: "Passwords and forms", advanced: true, from: F };
-const pinned = { section: "organization", card: "Pinned tabs, Essentials and windows", advanced: true, from: Z };
+const pinned = { section: "organization", card: "Pinned tabs, the Shelf and windows", advanced: true, from: Z };
 const keys = { section: "shortcuts", card: "Page shortcuts", advanced: true, from: Z };
 const tracking = { section: "privacy", card: "Tracking protection", advanced: true, from: F };
 const privacyWeb = { section: "privacy", card: "What sites are told", from: F };
@@ -136,8 +136,8 @@ export const BROWSER_SETTINGS = [
   bool("warn-many-tabs", "browser.tabs.warnOnOpen", "Confirm Before Opening Many Tabs", "Ask before opening a lot of tabs at once", tabsMore, { default: true }),
   bool("ctrl-tab-recent", "browser.ctrlTab.sortByRecentlyUsed", "⌃Tab Goes Through Recently Used Tabs", "Firefox's order; Lima's held ⌃Tab switcher is in Browsing → Advanced", tabsMore, { aliases: ["ctrl tab order"] }),
   bool("ctrl-tab-skip-unloaded", "zen.tabs.ctrl-tab.ignore-pending-tabs", "⌃Tab Skips Unloaded Tabs", "Tabs that are asleep aren't included", zenTabs, { aliases: ["ctrl tab"] }),
-  bool("ctrl-tab-skip-essentials", "zen.tabs.ctrl-tab.ignore-essential-tabs", "⌃Tab Skips Essentials", "Essentials aren't included", zenTabs, { aliases: ["ctrl tab"] }),
-  bool("glance-essential-links", "zen.glance.open-essential-external-links", "Links from Essentials Open in Glance", "A link to another site from an Essential opens in Glance", zenTabs, { default: true, aliases: ["glance", "essentials"] }),
+  bool("ctrl-tab-skip-essentials", "zen.tabs.ctrl-tab.ignore-essential-tabs", "⌃Tab Skips the Shelf", "Shelf tiles aren't included", zenTabs, { aliases: ["ctrl tab", "essentials"] }),
+  bool("glance-essential-links", "zen.glance.open-essential-external-links", "Links from the Shelf Open in Glance", "A link to another site from a Shelf tile opens in Glance", zenTabs, { default: true, aliases: ["glance", "essentials"] }),
   // Browsing → Scrolling and keyboard (Advanced)
   bool("smooth-scrolling", "general.smoothScroll", "Smooth Scrolling", "Pages glide when you scroll with keys", scrolling, { default: true, aliases: ["scroll"] }),
   bool("autoscroll", "general.autoScroll", "Autoscrolling", "Middle-click and move the mouse to scroll", scrolling, { aliases: ["middle click"] }),
@@ -194,9 +194,9 @@ export const BROWSER_SETTINGS = [
   bool("cards-need-auth", "extensions.formautofill.creditCards.os-auth.locked.enabled", "Ask for Your Mac's Password to Fill Cards", "Touch ID or your Mac's password before a saved card fills", passwords, { aliases: ["credit cards", "payment"] }),
   bool("proxy-autologin", "signon.autologin.proxy", "Sign In to Proxies Without Asking", "Use a saved proxy password without asking", passwords),
 
-  // Organization → Pinned tabs, Essentials and windows (Advanced, Zen)
+  // Organization → Pinned tabs, the Shelf and windows (Advanced, Zen)
   bool("pinned-reset", "zen.pinned-tab-manager.restore-pinned-tabs-to-pinned-url", "Pinned Tabs Return to Their Page", "When Lima opens, pinned tabs go back to the page you pinned", pinned, { aliases: ["pinned tabs"] }),
-  bool("separate-essentials", "zen.workspaces.separate-essentials", "Separate Essentials for Each Space", "Each space keeps its own Essentials (takes effect when Lima restarts)", pinned, { aliases: ["essentials", "spaces"] }),
+  bool("separate-essentials", "zen.workspaces.separate-essentials", "Separate Shelf for Each Space", "Each space keeps its own Shelf (takes effect when Lima restarts)", pinned, { aliases: ["essentials", "spaces"] }),
   bool("sync-pinned-only", "zen.window-sync.sync-only-pinned-tabs", "Share Only Pinned Tabs Between Windows", "Other tabs stay in their own window (takes effect when Lima restarts)", pinned, { aliases: ["window sync"] }),
 
   // Shortcuts → Page shortcuts (Advanced, Zen)

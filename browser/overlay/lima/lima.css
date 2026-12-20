@@ -2006,3 +2006,7 @@
 /* Lima's folder icons in Zen's icon picker (LimaFolderIcons.offerLimaIcons):
    the 16 px line set, drawn in the picker's ink. */
 #PanelUI-zen-emojis-picker-svgs > .lima-picker-icon { -moz-context-properties: stroke; stroke: currentColor; }
+
+/* The Shelf (Zen's Essentials, LimaShelf): a tile that starts a row begins
+   a new line of the grid, so tiles group into rows. */
+.zen-essentials-container > .tabbrowser-tab[zen-essential][lima-shelf-row] { grid-column-start: 1; }
