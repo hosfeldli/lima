@@ -70,6 +70,8 @@ function timerDial() {
       const fraction = total > 0 ? Math.max(0, Math.min(1, ms / total)) : 0;
       arc.setAttribute("stroke-dasharray", `${fraction * 100} 100`);
       face.textContent = label;
+      // "1:00:00" is wider than "12:00": a smaller face keeps it inside the dial.
+      face.toggleAttribute("data-long", label.length > 5);
       node.setAttribute("aria-label", `Timer, ${label}`);
     },
   };

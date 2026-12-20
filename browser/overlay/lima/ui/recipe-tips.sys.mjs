@@ -184,12 +184,19 @@ export function stepHints(recipe, index, { sequence = null, done = [] } = {}) {
   // What to look for.
   const until = text.match(UNTIL)?.[1]?.replace(/\s*,.*$/, "").trim();
   if (until && !/^(the|it|they)\s+(is|are)\s+(done|ready)$/i.test(until)) hints.push({ kind: "look", text: `Look for: ${until}.` });
-  // Heat the oven ahead of a bake a few steps on.
-  if (!/\b(preheat|heat the oven|oven to)\b/i.test(text)) {
-    const before = order.slice(0, position + 1).some(at => /\b(preheat|heat the oven|oven to)\b/i.test(steps[at]?.text ?? ""));
+  // Heat the oven ahead of a bake a few steps on, unless a step says when
+  // (that step heats it) or a long wait comes first (a rise, a night's chill).
+  const HEATS = /\b(preheat|heat the oven|oven to)\b/i;
+  if (!HEATS.test(text)) {
+    const before = order.slice(0, position + 1).some(at => HEATS.test(steps[at]?.text ?? ""));
     const later = order.slice(position + 1, position + 4).find(at => /\b(bake|oven|roast)\b/i.test(steps[at]?.text ?? ""));
-    const temperature = later != null ? ovenTemperature(steps[later].text) : null;
-    if (!before && later != null && temperature) hints.push({ kind: "ahead", text: `Heat the oven to ${temperature.written === "F" ? `${temperature.fahrenheit}°F` : `${temperature.celsius}°C`} now: step ${order.indexOf(later) + 1} bakes.` });
+    const temperature = later != null && !HEATS.test(steps[later].text) ? ovenTemperature(steps[later].text) : null;
+    const waits = later != null && order.slice(position, order.indexOf(later)).some(at => {
+      const own = stepTimers(steps[at]?.text ?? "").filter(timer => timer.passive).reduce((sum, timer) => sum + (timer.max ?? timer.minutes), 0);
+      const guess = own ? 0 : typicalTimer(steps[at]?.text ?? "")?.passive ? typicalTimer(steps[at].text).minutes : 0;
+      return own + guess >= 30 || /\bovernight\b/i.test(steps[at]?.text ?? "");
+    });
+    if (!before && temperature && !waits) hints.push({ kind: "ahead", text: `Heat the oven to ${temperature.written === "F" ? `${temperature.fahrenheit}°F` : `${temperature.celsius}°C`} now: step ${order.indexOf(later) + 1} bakes.` });
   }
   // What it uses.
   const uses = (recipe.ingredients ?? []).filter(item => item.kind !== "group" && item.name).filter(item => {

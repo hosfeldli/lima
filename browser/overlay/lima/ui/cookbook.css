@@ -117,15 +117,14 @@ main.cookbook {
   gap: 14px;
   backface-visibility: hidden;
 }
+/* At the foot of the page, after everything on it (a long page scrolls to it). */
 .cookbook-page-number {
-  position: absolute;
-  bottom: 14px;
-  margin: 0;
+  margin: auto 0 -26px;
+  padding-top: 8px;
   font: italic 13px var(--lima-book-serif);
   color: var(--lima-book-quiet);
 }
-.cookbook-left .cookbook-page-number { left: var(--page-pad-side); }
-.cookbook-right .cookbook-page-number { right: var(--page-pad-side); }
+.cookbook-right .cookbook-page-number { align-self: flex-end; }
 
 /* ---------- Type ---------- */
 .cookbook-label {
@@ -195,7 +194,7 @@ main.cookbook {
 .cookbook-chapter:focus-visible, .cookbook-hit:focus-visible, .cookbook-card:focus-visible, .cookbook-now:focus-visible { box-shadow: var(--lima-focus-ring); }
 .cookbook-chapter-name { font: 18px/1.3 var(--lima-book-serif); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .cookbook-hit-why { font: italic 13px var(--lima-book-serif); color: var(--lima-book-quiet); }
-.cookbook-leader { flex: 1; min-width: 20px; align-self: baseline; border-bottom: 2px dotted var(--lima-book-leader); translate: 0 -4px; }
+.cookbook-leader { flex: 1; min-width: 20px; align-self: center; height: 0; border-bottom: 2px dotted var(--lima-book-leader); translate: 0 6px; }
 .cookbook-chapter-page { font: 15px var(--lima-book-serif); color: var(--lima-book-quiet); font-variant-numeric: oldstyle-nums; }
 .cookbook-now-slot:empty { display: none; }
 .cookbook-now {
@@ -331,6 +330,7 @@ main.cookbook {
 .cookbook-dial { flex: none; color: var(--lima-book-ink); overflow: visible; }
 .cookbook-dial-arc { fill: none; stroke: var(--lima-signal); stroke-width: 7; stroke-linecap: round; transform: rotate(-90deg); transform-origin: 48px 48px; transition: stroke-dasharray .5s linear; }
 .cookbook-dial-text { font: 20px var(--lima-book-serif); fill: currentColor; font-variant-numeric: tabular-nums; }
+.cookbook-dial-text[data-long] { font-size: 15px; }
 .cookbook-timer[data-state="done"] .cookbook-dial { animation: cookbook-ring 900ms var(--lima-ease) 3; }
 @keyframes cookbook-ring { 0%, 100% { rotate: 0deg; } 20% { rotate: -6deg; } 40% { rotate: 5deg; } 60% { rotate: -3deg; } 80% { rotate: 2deg; } }
 @media (prefers-reduced-motion: reduce) {
