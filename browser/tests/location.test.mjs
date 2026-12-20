@@ -2,7 +2,7 @@
 // and what Lima's bar says.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { ANSWER_MS, GEO_ERROR, LOCATION_SETTINGS_URL, locationError, locationMessage, locationReason, STATUS } from "../overlay/lima/ui/location.sys.mjs";
+import { ANSWER_MS, GEO_ERROR, LOCATION_SETTINGS_URL, locationDiagnosis, locationError, locationMessage, locationReason, STATUS } from "../overlay/lima/ui/location.sys.mjs";
 
 test("a waiting page hears back within 10 seconds", () => {
   assert.ok(ANSWER_MS > 3000 && ANSWER_MS <= 9000, String(ANSWER_MS));
@@ -31,4 +31,21 @@ test("the bar says what to do, in plain words", () => {
   assert.match(locationMessage("unavailable"), /couldn't find/);
   for (const reason of ["denied", "off", "asking", "unavailable"]) assert.match(locationMessage(reason), /try again\.$/);
   assert.match(LOCATION_SETTINGS_URL, /^x-apple\.systempreferences:.*Privacy_LocationServices$/);
+});
+
+test("Diagnostics says what stands between a site and a position", () => {
+  const allowed = { status: STATUS.authorizedWhenInUse, servicesEnabled: true };
+  assert.equal(locationDiagnosis({ mac: null }).state, "unknown");
+  assert.deepEqual(locationDiagnosis({ mac: allowed }), { state: "ok", detail: "macOS allows Lima; the network fallback is ready." });
+  const blocked = locationDiagnosis({ mac: { status: STATUS.denied, servicesEnabled: true } });
+  assert.equal(blocked.state, "bad");
+  assert.match(blocked.detail, /Location Services/);
+  // The fallback's last failure is named, so a refused key shows as such.
+  const failed = locationDiagnosis({ mac: { status: STATUS.notDetermined, servicesEnabled: true }, last: { used: false, reason: "status 403" } });
+  assert.equal(failed.state, "warn");
+  assert.match(failed.detail, /hasn't asked/);
+  assert.match(failed.detail, /status 403/);
+  assert.equal(locationDiagnosis({ mac: { status: STATUS.authorizedAlways, servicesEnabled: false }, fallback: { on: false, ready: true } }).state, "bad");
+  assert.match(locationDiagnosis({ mac: allowed, fallback: { on: true, ready: false } }).detail, /no location service/);
+  assert.equal(locationDiagnosis({ mac: allowed, last: { used: false, reason: "timed out" }, answer: { reason: "unavailable" } }).state, "warn");
 });

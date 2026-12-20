@@ -55,7 +55,7 @@ ChromeUtils.defineESModuleGetters(lazy, {
   SitePermissions: "resource:///modules/SitePermissions.sys.mjs",
 });
 
-import { ANSWER_MS, FALLBACK_LIMIT_MS, FALLBACK_MS, fallbackAllowed, fallbackCoords, authorized, GEO_ERROR, locationError, locationMessage, locationReason, STATUS } from "resource://lima/ui/location.sys.mjs";
+import { ANSWER_MS, FALLBACK_LIMIT_MS, FALLBACK_MS, fallbackAllowed, fallbackCoords, authorized, GEO_ERROR, locationDiagnosis, locationError, locationMessage, locationReason, STATUS } from "resource://lima/ui/location.sys.mjs";
 
 export { ANSWER_MS, GEO_ERROR, STATUS };
 
@@ -152,9 +152,11 @@ export const LimaLocation = {
         this.watchStop();
       }
     }, "geolocation-device-events");
-    Services.obs.addObserver(() => {
-      // Lima's own fallback position isn't one from macOS.
-      if (Date.now() - device.ownUpdate > 250) this.positionArrived();
+    Services.obs.addObserver(subject => {
+      // Only a position counts (never an error), and Lima's own fallback
+      // position isn't one from macOS.
+      if (!subject || Date.now() - device.ownUpdate <= 250) return;
+      this.positionArrived();
     }, "geolocation-position-events");
   },
 
@@ -263,13 +265,26 @@ export const LimaLocation = {
     try { return own || Services.urlFormatter.formatURLPref("geo.provider.network.url"); } catch { return ""; }
   },
 
+  /** Whether `url` is a location service Lima may ask (HTTPS, or a local
+   * test server; never one without its key). */
+  fallbackReady(url = this.fallbackURL()) {
+    return /^https:\/\/|^http:\/\/(127\.0\.0\.1|localhost)[:/]/.test(url) && !/key=(&|$)|no-google|%[A-Z_]+%/.test(url);
+  },
+
+  /** Settings → About → Diagnostics (LimaDiagnostics): one line on what
+   * stands between a site and a position. Never asks macOS. */
+  diagnostics() {
+    return locationDiagnosis({ mac: this.macState(), fallback: { on: this.fallbackOn(), ready: this.fallbackReady() },
+      last: this.lastFallback, answer: this.lastAnswer });
+  },
+
   /** Asks the network service once, while the device runs without a position. */
   async tryFallback() {
     if (!device.running || device.lastFix >= device.since || device.fallback || !this.fallbackOn()) return null;
     const reason = locationReason(this.macState() ?? {});
     if (!fallbackAllowed(reason)) return (this.lastFallback = { at: Date.now(), used: false, reason });
     const url = this.fallbackURL();
-    if (!/^https:\/\/|^http:\/\/(127\.0\.0\.1|localhost)[:/]/.test(url) || /key=(&|$)|no-google|%[A-Z_]+%/.test(url)) return (this.lastFallback = { at: Date.now(), used: false, reason: "no service" });
+    if (!this.fallbackReady(url)) return (this.lastFallback = { at: Date.now(), used: false, reason: "no service" });
     const since = device.since;
     const answer = coords => {
       device.ownUpdate = Date.now();
