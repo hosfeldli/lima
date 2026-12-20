@@ -109,6 +109,8 @@ final class MCPCall: @unchecked Sendable {
     let local: Bool
     var target = ""
     var undo: JSONValue?
+    /// A few words for the toast an arranging change shows ("Moved 3 files").
+    var toast: String?
 
     init(runtime: Runtime, connection: MCPAppConnection, context: CallContext, tool: String = "", arguments: [String: JSONValue],
          kind: MCPCapability.Kind = .read, local: Bool = false) {
@@ -135,11 +137,14 @@ final class MCPCall: @unchecked Sendable {
     /// are kept for callers; nothing is scoped to a site or folder now.
     func require(_ capability: MCPCapability, scope: String = MCPScope.all, _ question: String,
                  detail: String? = nil, scopeButton: String? = nil) async throws {
-        guard capability.kind == .read || kind == .create else {
-            throw BridgeError(.notAuthorized, "\(tool) only reads, so it can't \(question).")
+        guard capability.kind == .read || capability.kind == kind else {
+            throw BridgeError(.notAuthorized, "\(tool) only \(kind == .read ? "reads" : kind == .create ? "creates" : "arranges"), so it can't \(question).")
         }
         if local { return }
         if await runtime.mcpAccess.allows(connection.id, capability) { return }
+        if let refusal = await runtime.mcpAccess.refusal(capability) {
+            throw BridgeError(.notAuthorized, refusal + " So you can't \(question).")
+        }
         throw BridgeError(.notAuthorized, "The user limited what \(name) may do in Lima (“\(capability.label)” is off), so you can't \(question). "
             + "Tell them what you need; they can change it in Lima's Settings → Integrations → Advanced.")
     }
@@ -148,7 +153,11 @@ final class MCPCall: @unchecked Sendable {
     func browser(_ kind: String, _ payload: [String: JSONValue] = [:]) async throws -> JSONValue {
         // Apps never control the browser: tools reach only what reads, and
         // create tools also the Notebook's own note moves.
-        guard MCPTools.browserReads.contains(kind) || (self.kind == .create && MCPTools.browserNoteEdits.contains(kind)) else {
+        // A page's text reaches only pages_summary, which returns sentences
+        // chosen from it on the Mac, never the text itself.
+        let summarizing = kind == MCPTools.browserSummaryText && MCPTools.tool(tool)?.grant == .pageSummary
+        guard summarizing || MCPTools.browserReads.contains(kind) || (self.kind == .create && MCPTools.browserNoteEdits.contains(kind))
+            || (self.kind == .arrange && (MCPTools.browserArrange.contains(kind) || MCPTools.browserNoteEdits.contains(kind))) else {
             throw BridgeError(.notAuthorized, "Apps connected to Lima can't change your browser.")
         }
         guard runtime.hasBrowserClients || runtime.browserCalls.responder != nil else {
@@ -237,7 +246,7 @@ extension Runtime {
             let key = params.optionalString("idempotencyKey")
             let fingerprint = MCPGuards.fingerprint(name, arguments)
             if let key, let earlier = try await self.mcpGuards.replay(connection.id, key: key, fingerprint: fingerprint) { return earlier }
-            do { try await self.mcpGuards.admit(connection.id, changes: tool.kind == .create) }
+            do { try await self.mcpGuards.admit(connection.id, changes: tool.kind != .read) }
             catch let refused as BridgeError { throw await misbehaved(refused) }
             let call = MCPCall(runtime: self, connection: connection, context: context, tool: name, arguments: arguments?.objectValue ?? [:],
                                kind: tool.kind)
@@ -249,6 +258,12 @@ extension Runtime {
                 entry.undo = call.undo
                 await self.mcpAccess.log(entry)
                 self.broadcast("mcp.activity", .object(["connection": .string(connection.id)]))
+                // Arranging shows in the sidebar as a toast with Undo, as
+                // your own changes do (LimaMCPArrangeToast).
+                if tool.kind == .arrange, call.undo != nil {
+                    self.broadcast("mcp.arranged", .object(["entry": .string(entry.id), "app": .string(connection.name),
+                                                            "title": .string(call.toast ?? output.summary), "tool": .string(name)]))
+                }
                 await self.mcpGuards.record(connection.id, ok: true)
                 let content = MCPTools.content(output)
                 if let key { await self.mcpGuards.remember(connection.id, key: key, fingerprint: fingerprint, result: content) }
@@ -279,8 +294,10 @@ enum MCPTools {
     /// Settings' activity filters use it ("Created", "Edited").
     static let creators: Set<String> = ["notes_create", "canvas_create"]
 
+    /// tabs_move, folders_create and folders_rename came back on 2026-12-18
+    /// as arranging tools, under their own switch.
     static let removed: Set<String> = [
-        "tabs_open", "tabs_close", "tabs_switch", "tabs_move", "tabs_navigate", "folders_create", "folders_rename",
+        "tabs_open", "tabs_close", "tabs_switch", "tabs_navigate",
         "cleanup_apply", "bookmarks_add", "timeline_reopen",
         // Lima 5
         "automation_run", "automation_list", "lima_media_playpause", "lima_media_next", "lima_media_previous", "lima_audio_output",
@@ -293,7 +310,8 @@ enum MCPTools {
     static let removedPageTools: Set<String> = ["page_read", "page_find", "page_screenshot"]
 
     static let readOnlyPromise = "Apps connected to Lima can read your tab, history and bookmark titles and addresses, notes and Browsing Rewind, "
-        + "and create or edit notes, canvases and research boards. They can't control the browser or your Mac, or see what a page holds."
+        + "and create or edit notes, canvases and research boards. When the user allows it, they can also arrange folders and files. "
+        + "They can't control the browser (open, close, switch or reload tabs), run Cleanup, or see what a page holds."
 
     static func removedMessage(_ name: String) -> String? {
         if removedPageTools.contains(name) {
@@ -310,6 +328,13 @@ enum MCPTools {
         "mcp.context", "mcp.tabs.list", "mcp.tabs.describe", "mcp.folders.list",
         "mcp.cleanup.preview", "mcp.bookmarks.search", "mcp.history.search", "notesOutline", "utils.transform",
     ]
+    /// The one browser request that carries a page's text: Reader View's
+    /// article, for pages_summary alone (KeySentences picks from it).
+    static let browserSummaryText = "mcp.tabs.article"
+    /// What arranging tools may ask the browser for: tab and Notebook
+    /// folder moves, names and new folders (each one undoable).
+    static let browserArrange: Set<String> = ["mcp.tabs.move", "mcp.folders.create", "mcp.folders.rename",
+                                              "mcp.notes.folderMove", "mcp.notes.folderRename"]
     /// The Notebook's own note moves, for create tools (each one undoable).
     static let browserNoteEdits: Set<String> = ["notesOrganize", "notesArchive", "notesUnarchive"]
     /// Runtime methods tools run once the gate allowed them.

@@ -13,7 +13,7 @@ private func runtimeWithBrowser() async throws -> (Runtime, FakeBrowser, URL) {
 private func structured(_ response: BridgeResponse) -> JSONValue { response.result?["structuredContent"] ?? .null }
 
 @Test func everyToolIsDescribedForModels() throws {
-    let prefixes = ["browser", "tabs", "folders", "cleanup", "notes", "canvas", "bookmarks", "history", "timeline", "clipboard", "utils"]
+    let prefixes = ["browser", "tabs", "folders", "cleanup", "notes", "canvas", "bookmarks", "history", "timeline", "clipboard", "utils", "files", "pages"]
     let names = MCPTools.catalog.map(\.name)
     #expect(Set(names).count == names.count, "tool names are unique")
     for tool in MCPTools.catalog {
@@ -60,7 +60,7 @@ private func structured(_ response: BridgeResponse) -> JSONValue { response.resu
     #expect(readOnly.isSuperset(of: ["browser_context", "tabs_list", "tabs_search", "folders_list", "cleanup_preview",
                                      "notes_search", "notes_get", "history_search", "timeline_search", "bookmarks_search"]))
     #expect(readOnly.isDisjoint(with: ["notes_create", "notes_update", "canvas_add"]))
-    #expect(Set(MCPTools.catalog.filter(\.hints.destructive).map(\.name)) == ["canvas_delete"])
+    #expect(Set(MCPTools.catalog.filter(\.hints.destructive).map(\.name)) == ["canvas_delete", "files_trash"])
     #expect(MCPTools.tool("notes_get")?.hints.openWorld == false)
     #expect(Set(names).isSuperset(of: ["browser_context", "tabs_search", "timeline_search", "cleanup_preview"]))
     // No tool returns what a page holds.

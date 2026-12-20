@@ -21,6 +21,10 @@ ChromeUtils.defineESModuleGetters(lazy, {
   LimaTabs: "resource://lima/LimaTabs.sys.mjs",
   showSidebarNotice: "resource://lima/LimaSidebar.sys.mjs",
   LimaContainerRules: "resource://lima/LimaContainerRules.sys.mjs",
+  LimaBridge: "resource://lima/LimaBridge.sys.mjs",
+  LimaReadIndex: "resource://lima/LimaReadIndex.sys.mjs",
+  featuresFor: "resource://lima/LimaRecall.sys.mjs",
+  tabURL: "resource://lima/LimaTabs.sys.mjs",
 });
 
 const FOLDER_PREF = "lima.reading.folder";
@@ -218,7 +222,32 @@ export async function readingRows(text) {
 
 // MARK: From the page actor
 
+/** Reader View's text of a tab, for Key Sentences: never a private window
+ * or a page Remember what you read leaves out (LimaReadIndex's rules);
+ * falls back to LimaReadIndex.textFor. */
+export async function article(tab) {
+  const browser = tab?.linkedBrowser;
+  if (!browser || isPrivate(browser)) throw new Error("Lima never reads private windows.");
+  const url = lazy.tabURL(tab);
+  const allowed = lazy.featuresFor(browser, url);
+  if (allowed.reason && allowed.reason !== "sensitive") throw new Error("Lima doesn't read this page (its container or site is left out).");
+  const page = !tab.hasAttribute("pending") ? await pageActorOf(browser)?.sendQuery("reading:article").catch(() => null) : null;
+  if (page?.text) return page;
+  const kept = await lazy.LimaReadIndex.textFor(tab);
+  return kept ? { url: kept.url, title: kept.title, text: kept.text, source: kept.source } : { url, title: tab.label, text: "" };
+}
+
+/** A page's key sentences, picked on the Mac (KeySentences.swift). */
+export async function keySentences(tab, count = null) {
+  const page = await article(tab);
+  if (!page.text) return { ...page, sentences: [] };
+  const summary = await lazy.LimaBridge.request("summary.keySentences", { text: page.text, title: page.title ?? "", ...(count ? { count } : {}) });
+  return { url: page.url, title: page.title, ...summary, sentences: summary.sentences.map(item => item.text) };
+}
+
 export const LimaReading = {
+  article,
+  keySentences,
   readLater,
   readingList,
   readingRows,
@@ -292,6 +321,17 @@ export function readingCommands() {
         if (!Number.isInteger(values.heading)) return { notice: "This page has no headings." };
         await pageActor(ctx.win)?.sendQuery("reading:heading", { index: values.heading });
         return undefined;
+      } },
+    { id: "key-sentences", title: "Key Sentences", description: "This page's most important sentences, picked on your Mac from Reader View. Nothing is generated",
+      icon: "paragraph", group: "Tools", order: 8.5, contexts: ["page"],
+      aliases: ["summary", "summarize", "summarise", "tldr", "key points", "gist", "main points"],
+      available: ctx => webPage(ctx) && !ctx.isPrivate,
+      run: async ctx => {
+        const result = await keySentences(ctx.win.gBrowser.selectedTab);
+        if (!result.sentences.length) return { notice: "This page has no sentences Lima can pick from." };
+        const text = result.sentences.map(line => `- ${line}`).join("\n");
+        const left = result.withheld ? ` · ${result.withheld} left out` : "";
+        return { text, title: `${result.sentences.length} key sentences${left}`, copyText: text };
       } },
     { id: "selection-links", title: "Copy Links in Selection", description: "Every link inside the selected text, as a list", icon: "link", group: "Tools", order: 8,
       contexts: ["text"], aliases: ["collect links", "extract links", "links from selection", "open links"],

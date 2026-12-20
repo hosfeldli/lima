@@ -55,6 +55,7 @@ async function placeNoteRows(win, request) {
 }
 
 export function startBrowserRequests() {
+  LimaMCPTools.start();
   LimaBridge.onEvent(({ event, data }) => {
     if (event === "notes.deleted" && data?.id) lazy.LimaNoteRows.forget(data.id);
   });

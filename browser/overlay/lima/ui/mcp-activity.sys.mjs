@@ -8,7 +8,7 @@ export const INSTALLABLE = [["claude-desktop", "Claude Desktop"], ["claude-code"
   ["opencode", "OpenCode"], ["cursor", "Cursor"]];
 
 /** The activity's kind chips, as the runtime names each change. */
-export const CHANGES = { read: "Read", created: "Created", edited: "Edited" };
+export const CHANGES = { read: "Read", created: "Created", edited: "Edited", arranged: "Arranged" };
 
 const DAY = 86_400_000;
 

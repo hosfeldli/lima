@@ -103,6 +103,7 @@ Type a sum and see the answer as you type; your recent calculations show underne
 - **Copy Links in Selection** lists every link in the text you selected, with **Open All** and **Save to Notebook**.
 - **Read Aloud** reads the selection, or the article, in your Mac's voice; **Stop Reading Aloud** or Undo stops it.
 - **Reader View** shows an article without clutter, with type size, width, spacing and colours you choose from its toolbar.
+- **Key Sentences** shows the page's most important sentences, picked on your Mac from its Reader View text, word for word and in order, with Copy. Nothing is written by an AI, and lines aimed at AI readers are left out.
 - **Look Up in Dictionary** opens the selected word in the macOS Dictionary.
 - **Copy Link** (⇧⌘C) copies the address without tracking parameters such as `utm_source` and `fbclid`; the card says when it removed some. **Copy as Markdown** on the card, **Copy as Markdown Link** in Lima Search and a folder's **Copy Links** leave them off too.
 

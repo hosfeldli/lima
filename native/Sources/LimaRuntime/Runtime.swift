@@ -188,6 +188,7 @@ public final class Runtime: @unchecked Sendable {
         registerMCPConnections()
         registerMCPTools()
         registerMCPAccess()
+        registerKeySentences()
         registerGoogleTokens()
         registerResearch()
         registerNoteRelations()
