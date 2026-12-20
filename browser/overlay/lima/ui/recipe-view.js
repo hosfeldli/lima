@@ -70,6 +70,20 @@ const clock = ms => {
 };
 const timeOfDay = date => date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 
+/** The same timers for the Cookbook (cookbook.js): a view is
+ * { isConnected(), paint(), paintTimers() }, painted on every change and
+ * every half second while one runs. */
+export function watchTimers(view) {
+  live.add(view);
+  listen();
+  tick();
+  return () => live.delete(view);
+}
+export const timerRequest = payload => request(payload);
+export const timerSnapshot = () => snapshot;
+export const timerLeft = timer => left(timer);
+export const timerClock = ms => clock(ms);
+
 /* ---------- The recipe ---------- */
 
 export function recipeBlock(article, spec, el) {

@@ -39,6 +39,7 @@ ChromeUtils.defineESModuleGetters(lazy, {
   LimaWebNotes: "resource://lima/LimaWebNotes.sys.mjs",
   LimaNotesBookmarks: "resource://lima/LimaNotesBookmarks.sys.mjs",
   LimaPastePlain: "resource://lima/LimaPastePlain.sys.mjs",
+  LimaCookbook: "resource://lima/LimaCookbook.sys.mjs",
   LimaRecipes: "resource://lima/LimaRecipes.sys.mjs",
   LimaSnooze: "resource://lima/LimaSnooze.sys.mjs",
   LimaFocus: "resource://lima/LimaFocus.sys.mjs",
@@ -471,9 +472,29 @@ const BUILTINS = [
     aliases: ["research", "compare options"],
     form: { type: "object", properties: { topic: { type: "string", title: "What you're researching" } } },
     run: (ctx, values) => capability(ctx, "research.new", values.topic ?? "") },
-  { id: "recipe", title: "Save Recipe to Notebook", description: "Ingredients, steps, timers and a timeline", icon: "note", group: "Notes", order: 8,
-    contexts: ["page"], aliases: ["import recipe", "save recipe", "cooking", "recipe timer"],
+  { id: "recipe", title: "Save Recipe to Cookbook", description: "Ingredients, steps, timers and Cook along, in your Cookbook", icon: "recipe", group: "Cookbook", order: 1,
+    contexts: ["page"], aliases: ["import recipe", "save recipe", "cooking", "recipe timer", "save to cookbook"],
     run: async ctx => { const result = await lazy.LimaRecipes.importFrom(ctx.win); return result?.error ? { notice: result.error } : undefined; } },
+  { id: "cookbook", title: "Open Cookbook", description: "Your saved recipes, by chapter", icon: "cookbook", group: "Cookbook", order: 2,
+    aliases: ["cookbook", "recipes", "my recipes", "cook"], run: ctx => { lazy.LimaCookbook.open(ctx.win); } },
+  { id: "cookbook-search", title: "Search Cookbook", description: "Find a recipe by its name, an ingredient or your notes", icon: "search", group: "Cookbook", order: 3,
+    aliases: ["find recipe", "recipe search", "recipes with"],
+    form: { type: "object", required: ["query"], properties: { query: { type: "string", title: "Recipe or ingredient" } } },
+    run: (ctx, values) => { lazy.LimaCookbook.open(ctx.win, { query: values.query ?? "" }); } },
+  { id: "cookbook-cooking", title: "Back to Cooking", description: "The recipe you're cooking, in Cook along", icon: "clock", group: "Cookbook", order: 4,
+    aliases: ["cook along", "cooking now", "current recipe", "kitchen timer"],
+    run: async ctx => {
+      const now = await lazy.LimaCookbook.cookingNow();
+      if (!now) return { notice: "Nothing's cooking. Open a recipe and choose Cook along." };
+      lazy.LimaCookbook.open(ctx.win, { recipeId: now.id, cookAlong: true });
+      return undefined;
+    } },
+  { id: "cookbook-move-notes", title: "Move Recipes to Cookbook", description: "Recipe notes from the Notebook become Cookbook recipes, with Undo", icon: "recipe", group: "Cookbook", order: 5,
+    aliases: ["migrate recipes", "recipes from notebook", "import recipe notes"],
+    run: async ctx => {
+      const { moved } = await lazy.LimaCookbook.migrate(ctx.win, { force: true });
+      return moved ? undefined : { notice: "No recipe notes to move." };
+    } },
   { id: "recipe-timer-sound", title: "Recipe Timer Sound", description: "Turn the chime for finished recipe timers on or off", icon: "volume", group: "Notes", order: 9,
     aliases: ["kitchen timer", "timer chime", "timer sound"],
     run: () => {

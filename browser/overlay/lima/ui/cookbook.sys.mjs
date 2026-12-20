@@ -10,7 +10,7 @@
  *     one from a note), recipe (recipe.sys.mjs `recipeFrom`), state
  *     { servings, system: "grams" | "cups", checked, done, order, step },
  *     savedAt, updatedAt, cookedAt (ms), fromNote (the note it moved from) } */
-import { DRAWINGS, drawing as drawingById } from "./cookbook-drawings.sys.mjs";
+import { DRAWINGS, drawing } from "./cookbook-drawings.sys.mjs";
 import { durationText, partLabel, recipeParts } from "./recipe.sys.mjs";
 
 /** His chapters, in the book's order; recipes he files elsewhere add more. */
@@ -49,7 +49,7 @@ export function pickDrawing(recipe) {
 const SWEET = new Set(["pie", "tart", "cake", "cupcake", "cookies", "brownies", "icecream", "pancakes"]);
 
 /** The recipe's drawing: his choice, else the one picked for it. */
-export const drawingOf = record => drawingById(record?.drawing || pickDrawing(record?.recipe ?? {})).id;
+export const drawingOf = record => drawing(record?.drawing || pickDrawing(record?.recipe ?? {})).id;
 
 /** The chapter a recipe is in: his choice, else from its kind and time. */
 export function chapterOf(record) {
@@ -117,7 +117,7 @@ export function searchRecipes(records, query, { limit = 50 } = {}) {
     const fields = [
       ["title", fold(record.title ?? recipe.title), 10],
       ["ingredient", fold([...(recipe.ingredientNames ?? []), ...(recipe.ingredients ?? []).map(item => item.name ?? item.text)].join(" · ")), 4],
-      ["chapter", fold([chapterOf(record), drawingById(drawingOf(record)).label, ...list(recipe.appendix?.course), ...list(recipe.appendix?.cuisine), ...list(recipe.appendix?.keywords)].join(" ")), 2],
+      ["chapter", fold([chapterOf(record), drawing(drawingOf(record)).label, ...list(recipe.appendix?.course), ...list(recipe.appendix?.cuisine), ...list(recipe.appendix?.keywords)].join(" ")), 2],
       ["note", fold([record.note, recipe.source?.site, recipe.author, recipe.description].join(" ")), 1],
     ];
     let score = 0, matched = "";

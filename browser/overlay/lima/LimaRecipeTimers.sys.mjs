@@ -91,7 +91,9 @@ function notify(timer) {
     if (timers.get(timer.id)?.finishedAt !== timer.finishedAt) return;
     const url = recipeURL(timer);
     showToast(win, { title: "Timer done", detail: text(`${timer.title ? `${timer.title}: ` : ""}${timer.label}`, 90), duration: 12000,
-      actions: url ? [["Show Recipe", () => lazy.LimaTabs.openOrFocus(win, url)]] : [] });
+      actions: url ? [["Show Recipe", () => timer.cookbook
+        ? ChromeUtils.importESModule("resource://lima/LimaCookbook.sys.mjs").LimaCookbook.open(win, { recipeId: timer.cookbook, cookAlong: true })
+        : lazy.LimaTabs.openOrFocus(win, url)]] : [] });
   };
   // While you're in another app the toast waits; Lima doesn't come forward.
   if (Services.focus.activeWindow === win) show();

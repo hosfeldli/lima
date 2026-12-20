@@ -15,6 +15,7 @@ Each kind has its own switch in Settings → Sync:
 - **Folder rules**: which tabs Cleanup files into each folder.
 - **Lima settings**: appearance, tab, search and sidebar choices.
 - **Learned habits**: what on-device learning learned, when learning is on on both Macs.
+- **Cookbook**: your saved recipes, their chapters, drawings, notes and photos.
 - **Container setup**: containers' names and colours.
 
 ## What never syncs

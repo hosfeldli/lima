@@ -6,7 +6,7 @@
   foot and stops while the pointer is on it; an action closes it at once,
   and otherwise it closes after 10 seconds. Toasts follow the same rule.
   Lima Search shows ⇧⌘2 beside Scan Text on Screen.
-- A recipe page shows a card at the bottom of the sidebar (Save to Notebook,
+- A recipe page shows a card at the bottom of the sidebar (Save to Cookbook,
   Print); when it goes, a "Recipe" button in the address field that pulses once
   in lime and offers Save to Notebook and Print; a second
   recipe on the same site the same day doesn't announce itself again.
@@ -176,9 +176,9 @@ def recipe_chip(session, failures, results, shots):
         check(state["first"]["shown"] and state["first"]["label"] == "Recipe", f"a recipe page shows the Recipe chip: {state['first']}", failures)
         check(state["first"]["announced"], f"the chip pulses once in lime when it appears: {state}", failures)
         notice = state["first"].get("notice") or {}
-        check(notice.get("inSidebar") and "This page is a recipe" in notice.get("text", "") and notice.get("buttons") == ["Save to Notebook", "Print…"] and not notice.get("chipDuring"),
+        check(notice.get("inSidebar") and "This page is a recipe" in notice.get("text", "") and notice.get("buttons") == ["Save to Cookbook", "Print…"] and not notice.get("chipDuring"),
               f"a recipe page first shows a card at the bottom of the sidebar, without the button: {notice}", failures)
-        check(state["items"] == ["Save to Notebook", "Print…"], f"the button offers Save and Print: {state['items']}", failures)
+        check(state["items"] == ["Save to Cookbook", "Print…"], f"the button offers Save and Print: {state['items']}", failures)
         check(not state["again"]["shown"] and not state["again"].get("notice"), f"a second recipe on the same site the same day doesn't announce itself: {state['again']}", failures)
         check(not state["article"]["shown"], "a page that isn't a recipe shows no chip", failures)
         session.chrome('gBrowser.selectedTab = gBrowser.tabs.find(tab => tab.linkedBrowser.currentURI.spec.endsWith("microdata-classic.html")); await new Promise(r => setTimeout(r, 400)); return true;')
