@@ -15,19 +15,23 @@
  *          Lima away, when that loses nothing.
  *   Kept   stays until you close it. Keep turns it on; typing into the page,
  *          playing media, a download or a sign-in window turn it on too, and
- *          the switch says so.
+ *          the switch says so. With on-device learning on, Lima learns from
+ *          your Quick and Keep choices, by the app a link came from and its
+ *          site, and opens pages Kept where you usually keep them (never
+ *          Quick against your setting: it only ever keeps more).
  *
  * The header (44 points): the app the link came from, the site's name (the
  * full address on click or ⌘L), back, forward and reload once you've
  * navigated (swipes and ⌘[ ⌘] always work), Reader, Quick/Keep, Save (⌘S:
  * Read Later, a folder, a note), Open in Lima (⌘O) and a menu for the rest.
- * Several pages stack as cards (LimaMiniStack); a line of key hints shows
+ * Several pages show as a row of page pills under the header
+ * (LimaMiniStack): click one, or ⌘1–9 and ⌃Tab. A line of key hints shows
  * the first few times. */
 
 import { AppConstants } from "resource://gre/modules/AppConstants.sys.mjs";
 import { placeBeside, placeMini } from "resource://lima/ui/window-geometry.sys.mjs";
 import { arrivalCue, arrivalHint, arrivalNotice } from "resource://lima/ui/mini-attention.sys.mjs";
-import { keyHints, modeView, navShown, siteName, sourceName } from "resource://lima/ui/mini-view.sys.mjs";
+import { keyHints, modeLesson, modeView, navShown, openingMode, siteName, sourceName } from "resource://lima/ui/mini-view.sys.mjs";
 import { LimaMiniPanel } from "resource://lima/LimaMiniPanel.sys.mjs";
 import { cardsOf, flyIntoSidebar, installStack, pictureOf } from "resource://lima/LimaMiniStack.sys.mjs";
 
@@ -36,6 +40,7 @@ ChromeUtils.defineESModuleGetters(lazy, {
   LimaFocusGuard: "resource://lima/LimaFocusGuard.sys.mjs",
   BrowserWindowTracker: "resource:///modules/BrowserWindowTracker.sys.mjs",
   LimaBridge: "resource://lima/LimaBridge.sys.mjs",
+  LimaLearning: "resource://lima/LimaLearning.sys.mjs",
   LimaNotebook: "resource://lima/LimaNotebook.sys.mjs",
   LimaReading: "resource://lima/LimaReading.sys.mjs",
   LimaSignal: "resource://lima/LimaSignal.sys.mjs",
@@ -303,9 +308,12 @@ export const LimaMini = {
 
   /** Opens `url` (or the quick search) in Mini Lima: a page arriving while
    * one is open goes on top of its cards. `source` stands in for the app a
-   * link came from (tests). */
+   * link came from (tests). A page that arrives while one is open joins its
+   * pages, at the end of the row. */
   async open(url = START, { triggeringPrincipal = system(), external = false, pinned = bool(PREFS.pinned, false), source, userContextId = 0 } = {}) {
     const from = source !== undefined ? source : await sourceOf(external);
+    // Kept where you usually keep pages from this app or site (LimaLearning).
+    const learned = url !== START ? await lazy.LimaLearning.miniMode(url, { app: from }).catch(() => null) : null;
     let reusable = bool(PREFS.reuse, true) && miniWindows().find(win => win.limaMiniState && !win.limaMiniState.closing);
     // One on another Space can't come here: its cards move to a new one.
     if (reusable && url !== START && !LimaMiniPanel.onActiveSpace(reusable)) {
@@ -336,6 +344,7 @@ export const LimaMini = {
       const joined = cardsOf(reusable.gBrowser).length > 1;
       state.hasPage = true;
       if (external) { state.external = true; state.app = from ?? state.app; }
+      if (state.mode === "quick" && learned?.mode === "kept") reusable.limaMiniControls?.setMode?.("kept", "learned");
       reusable.limaMiniControls?.paint?.();
       if (joined) reusable.limaMiniStack?.arrive();
       bringToFront(reusable, { activate: external });
@@ -345,9 +354,10 @@ export const LimaMini = {
     const opener = mainWindow() ?? lazy.BrowserWindowTracker.getTopWindow({ private: false });
     if (!opener) return null;
     const place = await geometry(opener, from);
-    const kept = !!pinned;
+    const opening = openingMode({ keptByDefault: !!pinned, learned });
+    const kept = opening.mode === "kept";
     const win = openWindow(opener, url, { ...place, principal: triggeringPrincipal, userContextId });
-    win.limaMiniState = { mode: kept ? "kept" : "quick", keptBy: kept ? "you" : "", pinned: kept, dirty: false, hasPage: url !== START, external,
+    win.limaMiniState = { mode: opening.mode, keptBy: opening.keptBy, pinned: kept, dirty: false, hasPage: url !== START, external,
       app: from ? { name: from.name ?? "", bundleId: from.bundleId ?? "" } : null, sizeKey: place.key, side: place.side ?? "center", closing: false };
     // Raised and focused as soon as it can take focus, and once more when
     // its first page is in (Zen settles focus as the window starts).
@@ -408,7 +418,7 @@ export const LimaMini = {
     root.setAttribute("lima-mini", "true");
     const gBrowser = win.gBrowser;
     const state = win.limaMiniState ??= { mode: "quick", keptBy: "", dirty: false, external: false, app: null, sizeKey: "size:default", closing: false };
-    if (state.pinned && state.mode !== "kept") { state.mode = "kept"; state.keptBy = "you"; }
+    if (state.pinned && state.mode !== "kept") { state.mode = "kept"; state.keptBy = state.keptBy || "you"; }
     const el = (tag, attrs = {}, ...children) => {
       const node = doc.createElementNS(HTML, tag);
       for (const [key, value] of Object.entries(attrs)) {
@@ -487,7 +497,7 @@ export const LimaMini = {
       reader.setAttribute("aria-pressed", String(reading));
       reader.title = reading ? "Leave Reader" : reader.disabled ? "Reader (this page isn't an article)" : "Reader";
       // Quick or Kept.
-      const view = modeView(state.mode, state.keptBy);
+      const view = modeView(state.mode, state.keptBy, { app: state.app?.name });
       root.setAttribute("lima-mini-mode", state.mode);
       quick.setAttribute("aria-pressed", String(!view.kept));
       quick.title = view.quickTitle;
@@ -542,6 +552,8 @@ export const LimaMini = {
     // and the switch shows it.
     function setMode(next, reason = "you") {
       if (next === state.mode && (next === "quick" || state.keptBy === reason)) return;
+      // Your own Quick or Keep teaches on-device learning (when it's on).
+      if (reason === "you") learnMode(modeLesson({ mode: state.mode, keptBy: state.keptBy }, next));
       state.mode = next;
       state.keptBy = next === "kept" ? reason : "";
       state.pinned = next === "kept";
@@ -551,7 +563,14 @@ export const LimaMini = {
     function keepFor(reason) {
       if (state.mode === "kept") return;
       setMode("kept", reason);
-      showHint(modeView("kept", reason).keepTitle);
+      showHint(modeView("kept", reason, { app: state.app?.name }).keepTitle);
+    }
+    const pageURL = () => gBrowser.currentURI?.spec ?? "";
+    function learnMode(lesson) {
+      if (!lesson) return;
+      lazy.LimaLearning.choseMiniMode(win, { app: state.app, url: pageURL(), ...lesson }).catch(() => {});
+      // Keeping a page here is reading its site in Mini Lima.
+      if (lesson.mode === "kept" && lesson.amount >= 1) lazy.LimaLearning.routed(win, pageURL(), "mini").catch(() => {});
     }
     win.addEventListener("keydown", event => {
       const inPage = event.target?.localName === "browser" || event.target?.closest?.("browser");
@@ -593,19 +612,20 @@ export const LimaMini = {
       win.close();
       if (giveBack) lazy.LimaBridge.request("system.activatePrevious").catch(() => {});
     }
-    /** Esc: the top card goes (to Browsing Rewind), and Mini Lima with the last. */
+    /** Esc: the page you're on goes (to Browsing Rewind), the one after it
+     * (or before it) comes up, and Mini Lima goes with the last. */
     function dismissCard() {
       const cards = cardsOf(gBrowser);
       if (cards.length <= 1) { close(); return; }
-      const top = gBrowser.selectedTab;
-      const below = cards.filter(tab => tab !== top).at(-1);
-      if (below) gBrowser.selectedTab = below;
-      gBrowser.removeTab(top, { animate: false });
+      stack.closePage(gBrowser.selectedTab);
       stack.paint();
     }
     function dismiss(how) {
-      if (how === "escape" && stack.fanOpen) { stack.closeFan(); return; }
-      if (safeToDismiss()) { if (how === "escape") dismissCard(); else close(); return; }
+      if (safeToDismiss()) {
+        if (how === "escape") { learnMode(modeLesson({ mode: state.mode }, "quick", "dismissed")); dismissCard(); }
+        else close();
+        return;
+      }
       if (how === "escape") showHint(state.dirty ? "This page has your input, so it's kept. ⌘W closes it." : `${modeView("kept", state.keptBy).keepTitle}`);
     }
     // Escape, only when the page didn't use it (it arrives here last):
@@ -642,6 +662,8 @@ export const LimaMini = {
       if (!main) { win.OpenBrowserWindow(); main = mainWindow(); }
       if (!main) return null;
       const from = { left: win.mozInnerScreenX, top: win.mozInnerScreenY + 44, width: win.innerWidth, height: win.innerHeight - 44 };
+      // You wanted this site in a full tab, not Mini Lima.
+      lazy.LimaLearning.routed(win, tab.linkedBrowser?.currentURI?.spec ?? "", "tab", "mini").catch(() => {});
       const picture = await pictureOf(win, tab).catch(() => null);
       // Every page in this Mini Lima goes together; the one you're on is selected.
       const others = cardsOf(gBrowser).filter(item => item !== tab && !["about:blank", START].includes(item.linkedBrowser?.currentURI?.spec));
@@ -676,6 +698,8 @@ export const LimaMini = {
     };
     function saved(text, tone = "ok") {
       LimaMini.lastSave = { text, tone, at: Date.now() };
+      // Saving here is reading the site in Mini Lima.
+      if (tone === "ok") lazy.LimaLearning.routed(win, pageURL(), "mini").catch(() => {});
       showHint(text);
     }
     function openSaveMenu(anchor = save) {
@@ -733,7 +757,6 @@ export const LimaMini = {
     function openMoreMenu(anchor) {
       menu(anchor, popup => popup.append(
         menuItem("Find in Page…", () => win.gLazyFindCommand("onFindCommand"), { key: "⌘F" }),
-        menuItem("Show All Pages", () => stack.openFan(), { key: "⇧⌘\\" }),
         doc.createXULElement("menuseparator"),
         menuItem("Zoom In", () => win.FullZoom.enlarge(), { key: "⌘+" }),
         menuItem("Zoom Out", () => win.FullZoom.reduce(), { key: "⌘−" }),
@@ -819,7 +842,11 @@ export const LimaMini = {
       if (meta && !event.shiftKey && event.code === "KeyO") { event.preventDefault(); moveToMain(); }
       else if (meta && !event.shiftKey && event.code === "KeyS") { event.preventDefault(); event.stopPropagation(); openSaveMenu(); }
       else if (meta && !event.shiftKey && event.code === "KeyL") { event.preventDefault(); editAddress(); }
-      else if (meta && event.shiftKey && event.code === "Backslash") { event.preventDefault(); stack.fanOpen ? stack.closeFan() : stack.openFan(); }
+      else if (meta && event.shiftKey && event.code === "Backslash") { event.preventDefault(); stack.focusRow(); }
+      // Between pages: ⌘1–9, ⌃Tab and ⌃⇧Tab, ⌘⇧[ and ⌘⇧].
+      else if (meta && !event.shiftKey && /^Digit[1-9]$/.test(event.code)) { if (stack.pick(Number(event.code.slice(5)))) { event.preventDefault(); event.stopPropagation(); } }
+      else if (event.ctrlKey && !event.metaKey && !event.altKey && event.key === "Tab") { if (stack.step(event.shiftKey ? -1 : 1)) { event.preventDefault(); event.stopPropagation(); } }
+      else if (meta && event.shiftKey && (event.code === "BracketLeft" || event.code === "BracketRight")) { if (stack.step(event.code === "BracketRight" ? 1 : -1)) { event.preventDefault(); event.stopPropagation(); } }
       else if (meta && !event.shiftKey && event.code === "KeyT") {
         event.preventDefault();
         gBrowser.selectedTab = gBrowser.addTrustedTab(START);

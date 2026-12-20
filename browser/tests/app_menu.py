@@ -22,7 +22,7 @@ The check proves:
   Customize Toolbar, Firefox's panel still exists for its notifications;
 - a private window has the menu too, without Notebook, Rewind, Clean Up,
   Mini Lima and containers;
-- App Lock and Censor Mode keep it shut, and close it when they start;
+- the Lock (Lock Now and ⌃⌘H) keeps it shut, and closes it when it starts;
 - screenshots of the button in light and dark go to build/app-menu/ (popups
   aren't part of a headless window's screenshot, so the menu is described
   by the checks above).
@@ -289,22 +289,22 @@ result.dropped = {
 // Reduce Motion: it opens at once.
 result.motion = { open: ChromeUtils.importESModule("resource://lima/LimaSidebarMotion.sys.mjs").MOTION.open };
 
-// App Lock: shut while locked, and closed when the lock starts.
+// The Lock (Lock Now, away, asleep): shut while locked, and closed when it starts.
 const { LimaAppLock } = ChromeUtils.importESModule("resource://lima/LimaAppLock.sys.mjs");
+const { LimaCensor } = ChromeUtils.importESModule("resource://lima/LimaCensor.sys.mjs");
 await LimaAppLock.manage(win, "setPIN", { pin: "2468" });
 await openMenu();
 LimaAppLock.lockAll();
-await until(() => doc.getElementById("lima-lock"));
+await until(() => doc.getElementById("lima-censor-shield"));
 const closedByLock = await until(() => state() === "closed", 3000);
 const openedWhileLocked = LimaAppMenu.open(win);
 win.PanelUI.toggle();
 await wait(300);
 result.appLock = { closedByLock: !!closedByLock, opened: openedWhileLocked, state: state() };
-LimaAppLock.unlockAll();
-await until(() => !doc.documentElement.hasAttribute("lima-locked"), 3000);
+await LimaCensor.setUnchecked(false);
+await until(() => !doc.documentElement.hasAttribute("lima-censor"), 3000);
 
-// Censor Mode: the same.
-const { LimaCensor } = ChromeUtils.importESModule("resource://lima/LimaCensor.sys.mjs");
+// ⌃⌘H's lock: the same.
 await openMenu();
 await LimaCensor.setUnchecked(true);
 const closedByCensor = await until(() => state() === "closed", 3000);
@@ -476,9 +476,9 @@ def main(app):
     check(failures, out["motion"]["open"] == 140, "it opens with LimaSidebarMotion's open timing")
 
     check(failures, out["appLock"]["closedByLock"] and not out["appLock"]["opened"] and out["appLock"]["state"] == "closed",
-          f"App Lock closes it and keeps it shut ({out['appLock']})")
+          f"Lock Now closes it and keeps it shut ({out['appLock']})")
     check(failures, out["censor"]["closedByCensor"] and not out["censor"]["opened"] and out["censor"]["state"] == "closed",
-          f"Censor Mode closes it and keeps it shut ({out['censor']})")
+          f"⌃⌘H's lock closes it and keeps it shut ({out['censor']})")
     check(failures, out["afterUnlock"] == "open", "it opens again once unlocked")
 
     private = out["private"]

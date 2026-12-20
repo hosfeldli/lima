@@ -32,6 +32,9 @@
   background: var(--lima-container, currentColor);
 }
 .lima-container-chip-label { margin: 0; font: 600 11px/1 var(--lima-font); }
+/* The same chip asking where you usually read a site (LimaRouting): no container dot. */
+#lima-container-suggest[lima-route] { padding-inline: 8px !important; border-color: var(--lima-hairline); }
+#lima-container-suggest[lima-route] > .lima-container-dot { display: none; }
 
 /* The site panel's container line: the chip, Always open … in …, Clear. */
 .lima-site-container { padding: 8px 12px; }

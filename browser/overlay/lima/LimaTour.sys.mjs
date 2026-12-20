@@ -3,8 +3,8 @@
  * dims the rest of the window slightly, and has Back, Next and Skip; it
  * glides to the next control, or crossfades under Reduce Motion. "Try It"
  * opens or does the thing for real (Lima Search, a note, Rewind, Mini
- * Lima…); when you do a card's thing yourself (pin a tab, save a note, turn
- * on Censor Mode), it ticks itself off and moves on. The dots along the
+ * Lima…); when you do a card's thing yourself (pin a tab, save a note, lock
+ * Lima), it ticks itself off and moves on. The dots along the
  * bottom fill in as you go, and the last card says how much you tried.
  *
  * It runs after the walkthrough's Import, from Settings → About → Help and

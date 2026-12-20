@@ -176,3 +176,28 @@ private func openRuntime(_ dir: URL) async throws -> Runtime {
     #expect(await call(reopened, "security.censor.set", ["on": .bool(false), "deviceOwner": .bool(true)]).result?["on"]?.boolValue == false)
     #expect(await call(reopened, "security.censor.status").result?["on"]?.boolValue == false)
 }
+
+@Test(.timeLimit(.minutes(2))) func lockingLimaHoldsConnectedAppsUntilItsUnlocked() async throws {
+    let dir = TestEnvironment.freshDirectory()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let runtime = try await openRuntime(dir)
+    #expect(await call(runtime, "security.lock.setPIN", ["pin": .string("2580"), "lockOnOpen": .bool(false)]).ok)
+    #expect(runtime.appLock.isLocked == false)
+
+    // Locking (⌃⌘H, Lock Lima, away or asleep) holds connected apps.
+    #expect(await call(runtime, "security.censor.set", ["on": .bool(true)]).result?["on"]?.boolValue == true)
+    #expect(runtime.appLock.isLocked)
+    #expect(await call(runtime, "mcp.tool", ["name": .string("tabs_list")], origin: .mcp).error?.message.contains("Lima is locked") == true)
+
+    // A wrong PIN keeps it locked; the right one unlocks and starts a session.
+    #expect(await call(runtime, "security.censor.set", ["on": .bool(false), "pin": .string("0000")]).result?["ok"]?.boolValue == false)
+    #expect(runtime.appLock.isLocked)
+    let unlocked = await call(runtime, "security.censor.set", ["on": .bool(false), "pin": .string("2580")])
+    #expect(unlocked.result?["on"]?.boolValue == false && unlocked.result?["resume"]?.stringValue?.count == 64)
+    #expect(runtime.appLock.isLocked == false)
+
+    // Locked when Lima closed: still locked when the runtime opens again.
+    #expect(await call(runtime, "security.censor.set", ["on": .bool(true)]).ok)
+    let reopened = try await openRuntime(dir)
+    #expect(reopened.appLock.isLocked)
+}
