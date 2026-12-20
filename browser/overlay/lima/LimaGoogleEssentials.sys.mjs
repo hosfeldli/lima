@@ -10,7 +10,14 @@
  *
  * An Essential is preferred and kept loaded (one per service) so its count
  * stays current; any other open Gmail or Calendar tab is read as it is and
- * never woken up. */
+ * never woken up.
+ *
+ * A Gmail or Calendar tab you aren't on stays quiet (`lima-quiet-tab`): it
+ * may show its count as a small neutral badge, but its title changing
+ * doesn't mark it (Firefox's titlechanged and attention dots), it never
+ * loads with a spinner, and a dialog it opens in the background waits for
+ * you to come to it instead of selecting it (quietGoogleTabs). Signing in
+ * (LimaGoogleAccount) puts you back on the tab you were on. */
 import { LimaZen } from "resource://lima/LimaZenAdapter.sys.mjs";
 import { tabURL } from "resource://lima/LimaTabs.sys.mjs";
 import { GOOGLE_ORIGINS } from "resource://lima/ui/google-readers.sys.mjs";
@@ -99,7 +106,49 @@ function paintEssentials(win, status, tabs) {
   }
 }
 
+export const QUIET = "lima-quiet-tab";
+
+/** Marks the Gmail and Calendar tabs quiet, and clears what Firefox set to
+ * draw the eye to one you aren't on. With the connection off, none is. */
+export function hushGoogleTabs(win) {
+  const quiet = new Set(googleEnabled() ? matchingTabs(win).map(entry => entry.tab) : []);
+  for (const tab of win.document.querySelectorAll(`.tabbrowser-tab[${QUIET}]`)) if (!quiet.has(tab)) tab.removeAttribute(QUIET);
+  for (const tab of quiet) {
+    tab.setAttribute(QUIET, "");
+    if (tab.selected) continue;
+    tab.removeAttribute("titlechanged");
+    if (tab.hasAttribute("attention") && !tab.hasAttribute("lima-waiting-dialog")) tab.attention = false;
+  }
+}
+
+/** Once per window: a quiet tab's title changes clear their own mark, and a
+ * dialog it opens in the background (an alert, a confirm) doesn't select
+ * it: Firefox marks the tab instead, and the dialog waits there. Closing
+ * such a tab yourself still brings it forward for its "Leave page?". */
+export function quietGoogleTabs(win) {
+  if (win.limaQuietGoogle) return;
+  win.limaQuietGoogle = true;
+  const tabOf = event => win.gBrowser.getTabForBrowser(event.originalTarget) ??
+    (Window.isInstance(event.target) ? win.gBrowser.getTabForBrowser(event.target.docShell?.chromeEventHandler) : null);
+  win.addEventListener("DOMWillOpenModalDialog", event => {
+    if (!event.isTrusted || event.detail?.inPermitUnload) return;
+    const tab = tabOf(event);
+    if (!tab?.hasAttribute(QUIET) || tab.selected) return;
+    event.stopPropagation();
+    // Its one mark: a dialog waits there.
+    tab.setAttribute("lima-waiting-dialog", "");
+    tab.attention = true;
+  }, true);
+  // Runs after tabbrowser's own listener has set the mark.
+  win.gBrowser.addEventListener("pagetitlechanged", event => {
+    const tab = win.gBrowser.getTabForBrowser(event.target);
+    if (tab?.hasAttribute(QUIET) && !tab.selected) win.queueMicrotask(() => tab.removeAttribute("titlechanged"));
+  });
+  win.gBrowser.tabContainer.addEventListener("TabSelect", event => event.target.removeAttribute("lima-waiting-dialog"));
+}
+
 export async function refreshGoogleEssentials(win, retained) {
+  hushGoogleTabs(win);
   if (!googleEnabled()) {
     release(retained);
     latest.clear();

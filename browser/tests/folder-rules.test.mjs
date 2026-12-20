@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { matchesFolderRule, normalizeFolderRule, pickRule, ruleSpecificity } from "../overlay/lima/ui/folder-rules.sys.mjs";
+import { copyInFolder, matchesFolderRule, normalizeFolderRule, pickRule, ruleSpecificity } from "../overlay/lima/ui/folder-rules.sys.mjs";
 
 test("a rule can leave out sites and words", () => {
   const rule = normalizeFolderRule({ domain: "example.com", except: " News.Example.com , Draft ,," });
@@ -50,4 +50,24 @@ test("folder rules require meaningful filters and only match web pages", () => {
   const literal = normalizeFolderRule({ address: "https://example.com/a?x=1" });
   assert.equal(matchesFolderRule({ url: "https://example.com/a?x=1" }, literal), true);
   assert.equal(matchesFolderRule({ url: "https://example.com/a?x=11" }, literal), false);
+});
+
+test("a page already in the folder isn't filed again", () => {
+  const held = [
+    { id: "saved", url: "https://docs.example.com/guide" },
+    { id: "wandered", url: "https://docs.example.com/elsewhere", initialUrl: "https://docs.example.com/start" },
+    { id: "work", url: "https://mail.example.com/", containerId: 2 },
+  ];
+  // The same address, with tracking parameters or an anchor, is the same page.
+  assert.equal(copyInFolder({ id: "a", url: "https://docs.example.com/guide?utm_source=x#top" }, held)?.id, "saved");
+  // A saved tab that navigated away still holds the address it was saved with.
+  assert.equal(copyInFolder({ id: "b", url: "https://docs.example.com/start" }, held)?.id, "wandered");
+  // The page's own address (rel=canonical) counts.
+  assert.equal(copyInFolder({ id: "c", url: "https://docs.example.com/guide-print", canonical: "https://docs.example.com/guide" }, held)?.id, "saved");
+  // The folder's copy counts whatever container either tab is in.
+  assert.equal(copyInFolder({ id: "e", url: "https://mail.example.com/" }, held)?.id, "work");
+  // Another page, or the tab itself: file it as usual.
+  assert.equal(copyInFolder({ id: "d", url: "https://docs.example.com/other" }, held), null);
+  assert.equal(copyInFolder({ id: "saved", url: "https://docs.example.com/guide" }, held), null);
+  assert.equal(copyInFolder({ id: "g", url: "about:blank" }, held), null);
 });

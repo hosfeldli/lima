@@ -59,3 +59,24 @@ export function locationMessage(reason) {
 
 /** System Settings → Privacy & Security → Location Services. */
 export const LOCATION_SETTINGS_URL = "x-apple.systempreferences:com.apple.preference.security?Privacy_LocationServices";
+
+/** Settings → About → Diagnostics: what stands between a site and a
+ * position, in one line, from what Lima knows without asking macOS anything.
+ * `mac` is { status, servicesEnabled } or null; `fallback` says whether the
+ * network fallback is on and has a service (`ready`); `last` is the
+ * fallback's last try ({ used, reason }) and `answer` the watchdog's last
+ * answer ({ reason }). Returns { state, detail }. */
+export function locationDiagnosis({ mac = null, fallback = { on: true, ready: true }, last = null, answer = null } = {}) {
+  if (!mac) return { state: "unknown", detail: "Couldn't read macOS's Location Services for Lima." };
+  const reason = locationReason(mac);
+  const network = !fallback.on ? "the network fallback is off"
+    : !fallback.ready ? "the network fallback has no location service"
+    : last?.used ? "the network fallback answered last time"
+    : last ? `the network fallback failed last time (${last.reason})` : "the network fallback is ready";
+  if (reason === "denied") return { state: "bad", detail: "macOS blocks Lima. Allow Lima in System Settings → Privacy & Security → Location Services." };
+  if (reason === "off") return { state: fallback.on && fallback.ready && last?.used !== false ? "warn" : "bad",
+    detail: `Location Services is off on this Mac; ${network}.` };
+  if (reason === "asking") return { state: "warn", detail: `macOS hasn't asked about Lima yet (it asks when a site you allow wants your location); ${network}.` };
+  const failed = answer?.reason === "unavailable" && last && !last.used;
+  return { state: failed ? "warn" : "ok", detail: `macOS allows Lima; ${network}.` };
+}

@@ -52,6 +52,7 @@ A rule files matching tabs into a folder when you run Cleanup.
 A folder with a rule shows a small dot. You can also run **Edit Folder Rules** from Lima Search.
 
 - **Except** leaves out sites or words, separated by commas (news.example.com, draft).
+- A page that's already in the folder isn't filed again. The loose copy closes as a duplicate instead (Undo brings it back), and the copy you're on stays where it is.
 - When two rules match the same tab, the narrower one files it: an address beats words in the title, which beat a site, and docs.example.com beats example.com. Two equally narrow rules leave the tab where it is, and the rule editor says which folders overlap.
 - When you move tabs from one site into the same folder by hand a second time (dragging or **Move to Folder**), Lima offers once to remember it as a rule. **Not for This Site** stops it asking.
 

@@ -206,7 +206,8 @@ run(async () => {
     await scenario("allowedNoFix", stand(STATUS.authorizedWhenInUse));
     // Open Location Settings, against the stand-in.
     const shown = bar();
-    const button = shown && [...shown.querySelectorAll("button"), ...(shown.shadowRoot?.querySelectorAll("button") ?? [])]
+    // Firefox draws the bar's buttons as moz-button (.notification-button).
+    const button = shown && [...shown.querySelectorAll("button, .notification-button"), ...(shown.shadowRoot?.querySelectorAll("button") ?? [])]
       .find(node => (node.label || node.textContent.trim()) === "Open Location Settings");
     button?.click();
     await sleep(200);
@@ -237,8 +238,11 @@ run(async () => {
     results.fallback.again = await page("locateBare()", 20000);
     results.fallback.againFallback = LimaLocation.lastFallback;
     results.fallback.barAfter = !!bar();
+    // Settings → About → Diagnostics says how it went, in a line.
+    results.fallback.diagnosis = LimaLocation.diagnostics();
     LimaLocation.forgetFallback();
     await scenario("fallbackDenied", stand(STATUS.denied));
+    results.fallbackDenied.diagnosis = LimaLocation.diagnostics();
     LimaLocation.forgetFallback();
     Services.prefs.setBoolPref("lima.location.networkFallback", false);
     await scenario("fallbackOff", stand(STATUS.authorizedWhenInUse));
@@ -346,6 +350,12 @@ def scenario_problems(scenarios):
     for call in FALLBACK_CALLS:
         if json.loads(call["body"] or "{}") != {"considerIp": True} or call["cookie"] or call["referer"]:
             problems.append(f"fallback: only {{considerIp: true}}, no cookies or referrer: {call}")
+    diagnosis = fallback.get("diagnosis") or {}
+    if diagnosis.get("state") != "ok" or "answered last time" not in diagnosis.get("detail", ""):
+        problems.append(f"diagnostics: after the fallback answered, Diagnostics says so: {diagnosis}")
+    denied_diagnosis = scenarios.get("fallbackDenied", {}).get("diagnosis") or {}
+    if denied_diagnosis.get("state") != "bad" or "Location Services" not in denied_diagnosis.get("detail", ""):
+        problems.append(f"diagnostics: with macOS blocking Lima, Diagnostics says where to allow it: {denied_diagnosis}")
     denied = scenarios.get("fallbackDenied", {})
     if denied.get("answer", {}).get("error") != 1 or (denied.get("fallback") or {}).get("used"):
         problems.append(f"fallbackDenied: macOS's no stays a no: {denied}")

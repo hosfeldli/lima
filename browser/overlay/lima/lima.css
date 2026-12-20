@@ -1751,12 +1751,19 @@
   content: attr(lima-badge); position: absolute; top: 2px; inset-inline-end: 2px; min-width: 14px; height: 14px; padding: 0 3px;
   box-sizing: border-box; border-radius: 7px; display: grid; place-items: center; pointer-events: none;
   font: 650 9px/14px var(--lima-font, -apple-system, sans-serif); font-variant-numeric: tabular-nums; text-align: center;
-  color: var(--lima-accent-contrast); background: var(--lima-accent);
+  /* Quiet, the same neutral pill for mail and meetings: a count to glance
+     at, not a call to switch tabs. */
+  color: var(--lima-fg); background: var(--lima-elevated);
   box-shadow: 0 0 0 1.5px var(--lima-sidebar);
 }
-:root[lima-window] .tabbrowser-tab[zen-essential="true"] .tab-content[lima-badge-kind="meeting"]::after {
-  color: var(--lima-fg); background: var(--lima-elevated);
+/* A Gmail or Calendar tab you aren't on (LimaGoogleEssentials, lima-quiet-tab)
+   never draws the eye: no title-changed dot, no loading spinner or progress
+   while it reads in the background. Only a dialog waiting there marks it. */
+:root[lima-window] .tabbrowser-tab[lima-quiet-tab]:not([selected]) > .tab-stack > .tab-content:is([titlechanged], [attention]:not([lima-waiting-dialog] *)) {
+  background-image: none !important;
 }
+:root[lima-window] .tabbrowser-tab[lima-quiet-tab]:not([selected]) .tab-throbber { display: none !important; }
+:root[lima-window] .tabbrowser-tab[lima-quiet-tab]:not([selected]) .tab-icon-image { display: flex !important; }
 
 /* MARK: Site automations (LimaAutomations). A bolt among the address
    field's page actions while the page has an automation; it takes the
