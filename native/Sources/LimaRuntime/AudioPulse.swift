@@ -4,7 +4,10 @@ import Foundation
 import LimaProtocol
 
 /// What the music player's notes hear: how loud the sound your Mac is
-/// playing is, in three bands, 40 times a second, from any app (Spotify,
+/// playing is, in three bands, 40 times a second, with its spectrum's
+/// onsets, six band energies, brightness and melody, the kind of sound
+/// (talking, singing, music, an instrument) and the output's latency
+/// (MusicAnalysis.swift), from any app (Spotify,
 /// Music, a browser tab, a DRM stream). Lima's notes then land on the beats
 /// you actually hear and change with each part of the song.
 ///
@@ -12,8 +15,10 @@ import LimaProtocol
 /// read through a private aggregate device. The tap only runs while the
 /// browser holds a lease (`media.pulse.start`, renewed every few seconds
 /// while the player is visible and playing) and stops by itself when the
-/// lease runs out. Nothing is recorded: each 25 ms of sound becomes three
-/// numbers on the audio thread and is dropped; the numbers go only to the
+/// lease runs out. Nothing is recorded: each 25 ms of sound becomes a few
+/// numbers on the audio thread (the last 2,048 samples are held for the
+/// spectrum, and about 0.2 s at a time goes to Apple's classifier on the
+/// Mac) and is dropped; the numbers go only to the
 /// browser's own connection and aren't stored.
 ///
 /// It runs in the browser's relay (`lima-host --stdio`, see `PulseRelay`),
@@ -59,6 +64,12 @@ final class AudioPulse: @unchecked Sendable {
     /// The device's audio arrives here.
     private let audio = DispatchQueue(label: "dev.lima.audio-pulse", qos: .userInteractive)
     private var analyzer = PulseAnalyzer(sampleRate: 48_000)
+    /// Onsets, bands, brightness and the melody (MusicAnalysis.swift).
+    private var spectral: SpectralAnalyzer?
+    /// Talking, singing, music or an instrument (Apple's on-device classifier).
+    private var classifier: SoundClassifier?
+    /// How late (ms) what the tap hears reaches your ears on this output.
+    private var latency = 0.0
     var emit: (@Sendable (JSONValue) -> Void)?
 
     var running: Bool { lock.lock(); defer { lock.unlock() }; return procID != nil }
@@ -193,8 +204,18 @@ final class AudioPulse: @unchecked Sendable {
             AudioHardwareDestroyProcessTap(tap)
             throw BridgeError(.badRequest, "Lima couldn't listen to the music (\(status)).")
         }
-        let analyzer = PulseAnalyzer(sampleRate: format.mSampleRate > 0 ? format.mSampleRate : 48_000)
-        audio.sync { self.analyzer = analyzer }
+        let rate = format.mSampleRate > 0 ? format.mSampleRate : 48_000
+        let analyzer = PulseAnalyzer(sampleRate: rate)
+        let spectral = SpectralAnalyzer(sampleRate: rate)
+        let classifier = SoundClassifier(sampleRate: rate)
+        let latency = OutputLatency.milliseconds(device: output)
+        audio.sync {
+            self.classifier?.stop()
+            self.analyzer = analyzer
+            self.spectral = spectral
+            self.classifier = classifier
+            self.latency = latency
+        }
         let channels = max(1, Int(format.mChannelsPerFrame))
         let interleaved = format.mFormatFlags & kAudioFormatFlagIsNonInterleaved == 0
         var proc: AudioDeviceIOProcID?
@@ -233,6 +254,10 @@ final class AudioPulse: @unchecked Sendable {
         AudioDeviceDestroyIOProcID(aggregate, proc)
         AudioHardwareDestroyAggregateDevice(aggregate)
         if #available(macOS 14.2, *) { AudioHardwareDestroyProcessTap(tap) }
+        audio.async { [weak self] in
+            self?.classifier?.stop()
+            self?.classifier = nil
+        }
     }
 
     /// On the audio thread: the sound becomes readings, and is dropped.
@@ -260,12 +285,28 @@ final class AudioPulse: @unchecked Sendable {
     }
 
     private func feed(_ sample: Float) {
+        spectral?.push(sample)
+        classifier?.push(sample)
         guard let reading = analyzer.feed(sample) else { return }
         if reading.rms > 0.00002 { lock.lock(); lastSound = Date(); lock.unlock() }
-        emit?(.object([
+        var message: [String: JSONValue] = [
             "rms": .number(reading.rms), "low": .number(reading.low), "high": .number(reading.high),
-            "at": .number(Date().timeIntervalSince1970 * 1000),
-        ]))
+            "at": .number(Date().timeIntervalSince1970 * 1000), "latency": .number(latency),
+        ]
+        if let features = spectral?.features() {
+            message["flux"] = .number(features.flux)
+            message["bands"] = .array(features.bands.map { .number($0) })
+            message["centroid"] = .number(features.centroid)
+            message["clarity"] = .number(features.clarity)
+            if let pitch = features.pitch { message["pitch"] = .number(pitch) }
+        }
+        if let kind = classifier?.take() {
+            message["sound"] = .object([
+                "kind": .string(kind.kind), "label": kind.label.map { .string($0) } ?? .null,
+                "confidence": .number((kind.confidence * 100).rounded() / 100),
+            ])
+        }
+        emit?(.object(message))
     }
 
     private static func read<T>(_ id: AudioObjectID, _ selector: AudioObjectPropertySelector, _ value: inout T) -> OSStatus {

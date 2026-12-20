@@ -10,7 +10,12 @@
  *   Recording, naming Lima): Lima's relay
  *   hears what your Mac plays, from any app or tab (AudioPulse), and the
  *   notes land on the beats you hear, changing with each part of the song
- *   (quiet, groove, build, drop, break: `LiveBeat`). This comes first
+ *   (quiet, groove, build, drop, break: `LiveBeat`). The full engine
+ *   (docs/architecture/music-notes.md) adds spectral-flux onsets, a beat
+ *   clock that predicts the beat and adds the output's latency (AirPods),
+ *   song sections (a chorus that comes back brings its notes back), notes
+ *   that fly higher as the melody climbs, and rest while someone is only
+ *   talking (Apple's sound classifier, on the Mac). This comes first
  *   whenever it hears something; the ways below are the fallback.
  * - A tab playing a song file: the tab knows the song's beats ahead of time
  *   (LimaAudioPulseChild) and says so as the song's clock passes each one;
@@ -32,7 +37,7 @@
  * going (a note is one small animation per beat); in Low Power Mode they
  * follow the tempo without listening. */
 
-import { DEFAULT_BPM, LiveBeat, gridDelay, noteScale, notePlan, partPlan, trackPulse } from "resource://lima-ui/music-pulse.sys.mjs";
+import { DEFAULT_BPM, LiveBeat, glyphsFor, gridDelay, melodyRise, noteScale, notePlan, noteTime, partPlan, trackPulse } from "resource://lima-ui/music-pulse.sys.mjs";
 import { offerFor } from "resource://lima-ui/music-offer.sys.mjs";
 import { isLeaving, popIn, sinkAway } from "resource://lima/LimaMotion.sys.mjs";
 
@@ -59,7 +64,6 @@ const HTML = "http://www.w3.org/1999/xhtml";
 // Tempos heard this session, by track, so the song's tempo is known when it
 // plays again without listening (in memory only; never written anywhere).
 const heardTempos = new Map();
-const GLYPHS = ["♪", "♫", "♪", "♬"];
 const MAX_NOTES = 14;
 // Beats heard this recently drive the notes; otherwise the tempo does.
 const HEARD_MS = 1500;
@@ -113,6 +117,10 @@ export function attachMusicNotes(win, { music, sources, state, onMode = () => {}
   // Listening live (AudioPulse in the runtime).
   const liveBeat = new LiveBeat();
   let part = null;
+  // The melody's height (0…1) and the song's section, heard live.
+  let height = null;
+  let section = null;
+  const timers = new Set();
   let hearingAt = -Infinity;
   let lastHeardNote = -Infinity;
   let lastFill = -Infinity;
@@ -168,6 +176,8 @@ export function attachMusicNotes(win, { music, sources, state, onMode = () => {}
     const now = Date.now();
     const result = liveBeat.feed(reading, now);
     if (result.silent) return;
+    // Someone talking, not a song: the notes rest.
+    if (liveBeat.sound.resting) { hearingAt = now; return; }
     const wasHearing = hearing();
     hearingAt = now;
     pulse = { bpm: result.bpm, energy: result.energy, heard: result.heard };
@@ -176,6 +186,21 @@ export function attachMusicNotes(win, { music, sources, state, onMode = () => {}
     if (part !== result.part) {
       part = result.part;
       music.dataset.part = part;
+    }
+    height = result.height ?? null;
+    if (result.sound) music.dataset.sound = result.sound;
+    else delete music.dataset.sound;
+    if (result.instrument) music.dataset.instrument = result.instrument;
+    else delete music.dataset.instrument;
+    const letter = result.section?.letter ?? null;
+    if (letter !== section) {
+      section = letter;
+      if (letter) music.dataset.section = letter;
+      else delete music.dataset.section;
+    }
+    // A new section of the song: a small flourish (a chorus coming back, a bigger one).
+    if (result.section?.changed && !result.silent && result.sound !== "talking") {
+      queue({ strength: result.section.returning ? 0.9 : 0.7, kind: "section", burst: result.section.returning ? 3 : 2 });
     }
     if (!wasHearing) update();
     // When the sound stops (or comes from somewhere Lima can't hear), the
@@ -187,14 +212,20 @@ export function attachMusicNotes(win, { music, sources, state, onMode = () => {}
       // A fill just went out for this beat: the beat only sets the phase.
       const filled = now - lastFill < interval * 0.4;
       lastHeardNote = now;
-      if (!filled) queue({ strength: Math.max(0.3, result.strength), kind: "heard" });
+      // When you'll hear it: the beat itself (on the clock once it's sure),
+      // plus the output's latency (AirPods play about 0.2 s after the tap).
+      const at = noteTime({ now, at: reading.at, latency: result.latency, clock: liveBeat.clock });
+      if (!filled) later(at - now, { strength: Math.max(0.3, result.strength), kind: "heard" });
     } else if (part !== "break") {
       // A kick the ear expects but the sound didn't make clearly (a piano,
       // a voice, a busy mix): a softer note where it was due, on the tempo
       // heard and in phase with the last beat, so the icon keeps time
       // through the song. Before the tempo is sure, every other note. A
       // break still rests.
-      const due = lastHeardNote + interval * (result.heard ? 1 : 2);
+      // The clock, once sure, says when the beat was due.
+      const clocked = liveBeat.clock.locked ? liveBeat.clock.nearest(now) : null;
+      const due = clocked != null && clocked > lastHeardNote + interval * 0.5 && clocked <= now
+        ? clocked : lastHeardNote + interval * (result.heard ? 1 : 2);
       if (now >= due + interval * (result.heard ? 0.15 : 0.35)) {
         lastHeardNote = now - due < interval ? due : now;
         lastFill = now;
@@ -212,7 +243,11 @@ export function attachMusicNotes(win, { music, sources, state, onMode = () => {}
       listening = null;
       hearingAt = -Infinity;
       part = null;
-      delete music.dataset.part;
+      section = null;
+      height = null;
+      for (const timer of timers) win.clearTimeout(timer);
+      timers.clear();
+      for (const key of ["part", "section", "sound", "instrument"]) delete music.dataset[key];
       lazy.LimaBridge.request("media.pulse.stop").catch(() => {});
       return;
     }
@@ -338,6 +373,7 @@ export function attachMusicNotes(win, { music, sources, state, onMode = () => {}
   }
 
   function emit(current, { burst = 1, strength = 0.5, at = null, kind = "tempo" } = {}) {
+    const glyphs = glyphsFor(hearing() ? section : null);
     const target = button();
     const holder = target && ensureLayer();
     if (!holder) return;
@@ -350,7 +386,7 @@ export function attachMusicNotes(win, { music, sources, state, onMode = () => {}
       if (holder.layer.childElementCount >= MAX_NOTES) return;
       const note = doc.createElementNS(HTML, "span");
       note.className = "lima-music-note";
-      note.textContent = GLYPHS[Math.floor(Math.random() * GLYPHS.length)];
+      note.textContent = glyphs[Math.floor(Math.random() * glyphs.length)];
       note.style.left = `${x.toFixed(1)}px`;
       note.style.top = `${y.toFixed(1)}px`;
       // What set it off: a beat of the song (and where in the song), or the tempo.
@@ -362,7 +398,9 @@ export function attachMusicNotes(win, { music, sources, state, onMode = () => {}
       const spin = side * current.spin * (0.5 + Math.random() * 0.5);
       const wobble = current.wild ? side * -current.spread * 0.5 : 0;
       // Never higher than the sidebar's top.
-      const rise = Math.min(current.rise * (0.8 + Math.random() * 0.25) * (0.85 + strength * 0.3), y - 8);
+      // Heard live, the note flies as high as the melody is.
+      const riseFor = hearing() && height != null ? melodyRise(current.rise, height) : current.rise;
+      const rise = Math.min(riseFor * (0.8 + Math.random() * 0.25) * (0.85 + strength * 0.3), y - 8);
       note.animate([
         { opacity: 0, transform: "translate(-50%, -50%) scale(.5)" },
         { opacity: 0.95, offset: 0.14, transform: `translate(calc(-50% + ${(dx * 0.2 + wobble).toFixed(1)}px), calc(-50% - ${(rise * 0.22).toFixed(1)}px)) rotate(${(spin * 0.25).toFixed(0)}deg) scale(${scale})` },
@@ -426,8 +464,15 @@ export function attachMusicNotes(win, { music, sources, state, onMode = () => {}
     if (!beat || !live()) return;
     const current = plan();
     music.toggleAttribute("data-wild", current.wild);
-    emit(current, { burst: current.wild ? 2 : 1, strength: beat.strength, at: beat.at ?? null, kind: beat.kind ?? "tempo" });
+    emit(current, { burst: Math.max(beat.burst ?? 1, current.wild ? 2 : 1), strength: beat.strength, at: beat.at ?? null, kind: beat.kind ?? "tempo" });
     if (current.wild) jump(current);
+  }
+
+  /** A note `delay` ms from now (the output's latency), or on the next frame. */
+  function later(delay, beat) {
+    if (!(delay > 8)) { queue(beat); return; }
+    const timer = win.setTimeout(() => { timers.delete(timer); if (live()) queue(beat); }, Math.min(delay, 500));
+    timers.add(timer);
   }
 
   function queue(beat) {
