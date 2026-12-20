@@ -179,6 +179,7 @@ public final class Runtime: @unchecked Sendable {
         registerNotes()
         registerNoteImages()
         registerPagePrefs()
+        registerCookbook()
         registerPageSnapshots()
         registerSupport()
         registerFileSearch()

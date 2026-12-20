@@ -23,7 +23,11 @@ export const SYNC_KINDS = Object.freeze([
   { id: "settings", title: "Lima settings", detail: "Appearance, tabs, search and sidebar choices. Never security or privacy settings." },
   { id: "learning", title: "Learned habits", detail: "What on-device learning learned, when it's on on both Macs." },
   { id: "containers", title: "Container setup", detail: "Containers' names and colours. Never their cookies, site data or sign-ins." },
+  { id: "cookbook", title: "Cookbook", detail: "Your saved recipes, their chapters, drawings, notes and photos." },
 ]);
+
+/** Kinds the runtime gathers and applies itself, from its own store. */
+export const RUNTIME_KINDS = Object.freeze(["learning", "cookbook"]);
 
 /** The record kinds (the Notebook syncs on its own path). */
 export const RECORD_KINDS = Object.freeze(SYNC_KINDS.filter(kind => kind.id !== "notebook").map(kind => kind.id));

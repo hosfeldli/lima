@@ -434,7 +434,7 @@ function installMenus(win) {
         if (tab) lazy.LimaReading.readLater(win, tab).catch(error => failed(win, "Read Later", error));
       }),
       // On a recipe page it takes Save Readable Article's place.
-      item("lima-page-save-recipe", "Save Recipe to Notebook", "note", async () => {
+      item("lima-page-save-recipe", "Save Recipe to Cookbook", "note", async () => {
         const result = await lazy.LimaRecipes.importFrom(win, browser());
         if (result?.error) showSidebarNotice(win, { title: "No recipe saved", detail: result.error, tone: "bad" });
       }),

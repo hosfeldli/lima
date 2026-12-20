@@ -14,7 +14,8 @@ const list = name => {
 test("every runtime method a Lima page calls is allowed", () => {
   const prefixes = [...list("ALLOWED_PREFIXES"), "browsing."];
   // learning.* has its own gate: no private windows, changes only from Settings.
-  const methods = new Set([...list("ALLOWED_METHODS"), ...list("PERSONAL_METHODS"), ...list("LEARNING_SETTINGS"), ...list("LEARNING_METHODS")]);
+  // cookbook.* only from the Cookbook's page.
+  const methods = new Set([...list("ALLOWED_METHODS"), ...list("PERSONAL_METHODS"), ...list("LEARNING_SETTINGS"), ...list("LEARNING_METHODS"), ...list("COOKBOOK_METHODS")]);
   const ui = new URL("ui/", overlay);
   const blocked = [];
   let calls = 0;

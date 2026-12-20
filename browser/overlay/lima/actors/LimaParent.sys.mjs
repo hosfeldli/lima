@@ -32,6 +32,9 @@ const PERSONAL_METHODS = new Set(["mcp.external", "mcp.access.connections", "mcp
   "storage.restoreSafety", "storage.safetySnapshotNow",
 ]);
 
+/** The Cookbook's recipes, from the Cookbook's own page only (not a private window). */
+const COOKBOOK_METHODS = new Set(["cookbook.list", "cookbook.get", "cookbook.put", "cookbook.delete"]);
+
 /** On-device learning, from Lima's pages: Settings reads and changes it;
  * the Notebook and Rewind teach it and ask it for suggestions. */
 const LEARNING_SETTINGS = new Set(["learning.snapshot", "learning.forget", "learning.rollback", "learning.reset"]);
@@ -162,6 +165,8 @@ export class LimaParent extends JSWindowActorParent {
         // Browsing Rewind reads and clears what you browsed, from its own page only.
         const rewindAllowed = ["browsing.list", "browsing.delete"].includes(method) && win && !lazy.PrivateBrowsingUtils.isWindowPrivate(win) &&
           /^about:lima\?view=rewind(&|$)/.test(pageSpec);
+        const cookbookAllowed = COOKBOOK_METHODS.has(method) && win && !lazy.PrivateBrowsingUtils.isWindowPrivate(win) &&
+          /^about:lima\?view=cookbook(&|$)/.test(pageSpec);
         // Private windows neither save nor read what Lima's pages remember.
         if (method.startsWith("pages.") && (!win || lazy.PrivateBrowsingUtils.isWindowPrivate(win))) {
           return { ok: false, code: "not_authorized", message: "This feature uses saved data from regular windows." };
@@ -188,7 +193,7 @@ export class LimaParent extends JSWindowActorParent {
         if (personal && !personalAllowed) {
           return { ok: false, code: "not_authorized", message: "Open Lima Settings to do this." };
         }
-        if (!personalAllowed && !rewindAllowed && !ALLOWED_PREFIXES.some(p => method.startsWith(p)) && !ALLOWED_METHODS.has(method)) {
+        if (!personalAllowed && !rewindAllowed && !cookbookAllowed && !ALLOWED_PREFIXES.some(p => method.startsWith(p)) && !ALLOWED_METHODS.has(method)) {
           return { ok: false, code: "not_authorized", message: `${method} is not available to Lima pages` };
         }
         try {
@@ -830,8 +835,14 @@ export class LimaParent extends JSWindowActorParent {
       case "recipeTimers": {
         const { LimaRecipeTimers } = ChromeUtils.importESModule("resource://lima/LimaRecipeTimers.sys.mjs");
         const op = String(payload?.op ?? "list");
-        if (!["list", "start", "pause", "reset", "run"].includes(op)) throw new Error("Unknown timer request.");
+        if (!["list", "start", "pause", "add", "reset", "run"].includes(op)) throw new Error("Unknown timer request.");
         return LimaRecipeTimers[op](payload ?? {});
+      }
+      // The Cookbook's page: delete with Undo, move recipe notes, what's cooking.
+      case "cookbook": {
+        if (!/^about:lima\?view=cookbook(&|$)/.test(pageSpec) || lazy.PrivateBrowsingUtils.isWindowPrivate(win)) throw new Error("Open the Cookbook.");
+        const { LimaCookbook } = ChromeUtils.importESModule("resource://lima/LimaCookbook.sys.mjs");
+        return LimaCookbook.handle(win, payload && typeof payload === "object" ? payload : {});
       }
       // Lima Search with some text already typed (from extracted text).
       case "searchText": {
