@@ -1813,61 +1813,12 @@
 .lima-highlight-swatch.swatch-blue { background: rgb(130, 190, 255); }
 .lima-highlight-swatch.swatch-pink { background: rgb(255, 150, 200); }
 .lima-sheet-actions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
-/* MARK: Lock screen (LimaAppLock). While Lima is locked nothing behind the
-   lock is drawn, clickable or focusable, so Mission Control's previews show
-   only the lock. */
-:root[lima-locked] body > :not(#lima-lock, popupset, #mainPopupSet, keyset, commandset, script) {
-  visibility: hidden !important;
-  opacity: 0 !important;
-  pointer-events: none !important;
-}
-/* Lima Search hangs off the root, outside body: hide it too. */
-:root[lima-locked] > :not(body, head, #lima-lock) { visibility: hidden !important; pointer-events: none !important; }
-:root[lima-locked] #lima-lock {
-  position: fixed; inset: 0; z-index: 2147483647;
-  display: grid; place-items: center;
-  background: var(--lima-sidebar);
-  color: var(--lima-fg);
-  font: var(--lima-text-label, 13px)/1.45 var(--lima-font, -apple-system, system-ui, sans-serif);
-  -moz-window-dragging: drag;
-}
-:root[lima-locked] #lima-lock .lima-lock-card {
-  display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; gap: 10px; inline-size: min(320px, calc(100vw - 32px));
-  padding: 28px 24px 20px; box-sizing: border-box; text-align: center;
-  background: var(--lima-bg); border: 1px solid var(--lima-hairline); border-radius: var(--lima-panel-radius, 14px);
-  box-shadow: var(--lima-overlay-shadow);
-  -moz-window-dragging: no-drag;
-}
-:root[lima-locked] #lima-lock .lima-lock-mark { inline-size: 36px; block-size: 36px; }
-:root[lima-locked] #lima-lock h1 { margin: 2px 0 0; font-size: 17px; font-weight: 600; }
-:root[lima-locked] #lima-lock .lima-lock-detail { margin: 0; color: var(--lima-secondary); }
-:root[lima-locked] #lima-lock .lima-lock-entry { display: grid; justify-items: center; gap: 6px; margin-block: 10px 2px; }
-:root[lima-locked] #lima-lock .lima-lock-entry[hidden] { display: none; }
-:root[lima-locked] #lima-lock .lima-pin { min-block-size: 52px; }
-:root[lima-locked] #lima-lock .lima-pin-dots { gap: 22px; }
-:root[lima-locked] #lima-lock .lima-pin-dot { inline-size: 16px; block-size: 16px; }
-:root[lima-locked] #lima-lock .lima-lock-hint { margin: 0; color: var(--lima-secondary); font-size: var(--lima-text-meta, 12px); }
-:root[lima-locked] #lima-lock .lima-lock-hint[hidden] { display: none; }
-:root[lima-locked] #lima-lock button {
-  appearance: none; block-size: 32px; padding: 0 14px; border: 0; border-radius: var(--lima-radius, 8px);
-  font: 600 var(--lima-text-label, 13px)/1 var(--lima-font); color: var(--lima-fg); background: transparent;
-  transition: background-color 120ms var(--lima-ease), transform 120ms var(--lima-ease);
-}
-:root[lima-locked] #lima-lock button:focus-visible { outline: none; box-shadow: var(--lima-focus-ring); }
-:root[lima-locked] #lima-lock button:active:not(:disabled) { transform: scale(.97); }
-:root[lima-locked] #lima-lock button:disabled { opacity: var(--lima-state-disabled, .4); }
-:root[lima-locked] #lima-lock button[hidden] { display: none; }
-:root[lima-locked] #lima-lock .lima-lock-pin-instead { color: var(--lima-secondary); font-weight: 500; }
-:root[lima-locked] #lima-lock .lima-lock-pin-instead:hover { background: var(--lima-state-hover); color: var(--lima-fg); }
-:root[lima-locked] #lima-lock .lima-lock-message { min-block-size: 1.45em; margin: 0; color: var(--lima-error); font-size: var(--lima-text-meta, 12px); }
-:root[lima-locked] #lima-lock .lima-lock-message:empty { min-block-size: 0; }
-@media (prefers-reduced-motion: reduce) { :root[lima-locked] #lima-lock * { transition: none !important; } }
-
-/* MARK: Censor Mode (LimaCensor). Pages blur in their own process
-   (censor-content.css); here the sidebar, the toolbar and Lima's floating
-   chrome blur, and a shield over the window takes every click and scroll,
-   with the PIN card in its middle as the only thing that takes focus. */
-:root[lima-censor] :is(#navigator-toolbox, #zen-appcontent-navbar-wrapper, #lima-toasts, #lima-search-scrim, #lima-mini-bar, #lima-mini-tabs,
+/* MARK: The Lock (LimaCensor, LimaAppLock; it wears what was Censor
+   Mode's look). Pages blur in their own process (censor-content.css); here
+   the sidebar, the toolbar and Lima's floating chrome blur, and a shield
+   over the window takes every click and scroll, with the PIN card in its
+   middle as the only thing that takes focus. */
+:root[lima-censor] :is(#navigator-toolbox, #zen-appcontent-navbar-wrapper, #lima-toasts, #lima-search-scrim, #lima-mini-bar, #lima-mini-pages,
   #lima-call-shelf, .zen-glance-sidebar-container) {
   filter: blur(7px) !important;
   pointer-events: none !important;
@@ -1895,7 +1846,7 @@
 @keyframes lima-censor-card-in { from { opacity: 0; transform: translateY(6px) scale(.98); } }
 :root[lima-window] #lima-censor-shield .lima-censor-glyph {
   inline-size: 32px; block-size: 32px; border-radius: 50%;
-  background: var(--lima-signal-fill) url("resource://lima-ui/icons/eye-off.svg") center / 16px no-repeat;
+  background: var(--lima-signal-fill) url("resource://lima-ui/icons/lock.svg") center / 16px no-repeat;
   -moz-context-properties: stroke; stroke: var(--lima-signal-ink);
 }
 :root[lima-window] #lima-censor-shield h1 { margin: 4px 0 0; font-size: 15px; font-weight: 600; }
@@ -1925,7 +1876,7 @@
 :root[lima-window] #lima-censor-shield .lima-censor-other { background: transparent; color: var(--lima-secondary); font-weight: 500; }
 :root[lima-window] #lima-censor-shield .lima-censor-other:hover { background: var(--lima-state-hover); color: var(--lima-fg); }
 
-/* The other way to unlock (App Lock and Censor Mode, ui/pin-entry
+/* The other way to unlock (the Lock, ui/pin-entry
    unlockOption): a quiet "or" rule under the dots, then a full-width
    button with a fingerprint (Touch ID) or a key (Mac password). While
    macOS's prompt is up, the fingerprint breathes in the signal colour. */
@@ -1935,12 +1886,12 @@
 }
 :root[lima-window] .lima-unlock-or::before, :root[lima-window] .lima-unlock-or::after { content: ""; flex: 1; block-size: 1px; background: var(--lima-hairline); }
 :root[lima-window] .lima-unlock-or[hidden] { display: none; }
-:root[lima-window] :is(#lima-lock, #lima-censor-shield) button.lima-unlock-alt {
+:root[lima-window] #lima-censor-shield button.lima-unlock-alt {
   display: inline-flex; align-items: center; justify-content: center; gap: 8px; inline-size: 100%; block-size: 34px;
   background: var(--lima-state-hover); color: var(--lima-fg); font-weight: 600;
 }
-:root[lima-window] :is(#lima-lock, #lima-censor-shield) button.lima-unlock-alt:hover:not(:disabled) { background: var(--lima-state-pressed); }
-:root[lima-window] :is(#lima-lock, #lima-censor-shield) button.lima-unlock-alt.primary { background: var(--lima-accent); color: var(--lima-accent-contrast); }
+:root[lima-window] #lima-censor-shield button.lima-unlock-alt:hover:not(:disabled) { background: var(--lima-state-pressed); }
+:root[lima-window] #lima-censor-shield button.lima-unlock-alt.primary { background: var(--lima-accent); color: var(--lima-accent-contrast); }
 :root[lima-window] .lima-unlock-alt-glyph {
   inline-size: 18px; block-size: 18px; flex: none; background: currentColor;
   mask: url("resource://lima-ui/icons/fingerprint.svg") center / contain no-repeat;
@@ -1948,24 +1899,12 @@
 :root[lima-window] .lima-unlock-alt[data-kind="password"] .lima-unlock-alt-glyph { mask-image: url("resource://lima-ui/icons/key.svg"); inline-size: 16px; }
 :root[lima-window] .lima-unlock-alt[data-asking] .lima-unlock-alt-glyph { color: var(--lima-signal); animation: lima-unlock-breathe 1.4s var(--lima-ease) infinite alternate; }
 @keyframes lima-unlock-breathe { from { opacity: .45; } to { opacity: 1; } }
-/* App Lock, Touch ID first: one large fingerprint in a ring, a note under it. */
-:root[lima-locked] #lima-lock .lima-lock-touch-pane { gap: 8px; margin-block: 12px 2px; }
-:root[lima-locked] #lima-lock button.lima-lock-touch {
-  display: grid; place-items: center; inline-size: 64px; block-size: 64px; padding: 0; border-radius: 50%;
-  background: var(--lima-signal-fill); color: var(--lima-signal-ink);
-  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--lima-signal) 45%, transparent);
-}
-:root[lima-locked] #lima-lock button.lima-lock-touch:hover:not(:disabled) { background: color-mix(in srgb, var(--lima-signal) 26%, transparent); }
-:root[lima-locked] #lima-lock .lima-lock-print { inline-size: 34px; block-size: 34px; background: currentColor; mask: url("resource://lima-ui/icons/fingerprint.svg") center / contain no-repeat; }
-:root[lima-locked] #lima-lock[data-asking] .lima-lock-print { animation: lima-unlock-breathe 1.4s var(--lima-ease) infinite alternate; }
-:root[lima-locked] #lima-lock .lima-lock-touch-note { margin: 0; color: var(--lima-secondary); font-size: var(--lima-text-meta); }
-
 /* Reduce Motion, across Lima's chrome: nothing travels, spins, scales or
    bounces. Colour and opacity changes stay, so things still fade in and out.
    LimaSidebarMotion, LimaMotion, the music notes and Search do the same for
    their scripted moves; reduced_motion.py checks it. */
 @media (prefers-reduced-motion: reduce) {
-  :root[lima-window] :is(#navigator-toolbox, #lima-dock, #lima-toasts, #lima-search, #lima-copied, #lima-emoji, #lima-lock,
+  :root[lima-window] :is(#navigator-toolbox, #lima-dock, #lima-toasts, #lima-search, #lima-copied, #lima-emoji,
     #lima-mini-hint, #lima-censor-shield, .zen-glance-sidebar-container) :is(*, *::before, *::after) {
     /* Delays stay: the loading ring still waits 400 ms so fast loads don't flash. */
     animation-duration: 1ms !important;

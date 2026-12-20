@@ -128,7 +128,7 @@ FIRST = COMMON + r"""
   // Every way off asks, and leaves it on until you unlock.
   const ways = {
     shortcut: () => document.getElementById("cmd_limaCensor").doCommand(),
-    command: () => ChromeUtils.importESModule("resource://lima/ui/commands.sys.mjs").getCommand("censor-mode").run({ win: window }),
+    command: () => ChromeUtils.importESModule("resource://lima/ui/commands.sys.mjs").getCommand("lock-lima").run({ win: window }),
     sidebar: () => LimaCensor.set(false, { win: window }),
   };
   result.ways = {};
@@ -350,7 +350,7 @@ def main(app, shots=None):
                     problems.append(f"after a restart, turning off still asks, PIN first: {restarted}")
                 choice, card = tidy.get("pinChoice") or {}, tidy.get("card") or {}
                 request = choice.get("request") or {}
-                if not (choice.get("stillOn") and choice.get("pinFocused") and request.get("purpose") == "censor"
+                if not (choice.get("stillOn") and choice.get("pinFocused") and request.get("purpose") == "unlock"
                         and request.get("allowPIN") and (request.get("frame") or {}).get("width", 0) > 0):
                     problems.append(f"the unlock card's Use PIN should keep Censor Mode on with the PIN focused: {choice}")
                 if not (card.get("off") and not card.get("shield") and card.get("record") is False and card.get("method") in ("touchid", "password")):

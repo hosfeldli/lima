@@ -1,34 +1,37 @@
-/* Censor Mode: pages, Lima's own pages, the sidebar and the toolbar blur,
- * websites are locked, and a PIN in the middle of the window is the only
- * thing that takes focus, until you unlock. Nothing is sent; it's for
- * showing your screen, or stepping away, without showing what's on it.
+/* The Lock: Lima's one way to lock. (Censor Mode became its look; there is
+ * no separate Censor Mode, and LimaAppLock has its settings and when it
+ * locks.) Pages, Lima's own pages, the sidebar and the toolbar blur, websites
+ * are locked, and a PIN card in the middle of the window is the only thing
+ * that takes focus, until you unlock. Nothing is sent.
  *
- *   ⌘K "Censor Mode", ⌃⌘H, the sidebar's ⋯ menu and Settings → Privacy &
- *   Security turn it on; ⌃⌘H again, or simply typing the PIN, turns it off.
+ *   ⌃⌘H, ⌘K "Lock Lima", the sidebar's ⋯ menu and Settings → Privacy &
+ *   Security → Lock lock Lima; so do opening Lima, time away and sleep, as
+ *   you choose there. ⌃⌘H again, or simply typing the PIN, unlocks.
  *
- * While it's on, a shield covers each window: no click, key, scroll or swipe
- * reaches a page, the sidebar or the toolbar (sideways swipes can't go back
- * or forward a page), menus wait, and Tab goes round the PIN card and never
- * leaves it. Quit, Hide, Minimize and ⌃⌘H still work. Pages keep running
- * underneath: a call stays connected, media keeps playing.
+ * While it's locked, a shield covers each window: no click, key, scroll or
+ * swipe reaches a page, the sidebar or the toolbar (sideways swipes can't
+ * go back or forward a page), menus wait, and Tab goes round the PIN card
+ * and never leaves it. Quit, Hide, Minimize and ⌃⌘H still work. Pages keep
+ * running underneath: a call stays connected, media keeps playing.
  *
- * Turning it on never asks. Turning it off asks to unlock with the same
- * check as App Lock: the PIN (wrong PINs wait, counted by the runtime),
- * Touch ID or the Mac's password, in Lima's unlock card (LimaUnlockCard)
- * rather than macOS's sheet. Lima remembers only the name of the method
- * used last and offers it first. Connected apps (MCP) have no way to turn it
- * off.
+ * Locking never asks. Unlocking takes the PIN (wrong PINs wait, counted by
+ * the runtime), or Touch ID or the Mac's password in Lima's unlock card
+ * (LimaUnlockCard) rather than macOS's sheet. Lima remembers only the name
+ * of the method used last and offers it first. Connected apps (MCP) wait
+ * while Lima is locked and have no way to unlock it.
  *
- * The runtime keeps whether it's on (`security.censor.*`, in the encrypted
- * store) and turns it off only after the right PIN or the unlock card's check. The
- * `lima.censor.on` pref is a locked mirror, so pages blur from the first
- * paint: changed in about:config it snaps back, and edited in prefs.js while
- * Lima is closed it's corrected from the runtime as Lima opens. */
+ * The runtime keeps whether it's locked (`security.censor.*`, in the
+ * encrypted store) and unlocks only after the right PIN or the unlock card's
+ * check. The `lima.censor.on` pref is a locked mirror, so pages blur from
+ * the first paint: changed in about:config it snaps back, and edited in
+ * prefs.js while Lima is closed it's corrected from the runtime as Lima
+ * opens. (The internal names keep "censor" so the record carries over.) */
 import { censorKeyAllowed, cycleFocus, firstCheck, SWIPE_EVENTS } from "resource://lima/ui/censor.sys.mjs";
 import { lengthFromStatus, newPINSteps, pinDots, unlockOption } from "resource://lima/ui/pin-entry.sys.mjs";
 
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
+  LimaAppLock: "resource://lima/LimaAppLock.sys.mjs",
   LimaBridge: "resource://lima/LimaBridge.sys.mjs",
   LimaUnlockCard: "resource://lima/LimaUnlockCard.sys.mjs",
   lockMessage: "resource://lima/LimaAppLock.sys.mjs",
@@ -36,11 +39,12 @@ ChromeUtils.defineESModuleGetters(lazy, {
 });
 
 export const CENSOR_PREFS = {
+  /** Locked now (a locked mirror of the runtime's record). */
   on: "lima.censor.on",
-  /** "touchid", "password" or "pin": how you last turned it off. Never the PIN. */
-  method: "lima.censor.unlockMethod",
-  /** The first time it's turned on without a PIN, Lima offers to set one. */
-  offered: "lima.censor.setupOffered",
+  /** "touchid", "password" or "pin": how you last unlocked. Never the PIN. */
+  method: "lima.lock.method",
+  /** The first time Lima locks without a PIN, the card offers to set one. */
+  offered: "lima.lock.setupOffered",
 };
 
 const HTML = "http://www.w3.org/1999/xhtml";
@@ -135,7 +139,7 @@ async function refreshStatus() {
 function buildShield(win) {
   const doc = win.document;
   const root = doc.documentElement;
-  const title = node(doc, "h1", { id: "lima-censor-title", text: "Censor Mode is on" });
+  const title = node(doc, "h1", { id: "lima-censor-title", text: "Lima is locked" });
   const detail = node(doc, "p", { class: "lima-censor-detail" });
   const body = node(doc, "div", { class: "lima-censor-body" });
   const card = node(doc, "div", { class: "lima-censor-card" },
@@ -155,7 +159,6 @@ function buildShield(win) {
     .filter(item => !item.disabled && !item.closest("[hidden]") && item.getClientRects().length);
   /** The PIN, or else the card's first button. */
   const focusCard = () => {
-    if (root.hasAttribute("lima-locked")) return;
     if (dots && !dots.disabled && dots.element.isConnected && !dots.element.closest("[hidden]")) dots.focus();
     else focusables()[0]?.focus();
   };
@@ -193,13 +196,15 @@ function buildShield(win) {
     option?.paint({ biometrics: biometrics(), asking: true });
     let ok = false;
     try {
-      const answer = await lazy.LimaUnlockCard.confirm(win, { purpose: "censor", allowPIN: pinSet() });
+      const answer = await lazy.LimaUnlockCard.confirm(win, { purpose: "unlock", allowPIN: pinSet() });
       ok = answer.result === "authenticated";
       if (ok) {
         remember(answer.method === "touchid" || answer.method === "system" && biometrics() ? "touchid" : "password");
-        // The runtime's record turns off too; your Mac's password also
-        // clears wrong-PIN waits, as on the lock screen.
-        await save({ on: false, ...lazy.LimaUnlockCard.ownerProof(answer) }).catch(error => Cu.reportError(error));
+        lazy.LimaAppLock.noteUnlocked(answer);
+        // The runtime's record turns off too (connected apps carry on); your
+        // Mac's password also clears wrong-PIN waits.
+        const result = await save({ on: false, ...lazy.LimaUnlockCard.ownerProof(answer) }).catch(error => { Cu.reportError(error); return null; });
+        lazy.LimaAppLock.noteUnlocked(result);
         apply(false);
       }
     } catch (error) {
@@ -218,6 +223,7 @@ function buildShield(win) {
       const result = await save({ on: false, pin });
       if (result?.ok) {
         remember("pin");
+        lazy.LimaAppLock.noteUnlocked(result);
         // Once in a hundred: a celebration over the dots, on its own layer.
         dots.celebrate();
         apply(false);
@@ -241,11 +247,11 @@ function buildShield(win) {
     view = "unlock";
     win.clearInterval(timer);
     card.className = "lima-censor-card lima-censor-unlock";
-    title.textContent = "Censor Mode is on";
+    title.textContent = "Lima is locked";
     message = node(doc, "p", { class: "lima-censor-message", role: "status", "aria-live": "polite" });
     if (pinSet() || !status) {
       const length = lengthFromStatus(status ?? { pinSet: true, pinLength: 4 });
-      detail.textContent = "Enter your PIN to show the screen.";
+      detail.textContent = "Enter your PIN.";
       dots = pinDots(doc, { length, onComplete: pin => submit(pin), onRefused: text => { message.textContent = text; } });
       dots.input.classList.add("lima-censor-pin");
       const hint = node(doc, "p", { class: "lima-censor-hint", hidden: length != null, text: "Press Return when you're done." });
@@ -255,7 +261,7 @@ function buildShield(win) {
     } else {
       // No PIN: Lima's unlock card is the only way, and a PIN is a click away.
       dots = null;
-      detail.textContent = biometrics() ? "Unlock with Touch ID to show the screen." : "Unlock with your Mac's password to show the screen.";
+      detail.textContent = biometrics() ? "Unlock with Touch ID." : "Unlock with your Mac's password.";
       option = unlockOption(doc, { biometrics: biometrics(), onClick: askMac });
       option.button.classList.add("primary");
       body.replaceChildren(
@@ -266,14 +272,14 @@ function buildShield(win) {
     focusCard();
   }
 
-  /** The first time it's on with no PIN: set one, use Touch ID, or neither
-   * (the Mac's password then). It's on either way. */
+  /** The first time Lima locks with no PIN: set one, use Touch ID, or
+   * neither (the Mac's password then). It's locked either way. */
   function paintSetup() {
     view = "setup";
     dots = null;
     card.className = "lima-censor-card lima-censor-setup";
-    title.textContent = "Censor Mode is on";
-    detail.textContent = biometrics() ? "To turn it off, you'll unlock it. Choose how." : "To turn it off, you'll unlock it with a PIN or your Mac's password.";
+    title.textContent = "Lima is locked";
+    detail.textContent = biometrics() ? "Choose how you'll unlock it." : "You'll unlock it with a PIN or your Mac's password.";
     const done = method => {
       offering = false;
       if (method) remember(method);
@@ -290,8 +296,8 @@ function buildShield(win) {
   function paintNewPIN() {
     view = "newpin";
     card.className = "lima-censor-card lima-censor-setup lima-censor-newpin";
-    title.textContent = "Set a PIN for Censor Mode";
-    detail.textContent = "Lima still opens without it.";
+    title.textContent = "Set a PIN for Lima";
+    detail.textContent = "4 digits to unlock Lima. It still opens without one.";
     const steps = newPINSteps();
     const prompt = node(doc, "p", { class: "lima-pin-prompt lima-censor-prompt", text: steps.prompt });
     message = node(doc, "p", { class: "lima-censor-message", role: "status", "aria-live": "polite" });
@@ -335,8 +341,9 @@ function buildShield(win) {
     if (offering && !pinSet()) paintSetup();
     else paintUnlock();
   };
-  /** ⌃⌘H, the ⌘K command, Settings: unlock now. The method used last comes
-   * first; the unlock card only when you asked, never on its own. */
+  /** ⌃⌘H, the ⌘K command, Settings, opening Lima: unlock now. The method
+   * used last comes first; the unlock card only when you asked (or opened
+   * Lima), never on its own. */
   shield.limaAsk = () => {
     if (view !== "unlock") paintUnlock();
     const first = firstCheck({ pinSet: pinSet(), biometrics: biometrics(), method: Services.prefs.getStringPref(CENSOR_PREFS.method, "") });
@@ -349,7 +356,7 @@ function buildShield(win) {
   shield.limaType = event => !!dots && dots.element.isConnected && !dots.element.closest("[hidden]") && dots.type(event);
   // A click anywhere but a control keeps the PIN field focused.
   shield.addEventListener("mousedown", event => {
-    if (event.target.closest?.("button, input") || root.hasAttribute("lima-locked")) return;
+    if (event.target.closest?.("button, input")) return;
     event.preventDefault();
     focusCard();
   });
@@ -364,16 +371,15 @@ function buildShield(win) {
   return shield;
 }
 
-/** While it's on, nothing behind the card takes keys, focus, clicks,
- * scrolling or swipes. App Lock's screen, when it's up, wins. */
+/** While it's locked, nothing behind the card takes keys, focus, clicks,
+ * scrolling or swipes. */
 function guard(win) {
   const doc = win.document;
   const root = doc.documentElement;
   const shield = () => doc.getElementById(SHIELD);
-  const locked = () => root.hasAttribute("lima-locked");
   const onKey = event => {
     const host = shield();
-    if (!host || locked()) return;
+    if (!host) return;
     const inside = host.contains(event.target);
     if (inside && event.key === "Tab" && !event.metaKey && !event.ctrlKey && !event.altKey) {
       event.preventDefault();
@@ -392,8 +398,8 @@ function guard(win) {
   };
   const onFocus = event => {
     const host = shield();
-    if (!host || locked() || host.contains(event.target)) return;
-    win.setTimeout(() => { if (shield() && !locked() && !host.contains(doc.activeElement)) host.limaFocus(); }, 0);
+    if (!host || host.contains(event.target)) return;
+    win.setTimeout(() => { if (shield() && !host.contains(doc.activeElement)) host.limaFocus(); }, 0);
   };
   // A page, the sidebar or the toolbar never scrolls, and a swipe never
   // goes back or forward: the card is the only thing that moves.
@@ -406,7 +412,7 @@ function guard(win) {
   // Firefox's history swipe from starting.
   const onSwipe = event => { if (shield()) event.stopImmediatePropagation(); };
   const onMenu = event => {
-    if (!shield() || locked()) return;
+    if (!shield()) return;
     event.preventDefault();
     event.stopImmediatePropagation();
   };
@@ -423,8 +429,7 @@ function guard(win) {
     win.removeEventListener("wheel", onWheel, { capture: true });
     win.removeEventListener("contextmenu", onMenu, true);
     for (const type of SWIPE_EVENTS) win.removeEventListener(type, onSwipe, true);
-    // Unless App Lock disabled them since (it re-enables its own).
-    if (!root.hasAttribute("lima-locked")) for (const menu of menus) menu.removeAttribute("disabled");
+    for (const menu of menus) menu.removeAttribute("disabled");
   };
 }
 
@@ -457,7 +462,7 @@ function applyChrome(win) {
       win.limaCensorTitle = undefined;
     }
     // Back to where you were.
-    if (Services.focus.activeWindow === win && !root.hasAttribute("lima-locked")) {
+    if (Services.focus.activeWindow === win) {
       try { win.gBrowser.selectedBrowser.focus(); } catch {}
     }
   }
@@ -512,34 +517,52 @@ export const LimaCensor = {
     return () => listeners.delete(listener);
   },
 
-  /** Turns Censor Mode on at once, or brings up the unlock (the PIN in the
+  /** Locks at once (true), or brings up the unlock (false: the PIN in the
    * middle of `win`, or the unlock card when you used it last) and resolves
-   * once you've unlocked. Resolves to whether it's on afterwards. */
+   * once you've unlocked. Resolves to whether it's locked afterwards. */
   async set(value, { win = null } = {}) {
-    value = !!value;
-    if (value === on) return on;
+    if (value) return this.lock();
+    if (!on) return on;
     const front = win && !win.closed && win.gBrowser ? win : Services.wm.getMostRecentWindow("navigator:browser");
-    if (value) {
-      apply(true);
-      await save({ on: true }).catch(error => Cu.reportError(error));
-      const known = await refreshStatus();
-      // Asked once, and only once the runtime can say whether a PIN is set.
-      if (known && !Services.prefs.getBoolPref(CENSOR_PREFS.offered, false)) {
-        Services.prefs.setBoolPref(CENSOR_PREFS.offered, true);
-        if (!known.pinSet && !known.enabled) {
-          offering = true;
-          for (const other of windows()) other.document.getElementById(SHIELD)?.limaSync?.();
-        }
-      }
-      return on;
-    }
     const off = new Promise(resolve => waiters.push(resolve));
     await refreshStatus();
     if (!on) return on;
-    const shield = front?.document.getElementById(SHIELD);
-    if (shield) shield.limaAsk();
+    front?.document.getElementById(SHIELD)?.limaAsk();
     await off;
     return on;
+  },
+
+  /** Before the runtime is up, as Lima opens to a lock: covers every window
+   * from its first paint. lock() then tells the runtime. */
+  engage() {
+    if (!on) apply(true);
+    return on;
+  },
+
+  /** Locks Lima now (or again: the runtime's record, and so connected apps,
+   * are told even when the screen is already locked). Never asks. */
+  async lock() {
+    if (!on) apply(true);
+    await save({ on: true }).catch(error => Cu.reportError(error));
+    const known = await refreshStatus();
+    // Asked once, and only once the runtime can say whether a PIN is set.
+    if (known && !Services.prefs.getBoolPref(CENSOR_PREFS.offered, false)) {
+      Services.prefs.setBoolPref(CENSOR_PREFS.offered, true);
+      if (!known.pinSet && !known.enabled) {
+        offering = true;
+        for (const other of windows()) other.document.getElementById(SHIELD)?.limaSync?.();
+      }
+    }
+    return on;
+  },
+
+  /** Brings up the unlock you used last in `win` (opening Lima to a lock:
+   * Touch ID first when you used it last; the PIN dots otherwise). */
+  ask(win, { onOpen = false } = {}) {
+    const shield = win?.document?.getElementById(SHIELD);
+    if (!on || !shield) return;
+    if (onOpen && Services.prefs.getStringPref(CENSOR_PREFS.method, "") === "pin") { shield.limaFocus(); return; }
+    shield.limaAsk();
   },
 
   toggle(options = {}) { return this.set(!on, options); },
@@ -568,7 +591,7 @@ export const LimaCensor = {
     return on;
   },
 
-  /** A new window joins in while Censor Mode is on. */
+  /** A new window joins in while Lima is locked. */
   install(win) {
     if (!listening) {
       listening = true;

@@ -96,7 +96,7 @@ const [on, done] = [arguments[0], arguments[arguments.length - 1]];
     shared: Services.cpmm.sharedData.get("lima.censor") ?? null,
     prefLocked: Services.prefs.prefIsLocked("lima.censor.on"),
     key: document.getElementById("lima-key-censor")?.getAttribute("modifiers") ?? null,
-    command: !!ChromeUtils.importESModule("resource://lima/ui/commands.sys.mjs").getCommand?.("censor-mode"),
+    command: !!ChromeUtils.importESModule("resource://lima/ui/commands.sys.mjs").getCommand?.("lock-lima"),
   };
 })().then(done, error => done({ error: `${error}\n${error.stack}` }));
 """

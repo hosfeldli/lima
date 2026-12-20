@@ -446,7 +446,7 @@ def main(app, shots=None):
                 problems.append(f"B1: with Lima in front a page needs no cue: {a}")
             if problems:
                 raise RuntimeError("\n".join(problems))
-            print("Mini Lima: opens beside its app with its source and site, navigates, saves, keeps, stacks, hints, puts pages into Rewind, reads, and is never lost.")
+            print("Mini Lima: opens beside its app with its source and site, navigates, saves, keeps, switches pages, hints, puts pages into Rewind, reads, and is never lost.")
         finally:
             pages.shutdown()
             if getattr(lima, "process", None) is not None:

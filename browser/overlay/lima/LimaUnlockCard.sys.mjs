@@ -1,6 +1,6 @@
 /* Lima's unlock card: Touch ID inside a card of Lima's own, centred over
  * the window that asked, with "Use PIN" and "Use Mac Password" in the same
- * card, instead of macOS's sheet. App Lock, Censor Mode, PIN settings,
+ * card, instead of macOS's sheet. The Lock, PIN settings,
  * locked notes and the vault all ask through it.
  *
  * Gecko can't draw AppKit views, so the runtime starts Lima's helper app to
@@ -43,7 +43,7 @@ export function ownerProof(answer) {
   return answer?.grant ? { grant: answer.grant } : { deviceOwner: true };
 }
 
-const REASONS = { unlock: "unlock Lima", censor: "turn off Censor Mode", settings: "change Lima's PIN" };
+const REASONS = { unlock: "unlock Lima", censor: "unlock Lima", settings: "change Lima's PIN" };
 
 export const LimaUnlockCard = {
   ownerProof,

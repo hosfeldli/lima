@@ -86,26 +86,27 @@ The sections go further. **Network** lists requests by site with their size, sta
 
 Exports leave out cookies, sign-in headers, sign-in tokens in addresses and anything typed into the page's forms, unless you tick **Include cookies and sign-in headers** or **Include what's typed in forms**. The inspector watches a tab's requests only while it's open on that tab, keeps them in memory, and forgets them when it closes. Firefox's own Page Info window is under **More → Firefox Page Info**.
 
-## Lock Lima with a PIN
-Turn on **Require a PIN to open Lima** in Settings → Privacy & Security → Lock Lima. Type a 4-digit PIN, then type it again. From then on Lima opens to a lock screen, and your pages, tabs and menus stay hidden until you enter the PIN. You can also have Lima lock after you've been away for a while or when your Mac sleeps, and lock it yourself with **Lock Lima** in Lima Search.
+## Lock Lima
+Lima has one lock. Press **⌃⌘H** (or choose **Lock Lima** in Lima Search, in **⋯** at the bottom of the sidebar, or **Lock Now** in Settings → Privacy & Security → Lock) and your pages, Lima's own pages, the sidebar and the toolbar blur, and everything is locked: nothing can be clicked, typed into, scrolled or swiped sideways (so a swipe can't go back a page). It's for sharing your screen, working in public or stepping away. Censor Mode and App Lock used to be separate; they're this one Lock now, and your settings from both carried over.
 
-- **Four dots.** The PIN shows as four dots, never the digits, and they're ready for your typing as soon as the lock screen shows, and again when you come back to the window (after cancelling Touch ID, say): no need to click first. Type it (or paste it) and Lima opens on the fourth digit; there's no Return or button. Once in a while, unlocking comes with a little lime celebration; it never slows the unlock, and never plays under Reduce Motion. A wrong PIN shakes the dots (under Reduce Motion they turn red instead) and clears them.
-- **Touch ID.** Under the dots, after "or", click **Use Touch ID** (with the fingerprint). Lima's own unlock card appears over the window, with Lima's mark and the fingerprint inside it: touch the sensor and Lima opens. The card also has **Use Mac Password** (type it right there) and **Use PIN**, which takes you back to the dots; Escape or **Cancel** does too. If you unlocked with Touch ID last time, Lima shows a large fingerprint and the card asks first, with no dots; click **Use PIN Instead** to type the PIN.
-- **Clicked somewhere else?** Just keep typing: the digits still go to the PIN.
+Lima can also lock by itself. In Settings → Privacy & Security → Lock:
+- **Lock when Lima opens** (needs a PIN): Lima opens locked until you unlock it. If you used Touch ID last time, Lima's unlock card asks for it as Lima opens.
+- **Lock after you're away for** a minute, 5 or 15 minutes, or an hour.
+- **Lock when your Mac sleeps.**
+
+**Your PIN sits in the middle of the window**, and it's the only thing that takes the keyboard: just type the four digits and Lima unlocks on the fourth, even if you clicked the blurred page first. There's no Return or button.
+- **Four dots.** The PIN shows as four dots, never the digits. Paste works too, digits only. Once in a while, unlocking comes with a little lime celebration; it never slows the unlock, and never plays under Reduce Motion. A wrong PIN shakes the dots (under Reduce Motion they turn red instead) and clears them.
+- **Touch ID or your Mac's password.** Under the dots, after "or", click **Use Touch ID** (or **Use Mac Password**). Lima's own unlock card appears over the window with the fingerprint in it; it also has **Use Mac Password** and **Use PIN**, which brings you back to the dots. ⌃⌘H while Lima is locked brings up the unlock you used last.
+- **No PIN?** Then Touch ID or your Mac's password unlocks Lima. The first time you lock Lima without a PIN, the card offers to set one (4 digits typed twice) or to use Touch ID. Set, change or remove the PIN in Settings → Privacy & Security → Lock.
 - **Forgot the PIN?** Use Touch ID, or your Mac's password in the same card. Your Mac's password always unlocks Lima.
 - **Wrong PINs.** After four wrong tries Lima makes you wait: 30 seconds, then longer each time, up to an hour. Your Mac's password still works while you wait.
-- **Connected apps** can't use Lima while it's locked. They carry on once you unlock it.
-- Lima keeps only a salted hash of your PIN and how many digits it has, never the PIN itself. To change it or turn it off, go back to Lock Lima; you'll need the PIN or your Mac's password.
-- **A PIN from before Lima 6.2** might be longer than 4 digits. It still works: the lock screen shows a dot for each digit once Lima knows how many there are (the first time, press Return when you're done). After it unlocks, Lima asks once to set a new 4-digit PIN: **Set New PIN** or **Later**.
+- Tab goes round the card and never leaves it. Quit, Hide and Minimize still work.
+- **Connected apps** can't use Lima while it's locked, and can't unlock it. They carry on once you unlock.
+- **It survives a restart**: quit and reopen Lima and it opens locked. Lima keeps whether it's locked in its encrypted store, not in a setting you could change in about:config, so the only way in is to unlock.
+- Lima keeps only a salted hash of your PIN and how many digits it has, never the PIN itself, and remembers only which way you unlocked last.
+- **A PIN from before Lima 6.2** might be longer than 4 digits. It still works: the card shows a dot for each digit once Lima knows how many there are (the first time, press Return when you're done). After it unlocks, Lima asks once to set a new 4-digit PIN: **Set New PIN** or **Later**.
 
-## Censor Mode
-Censor Mode blurs your screen and locks it, so you can share your screen, work in public or step away without anyone reading or touching anything. Pages, Lima's own pages, the sidebar and the toolbar blur, and websites are locked: nothing in them can be clicked, typed into, scrolled or swiped sideways (so a swipe can't go back a page). Turn it on with ⌃⌘H, **Censor Mode** in Lima Search, **⋯** at the bottom of the sidebar, or Settings → Privacy & Security → Censor Mode.
-
-**Your PIN sits in the middle of the window**, and it's the only thing that takes the keyboard: just type the four digits and the screen comes back on the fourth, even if you clicked the blurred page first. Under the dots, **Use Touch ID** (or **Use Mac Password**) is the other way: Lima's unlock card appears over the window with the fingerprint in it, and **Use PIN** in the card brings you back to the dots. Tab goes round the card and never leaves it; the sidebar, the toolbar and the page can't take focus. Quit, Hide and Minimize still work, and so does ⌃⌘H, which brings up the unlock you used last. Unlock with your PIN, Touch ID or your Mac's password; Lima remembers only which one you used, never the PIN. If you used Touch ID last time, ⌃⌘H asks for Touch ID; cancel it and the PIN is ready to type. Wrong PINs make you wait, as on the lock screen. Turning it on never asks. The first time you turn it on without a PIN, the card offers to set one, 4 digits typed twice (Lima still opens without asking for it), or to use Touch ID; choose neither and your Mac's password unlocks it. Apps connected to Lima can't turn it off.
-
-**It survives a restart**: quit and reopen Lima and it opens censored, still locked. Lima keeps whether it's on in its encrypted store, not in a setting you could change in about:config, so the only way off is to unlock.
-
-Censor Mode only changes what you see and what you can reach. Pages keep running underneath: a call stays connected, music keeps playing, and nothing you typed or a website saved changes. New tabs open blurred while it's on.
+Locking only changes what you see and what you can reach. Pages keep running underneath: a call stays connected, music keeps playing, and nothing you typed or a website saved changes. New tabs open blurred while Lima is locked.
 
 ## Private windows
 Private windows (⇧⌘P) leave nothing behind: no History, no Browsing Rewind entry or picture, nothing in Remember what you read, no recent commands in Lima Search, nothing in the Notebook, and nothing in clipboard history (macOS is told what you copy there is private). They don't ask for search suggestions, are invisible to connected apps, and their site permissions end when they close.
@@ -121,7 +122,7 @@ The lime button at the end of the address field opens the site panel for the pag
 - **Site data and settings**: **Clear Site Data** clears the site's cookies, storage and cache in this window's kind and container, and **Undo** puts its cookies back so you're signed in again. **Reset Site Settings** puts your permissions, zoom and cleanup choice for the site back to their defaults. **Reset Fingerprint Noise** gives the site new noise. **All Site Settings…** opens Settings → Privacy & Security → Site permissions filtered to the site.
 - **Check Connection** and **Report a Problem…** (Try Again with Fewer Protections, or Report Issue with the page attached).
 
-Private windows show the same panel without Forget when closed, Remember what you read, the Notebook, Pop Out, Watch and All Site Settings… (a private window forgets its permissions when it closes). While Lima is locked or in Censor Mode, the button does nothing.
+Private windows show the same panel without Forget when closed, Remember what you read, the Notebook, Pop Out, Watch and All Site Settings… (a private window forgets its permissions when it closes). While Lima is locked, the button does nothing.
 
 ## Site permissions
 Settings → **Privacy & Security** → **Site permissions** lists every site you've allowed or blocked something for: camera, microphone, notifications, location, pop-ups, autoplay, cookies and more. Change one from its menu, remove it with **×** so the site asks again, or **Reset** a site. Type in the filter, like "notifications", to see only those. In Lima Search: **Site Permissions**.

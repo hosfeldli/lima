@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
-"""Require a PIN to open Lima: the lock screen hides everything until the PIN.
+"""The Lock with "Lock when Lima opens": blurred and locked until the PIN.
 
-Sets a PIN the way Settings does (only 4 digits are accepted), locks Lima,
-and checks the lock covers the window, hides the sidebar and pages, disables
-the menus, swallows ⌘T and ⌃⌘H, and shows the PIN as four empty dots over a
-hidden field (never the digits). Typing a wrong PIN, with no Return, shakes
+App Lock and Censor Mode are one Lock now, in Censor Mode's look. Sets a PIN
+the way Settings does (only 4 digits are accepted), locks Lima (Lock Now),
+and checks the shield covers the window, the sidebar blurs, the menus are
+disabled, ⌘T is swallowed and ⌃⌘H only brings up the unlock (Lima stays
+locked), and the PIN shows as four empty dots over a hidden field (never
+the digits). Typing a wrong PIN, with no Return, shakes
 and clears the dots with a clear message; a paste with letters is refused;
 connected apps stay out; typing the right 4 digits unlocks at once. Then
 restarts Lima, checks it opens locked, that wrong PINs make you wait, and
@@ -41,23 +43,25 @@ function press(key, modifiers = []) {
   tip.keyup(event);
   for (const name of [...modifiers].reverse()) tip.keyup(new KeyboardEvent("", { key: names[name][0], code: names[name][1] }));
 }
+const SHIELD = "lima-censor-shield";
 const lockState = () => {
-  const lock = document.getElementById("lima-lock");
-  const browser = document.getElementById("browser");
+  const lock = document.getElementById(SHIELD);
+  const toolbox = document.getElementById("navigator-toolbox");
   return {
     shown: !!lock,
-    attribute: document.documentElement.getAttribute("lima-locked"),
+    attribute: document.documentElement.getAttribute("lima-censor"),
+    title: lock?.querySelector("h1")?.textContent ?? null,
     covers: lock ? lock.getBoundingClientRect().width >= window.innerWidth - 1 && lock.getBoundingClientRect().height >= window.innerHeight - 1 : false,
-    behind: browser ? getComputedStyle(browser.closest("body > *") ?? browser).visibility : null,
+    behind: toolbox ? getComputedStyle(toolbox).filter : null,
     menusDisabled: [...(document.getElementById("main-menubar")?.children ?? [])].filter(menu => menu.getAttribute("disabled") === "true").length,
-    message: lock?.querySelector(".lima-lock-message")?.textContent ?? null,
-    focused: document.activeElement?.classList?.contains("lima-lock-pin") ?? false,
+    message: lock?.querySelector(".lima-censor-message")?.textContent ?? null,
+    focused: document.activeElement?.classList?.contains("lima-censor-pin") ?? false,
     dots: lock?.querySelectorAll(".lima-pin-dot").length ?? 0,
     filled: lock?.querySelectorAll(".lima-pin-dot[filled]").length ?? 0,
-    hiddenField: lock ? (() => { const input = lock.querySelector(".lima-lock-pin"); return input?.type === "password" && getComputedStyle(input).opacity === "0"; })() : null,
-    label: lock?.querySelector(".lima-lock-pin")?.getAttribute("aria-label") ?? null,
+    hiddenField: lock ? (() => { const input = lock.querySelector(".lima-censor-pin"); return input?.type === "password" && getComputedStyle(input).opacity === "0"; })() : null,
+    label: lock?.querySelector(".lima-censor-pin")?.getAttribute("aria-label") ?? null,
     buttons: lock ? [...lock.querySelectorAll("button")].filter(button => !button.hidden).map(button => button.textContent) : [],
-    disabled: lock?.querySelector(".lima-lock-pin")?.disabled ?? null,
+    disabled: lock?.querySelector(".lima-censor-pin")?.disabled ?? null,
   };
 };
 // Real key presses into the focused field: no Return, no button.
@@ -69,12 +73,12 @@ function typeDigits(digits) {
   }
 }
 async function enterPIN(pin) {
-  const lock = document.getElementById("lima-lock");
-  const input = lock.querySelector(".lima-lock-pin");
-  lock.querySelector(".lima-lock-message").textContent = "";
+  const lock = document.getElementById(SHIELD);
+  const input = lock.querySelector(".lima-censor-pin");
+  lock.querySelector(".lima-censor-message").textContent = "";
   input.focus();
   typeDigits(pin);
-  await until(() => !document.getElementById("lima-lock") || lock.querySelector(".lima-lock-message").textContent, 8000);
+  await until(() => !document.getElementById(SHIELD) || lock.querySelector(".lima-censor-message")?.textContent, 8000);
 }
 """
 
@@ -82,7 +86,7 @@ FIRST = COMMON + r"""
 (async () => {
   await until(() => window.limaAttached, 30000);
   const result = {};
-  result.unlockedAtStart = !document.getElementById("lima-lock");
+  result.unlockedAtStart = !document.getElementById(SHIELD);
   // Only 4 digits: the runtime refuses anything else, whatever the page sends.
   result.refused = {};
   for (const pin of ["246", "24680", "246802", "24a8"]) {
@@ -93,18 +97,18 @@ FIRST = COMMON + r"""
   result.commandAvailable = !!ChromeUtils.importESModule("resource://lima/ui/commands.sys.mjs").getCommand?.("lock-lima");
   const tabs = gBrowser.tabs.length;
   LimaAppLock.lockAll();
-  await until(() => document.getElementById("lima-lock"));
+  await until(() => document.getElementById(SHIELD));
   await wait(300);
   result.locked = lockState();
   result.runtimeLocked = (await LimaBridge.request("security.lock.status")).locked;
   press("t", ["meta"]);
   press("h", ["meta", "ctrl"]);
   await wait(400);
-  result.keys = { tabs: gBrowser.tabs.length - tabs, censor: ChromeUtils.importESModule("resource://lima/LimaCensor.sys.mjs").LimaCensor.on };
-  result.keysSwallowed = gBrowser.tabs.length === tabs &&
-    !ChromeUtils.importESModule("resource://lima/LimaCensor.sys.mjs").LimaCensor.on;
+  // ⌃⌘H while locked brings up the unlock (the PIN, used last), never unlocks.
+  result.keys = { tabs: gBrowser.tabs.length - tabs, locked: ChromeUtils.importESModule("resource://lima/LimaCensor.sys.mjs").LimaCensor.on };
+  result.keysSwallowed = gBrowser.tabs.length === tabs && result.keys.locked && lockState().shown;
   // Two digits in: two filled dots, and VoiceOver hears the count.
-  document.querySelector("#lima-lock .lima-lock-pin").focus();
+  document.querySelector("#lima-censor-shield .lima-censor-pin").focus();
   typeDigits("11");
   await wait(100);
   result.partial = lockState();
@@ -114,10 +118,10 @@ FIRST = COMMON + r"""
   await wait(100);
   result.afterBackspace = lockState().filled;
   typeDigits("111");
-  await until(() => document.getElementById("lima-lock").querySelector(".lima-lock-message").textContent, 8000);
+  await until(() => document.getElementById(SHIELD).querySelector(".lima-censor-message").textContent, 8000);
   result.wrong = lockState();
   // A paste with anything but digits is refused.
-  const input = document.querySelector("#lima-lock .lima-lock-pin");
+  const input = document.querySelector("#lima-censor-shield .lima-censor-pin");
   const data = new DataTransfer();
   data.setData("text/plain", "24a8");
   input.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
@@ -137,18 +141,18 @@ UNLOCK = COMMON + r"""
 
 RESTARTED = COMMON + r"""
 (async () => {
-  await until(() => document.getElementById("lima-lock"), 30000);
+  await until(() => document.getElementById(SHIELD), 30000);
   const atLaunch = lockState();
   await until(() => window.limaAttached, 30000);
   await enterPIN("2468");
   const unlocked = lockState();
   // Wrong PINs wait: four free tries, then the dots are off for a while.
   LimaAppLock.lockAll();
-  await until(() => document.getElementById("lima-lock"));
+  await until(() => document.getElementById(SHIELD));
   await wait(300);
   const messages = [];
   for (let i = 0; i < 5; i++) {
-    await until(() => !document.querySelector("#lima-lock .lima-lock-pin")?.disabled, 3000);
+    await until(() => !document.querySelector("#lima-censor-shield .lima-censor-pin")?.disabled, 3000);
     await enterPIN("1357");
     messages.push(lockState().message);
   }
@@ -159,14 +163,15 @@ RESTARTED = COMMON + r"""
   const dataDir = Services.env.get("LIMA_DATA_DIR");
   const standIn = answer => IOUtils.writeUTF8(PathUtils.join(dataDir, "unlock-card-standin"), answer);
   const asked = async () => JSON.parse(await IOUtils.readUTF8(PathUtils.join(dataDir, "unlock-card-standin.request.json")));
-  const lock = () => document.getElementById("lima-lock");
+  const lock = () => document.getElementById(SHIELD);
+  const alt = () => lock()?.querySelector("button.lima-unlock-alt");
   await standIn("pin");
-  lock().querySelector(".lima-lock-mac").click();
-  await until(() => !lock()?.hasAttribute("data-asking") && lock()?.getAttribute("mode") === "pin" && !lock()?.querySelector(".lima-lock-pin-instead:not([hidden])"), 8000);
-  await wait(200);
-  const pinChoice = { locked: !!lock(), mode: lock()?.getAttribute("mode"), request: await asked() };
+  alt().click();
+  await until(() => alt() && !alt().hasAttribute("data-asking"), 8000);
+  await wait(300);
+  const pinChoice = { locked: !!lock(), mode: lock()?.querySelector(".lima-censor-pin") ? "pin" : "none", request: await asked() };
   await standIn("authenticated");
-  lock().querySelector(".lima-lock-mac").click();
+  alt().click();
   await until(() => !lock(), 8000);
   const status = await LimaBridge.request("security.lock.status");
   const card = { unlocked: !lock(), locked: status.locked, wait: status.wait, method: Services.prefs.getStringPref("lima.lock.method", "") };
@@ -220,18 +225,18 @@ def main(app, shots=None):
                     problems.append(f"a wrong PIN should clear the dots: {first['wrong']}")
                 if first["badPaste"]["filled"] != 0 or "digits" not in (first["badPaste"]["message"] or ""):
                     problems.append(f"a paste with letters should be refused: {first['badPaste']}")
-                if not (locked["shown"] and locked["attribute"] == "true" and locked["covers"] and locked["behind"] == "hidden"
-                        and locked["menusDisabled"] > 3 and locked["focused"]):
+                if not (locked["shown"] and locked["attribute"] == "true" and locked["covers"] and "blur" in (locked["behind"] or "")
+                        and locked["menusDisabled"] > 3 and locked["focused"] and locked["title"] == "Lima is locked"):
                     problems.append(f"lock screen: {locked}")
                 if first["runtimeLocked"] is not True:
                     problems.append("the runtime (and so MCP) should be locked")
                 if not first["keysSwallowed"]:
-                    problems.append("⌘T or ⌃⌘H reached Lima behind the lock")
+                    problems.append(f"⌘T reached Lima behind the lock, or ⌃⌘H unlocked it: {first['keys']}")
                 if not (first["wrong"]["shown"] and "Wrong PIN" in (first["wrong"]["message"] or "")):
                     problems.append(f"wrong PIN: {first['wrong']}")
                 if unlock["after"]["shown"] or unlock["after"]["attribute"] or unlock["after"]["menusDisabled"] or unlock["runtimeLocked"]:
                     problems.append(f"unlock: {unlock}")
-                if not (restarted["atLaunch"]["shown"] and restarted["atLaunch"]["behind"] == "hidden"):
+                if not (restarted["atLaunch"]["shown"] and "blur" in (restarted["atLaunch"]["behind"] or "")):
                     problems.append(f"Lima should open locked: {restarted['atLaunch']}")
                 if not ("Too many wrong PINs" in (restarted["waiting"]["message"] or "") and restarted["waiting"]["disabled"]):
                     problems.append(f"wrong PINs should make you wait: {restarted['messages']}, {restarted['waiting']}")
@@ -248,7 +253,7 @@ def main(app, shots=None):
                 print(json.dumps(result, indent=1))
                 raise RuntimeError("\n".join(problems))
             print(json.dumps(result, indent=1))
-            print("Lima locked behind four dots, swallowed shortcuts, refused a wrong PIN and a bad paste, unlocked on the 4th digit with no Return, opened locked after a restart, made wrong PINs wait, and unlocked through Lima's unlock card (Use PIN kept the dots).")
+            print("Lima locked (blurred, Censor Mode's look) behind four dots, swallowed shortcuts, refused a wrong PIN and a bad paste, unlocked on the 4th digit with no Return, opened locked after a restart, made wrong PINs wait, and unlocked through Lima's unlock card (Use PIN kept the dots).")
         finally:
             if getattr(lima, "process", None) is not None:
                 lima.shut_down()

@@ -19,7 +19,7 @@ Each kind has its own switch in Settings → Sync:
 
 ## What never syncs
 - Cookies, site data, sign-ins and passwords. A container on your other Mac starts signed out.
-- Security and privacy settings: the app lock, Censor Mode, the vault, blocked sites, ad blocking's allow list, Google sign-in, connected apps and permissions.
+- Security and privacy settings: the Lock, the vault, blocked sites, ad blocking's allow list, Google sign-in, connected apps and permissions.
 - Your history, open tabs that aren't pinned, and anything from private windows.
 
 ## When two Macs change the same thing
