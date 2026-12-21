@@ -1177,11 +1177,11 @@ const done = arguments[arguments.length - 1];
   await wait(800);
   result.noGhosts = !document.querySelector(".lima-motion-layer");
   // Closing one tab takes 140 ms, and it's really closed.
-  const close = gZenVerticalTabsManager.animateItemClose;
+  // Zen's close returns a promise, so the animation is caught as it starts.
+  const motionLib = gZenUIManager.motion, animate = motionLib.animate;
   let playing = null;
-  gZenVerticalTabsManager.animateItemClose = function (...args) { return playing = close.apply(this, args); };
-  gBrowser.removeTab(rows[0], { animate: true });
-  gZenVerticalTabsManager.animateItemClose = close;
+  motionLib.animate = function (...args) { return playing = animate.apply(this, args); };
+  try { gBrowser.removeTab(rows[0], { animate: true }); } finally { motionLib.animate = animate; }
   seen.close = [playing?.duration, playing?.speed];
   result.close = typeof playing?.speed === "number" && Math.abs(playing.duration * 1000 / playing.speed - 140) < 1;
   await wait(700);

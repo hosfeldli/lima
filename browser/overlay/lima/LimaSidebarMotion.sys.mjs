@@ -326,12 +326,22 @@ export const LimaSidebarMotion = {
     }
     if (typeof close === "function") {
       rows.animateItemClose = function (...args) {
-        const playing = close.apply(this, args);
+        // Zen (1.27 on) returns a promise rather than its animation, so the
+        // animation is caught as Zen starts it.
+        let motion = null, animate = null, started = null;
         try {
-          // Lasts as long as you can see it going. Zen's is over in 100 ms.
+          motion = win.gZenUIManager?.motion;
+          animate = motion?.animate;
+          if (typeof animate === "function") motion.animate = function (...rest) { return started = animate.apply(this, rest); };
+        } catch (error) { Cu.reportError(error); }
+        let result;
+        try { result = close.apply(this, args); } finally { if (typeof animate === "function") motion.animate = animate; }
+        try {
+          // Lasts as long as you can see it going. Zen's is over in 200 ms.
+          const playing = started ?? result;
           if (playing?.duration > 0 && typeof playing.speed === "number") playing.speed = playing.duration * 1000 / MOTION.open;
         } catch (error) { Cu.reportError(error); }
-        return playing;
+        return result;
       };
     }
     // Zen starts its animation as it handles the event, and this runs after.
