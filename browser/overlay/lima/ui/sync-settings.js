@@ -67,7 +67,7 @@ export function syncSettings() {
       input.checked = false;
       confirmRow.hidden = false;
       confirmRow.replaceChildren(
-        el("span", { class: "muted", text: "Your other Macs will be signed in wherever a shared container is, within seconds. Anyone with this Mac's code and your iCloud account could be too. Sealed on your Mac; Lima's server can't read it." }),
+        el("span", { class: "muted", text: "Your other Macs will be signed in wherever a shared container is, within seconds. Anyone with your sync code could be too. Sealed on your Mac; Lima's server can't read it." }),
         el("button", { type: "button", class: "primary sync-confirm-cookies", onclick: () => { confirmRow.hidden = true; input.dataset.confirmed = "1"; input.checked = true; setKind(kind, input); } }, "Share Sign-ins"),
         el("button", { type: "button", class: "ghost", onclick: () => { confirmRow.hidden = true; } }, "Cancel"));
       return;

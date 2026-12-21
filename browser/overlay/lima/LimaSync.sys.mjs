@@ -4,8 +4,8 @@
  * Cookbook (whose recipes, like learned habits, the runtime gathers and
  * applies itself).
  *
- * Same pairing, transport and sealing as Notebook sync (one code, iCloud
- * Drive, a key only your Macs know; never the Keychain). The runtime keeps
+ * Same pairing, transport and sealing as Notebook sync (one code, Lima's
+ * sealed relay, a key only your Macs know; never the Keychain). The runtime keeps
  * the records and settles conflicts per record (RecordSync.swift); this
  * module reads what this Mac has (through LimaZenAdapter and Zen's own
  * folder and Essentials calls) and applies what the other Macs changed.
