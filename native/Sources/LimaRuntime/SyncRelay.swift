@@ -402,7 +402,9 @@ final class MemoryRelay: RelayTransport, @unchecked Sendable {
             found.streams = found.streams.filter { !$0.key.hasSuffix("\u{1}\(device)") }
             found.states = found.states.filter { $0.value.device != device }
             found.mail[device] = nil
-            groups[credentials.group] = found.streams.isEmpty ? nil : found
+            // A Mac that's connected but hasn't written yet is still paired.
+            let listening = (listeners[credentials.group] ?? []).contains { $0.device != device }
+            groups[credentials.group] = found.streams.isEmpty && !listening ? nil : found
         }
     }
 

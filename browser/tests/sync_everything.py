@@ -1,25 +1,27 @@
 #!/usr/bin/env python3
-"""Sync between Macs for folders, Essentials, pinned tabs, folder rules,
-settings, learned habits and the container setup, in packaged Lima.
+"""Sync between Macs for the sidebar's pinned tabs and folders, Essentials,
+folder rules, settings, learned habits, the container setup and a linked
+container, in packaged Lima.
 
 Two Macs are two profiles and runtimes, syncing through Lima's relay
 (services/sync-relay/relay.py, run here on a free local port):
 
   1. Mac A makes a folder with a pinned tab in it and a rule, an Essential,
      a container, changes two synced settings and one security setting,
-     learns a command, sets a cookie, and turns sync on (a code). It shares
-     the container with the same container elsewhere, with its sign-ins: a
-     tab in it and a cookie in it. The relay's database holds only sealed
-     bytes.
+     learns a command, sets a cookie, and turns sync on (a code). The
+     container has a tab and a cookie in it. The relay's database holds only
+     sealed bytes.
   2. Mac B joins with the code in Settings → Sync, which lists every kind
      with a switch. It receives the folder, the pinned tab in it, the rule,
-     the Essential, the container (no cookie), the two settings (not the
-     security one) and the learned command. Sharing the container there too
-     brings its tab and its cookie into B's container, and never the plain
-     cookie. Then B turns "Lima settings" off, changes the theme, and
+     the Essential, the container (no cookie, no tabs: it isn't linked), the
+     two settings (not the security one) and the learned command. B links
+     its Sync Work to A's in the map, with sign-ins, and puts a tab and a
+     cookie in it. Then B turns "Lima settings" off, changes the theme, and
      removes the Essential.
-  3. Mac A again: the Essential is no longer one (its tab stays open) and
-     the theme stays A's, since B's settings no longer sync.
+  3. Mac A again: the link reaches it, so B's tab and sign-in arrive in A's
+     Sync Work (and never the plain cookie); the Essential is no longer one
+     (its tab stays open) and the theme stays A's, since B's settings no
+     longer sync.
 
     python3 browser/tests/sync_everything.py build/Lima.app
 """
@@ -115,15 +117,13 @@ win.gZenPinnedTabManager.addToEssentials(essential);
 const { LimaContainers } = ChromeUtils.importESModule("resource://lima/LimaContainers.sys.mjs");
 LimaContainers.create(win, { label: "Sync Work", rename: false });
 Services.cookies.add("example.com", "/", "lima_sync_secret", "do-not-sync", false, false, false, Date.now() / 1000 + 3600, {}, Ci.nsICookie.SAMESITE_LAX, Ci.nsICookie.SCHEME_HTTPS);
-// Shared with the same container on other Macs, with its sign-ins: a tab and a cookie in it.
-const { LimaSync: Sync } = ChromeUtils.importESModule("resource://lima/LimaSync.sys.mjs");
+// A tab and a cookie in the container: they travel only once it's linked.
 const work = [...win.gBrowser.tabGroups].find(group => group.isZenFolder && group.label === "Sync Work");
 const workId = LimaContainers.containerOfFolder(work);
 LimaContainers.openURL(win, "https://example.org/in-container", workId, { background: true });
 Services.cookies.add("example.org", "/", "lima_shared_sid", "shared-sign-in", true, false, false, Date.now() + 3600_000, { userContextId: workId },
   Ci.nsICookie.SAMESITE_LAX, Ci.nsICookie.SCHEME_HTTPS);
 await call("sync.setKind", { kind: "cookies", on: true });
-await Sync.containerSettings(win, { action: "set", id: workId, choice: { mode: "same", cookies: true } });
 // A learned habit.
 await call("learning.setEnabled", { enabled: true });
 Services.prefs.setBoolPref("lima.learning.enabled", true);
@@ -154,17 +154,27 @@ const { ContextualIdentityService } = ChromeUtils.importESModule("moz-src:///too
 const containers = ContextualIdentityService.getPublicIdentities().map(identity => identity.name);
 const cookies = Services.cookies.getCookiesFromHost("example.com", {}).map(cookie => cookie.name);
 const boosts = await call("learning.commandBoosts", { query: "sync check" });
-// Share the container that came over, with its sign-ins.
+// The container came over, unlinked: nothing in it travelled.
 const work = [...win.gBrowser.tabGroups].find(group => group.isZenFolder && group.label === "Sync Work");
 const { LimaContainers } = ChromeUtils.importESModule("resource://lima/LimaContainers.sys.mjs");
 const workId = work ? LimaContainers.containerOfFolder(work) : 0;
-let shared = { tabs: [], cookies: [] };
+let shared = { before: [], linked: false };
 if (workId) {
+  shared.before = (work.tabs ?? []).map(tabURL);
+  // Link it to A's Sync Work, with sign-ins, and put a tab and a cookie in it.
   await call("sync.setKind", { kind: "cookies", on: true });
-  await LimaSync.containerSettings(win, { action: "set", id: workId, choice: { mode: "same", cookies: true } });
-  await LimaSync.containersChanged(win);
-  await until(() => (work.tabs ?? []).some(tab => tabURL(tab) === "https://example.org/in-container"), 10000);
-  shared = { tabs: (work.tabs ?? []).map(tabURL), cookies: Services.cookies.getCookiesWithOriginAttributes(JSON.stringify({ userContextId: workId })).map(cookie => cookie.name) };
+  const status = await call("sync.status");
+  const map = await LimaSync.currentMap(win);
+  const mine = [...map.nodes.values()].find(node => node.mac === status.mac && node.name === "Sync Work");
+  const theirs = [...map.nodes.values()].find(node => node.mac === args.a && node.name === "Sync Work");
+  await LimaSync.connect(win, mine.id, theirs.id, { cookies: true });
+  await until(() => JSON.parse(Services.prefs.getStringPref("lima.sync.containers", "{}"))[workId]?.mode === "map", 10000);
+  LimaContainers.openURL(win, "https://example.org/from-b-container", workId, { background: true });
+  await until(() => (work.tabs ?? []).some(tab => tabURL(tab) === "https://example.org/from-b-container"), 5000);
+  Services.cookies.add("example.org", "/", "lima_b_sid", "b-sign-in", true, false, false, Date.now() + 3600_000, { userContextId: workId },
+    Ci.nsICookie.SAMESITE_LAX, Ci.nsICookie.SCHEME_HTTPS);
+  await LimaSync.syncNow(win);
+  shared.linked = !!(mine && theirs);
 }
 return {
   theme: Services.prefs.getStringPref("lima.theme", ""), height: Services.prefs.getIntPref("lima.tabs.height", 0),
@@ -188,7 +198,15 @@ MAC_A_AGAIN = r"""
 const result = await LimaSync.syncNow(win);
 await until(() => !essentials().includes("https://example.com/essential-a"), 10000);
 const open = [...win.gBrowser.tabs].some(tab => tabURL(tab) === "https://example.com/essential-a" || tab.getAttribute("label") === "Essential A");
-return { result, essentials: essentials(), stillOpen: open, theme: Services.prefs.getStringPref("lima.theme", "") };
+// The link reached A: B's tab and sign-in arrive in A's Sync Work.
+const { LimaContainers } = ChromeUtils.importESModule("resource://lima/LimaContainers.sys.mjs");
+const work = [...win.gBrowser.tabGroups].find(group => group.isZenFolder && group.label === "Sync Work");
+const workId = work ? LimaContainers.containerOfFolder(work) : 0;
+await until(() => (work?.tabs ?? []).some(tab => tabURL(tab) === "https://example.org/from-b-container"), 15000);
+await until(() => Services.cookies.getCookiesWithOriginAttributes(JSON.stringify({ userContextId: workId })).some(cookie => cookie.name === "lima_b_sid"), 10000);
+const shared = { tabs: (work?.tabs ?? []).map(tabURL), cookies: Services.cookies.getCookiesWithOriginAttributes(JSON.stringify({ userContextId: workId })).map(cookie => cookie.name),
+  plain: Services.cookies.getCookiesFromHost("example.org", {}).map(cookie => cookie.name) };
+return { result, essentials: essentials(), stillOpen: open, theme: Services.prefs.getStringPref("lima.theme", ""), shared };
 """
 
 SETTINGS_JOIN = r"""
@@ -257,12 +275,12 @@ def main(app):
             if not joined or "error" in joined:
                 raise RuntimeError(f"joining: {joined}")
             kinds = [entry["kind"] for entry in joined["before"]]
-            check(kinds == ["notebook", "folders", "essentials", "pinned", "folderRules", "settings", "learning", "containers", "cookbook", "containerTabs", "cookies"],
+            check(kinds == ["notebook", "sidebar", "essentials", "folderRules", "settings", "learning", "containers", "cookbook", "containerTabs", "cookies"],
                   f"Settings → Sync should list every kind: {kinds}")
             check(all(entry["disabled"] for entry in joined["before"]), "the switches wait for pairing")
             check(all(not entry["disabled"] for entry in joined["after"]), f"after joining the switches work: {joined['after']}")
             check(joined.get("code") == a["code"], "B shows the same code")
-            b = chrome(lima, MAC_B_AFTER)
+            b = chrome(lima, MAC_B_AFTER, {"a": a["status"]["mac"]})
             if "error" in b:
                 raise RuntimeError(f"Mac B: {b}")
             check(b["theme"] == "dark" and b["height"] == 34, f"B gets A's synced settings: {b['theme']} {b['height']}")
@@ -275,9 +293,8 @@ def main(app):
             check("lima_sync_secret" not in b["cookies"], "cookies never sync")
             check(b["boost"] > 0, f"B gets the learned command: {b['boost']}")
             check(b["workId"], "B has the container")
-            check("https://example.org/in-container" in b["shared"]["tabs"], f"B's shared container gets A's tab: {b['shared']}")
-            check("lima_shared_sid" in b["shared"]["cookies"], f"B's shared container gets A's sign-in: {b['shared']}")
-            check("lima_sync_secret" not in b["shared"]["cookies"], "a cookie outside a shared container never travels")
+            check("https://example.org/in-container" not in b["shared"]["before"], f"an unlinked container's tabs stay on their Mac: {b['shared']}")
+            check(b["shared"]["linked"], f"B links its container to A's: {b['shared']}")
             # B turns "Lima settings" off, then changes things.
             off = content(lima, SETTINGS_OFF)
             check(off is False, f"the settings switch turns off: {off}")
@@ -296,6 +313,9 @@ def main(app):
             check("https://example.com/essential-a" not in again["essentials"], f"B's removal reaches A: {again['essentials']}")
             check(again["stillOpen"], "the tab that stopped being an Essential stays open")
             check(again["theme"] == "dark", f"B's theme stays on B once settings sync is off there: {again['theme']}")
+            check("https://example.org/from-b-container" in again["shared"]["tabs"], f"A's linked container gets B's tab: {again['shared']}")
+            check("lima_b_sid" in again["shared"]["cookies"], f"A's linked container gets B's sign-in: {again['shared']}")
+            check("lima_b_sid" not in again["shared"]["plain"], "a container's sign-in never lands outside it")
             lima.quit()
             lima = None
         finally:
@@ -304,7 +324,7 @@ def main(app):
             relay.terminate()
     if problems:
         raise SystemExit("sync everything:\n  " + "\n  ".join(problems))
-    print("sync everything: folders, pinned tabs, Essentials, rules, settings, habits, containers and a shared container's tab and sign-in "
+    print("sync everything: the sidebar's folders and pinned tabs, Essentials, rules, settings, habits, containers and a linked container's tab and sign-in "
           "went between two Macs through the relay, sealed; no other cookies or security settings; switches and removals held")
 
 

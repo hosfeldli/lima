@@ -380,7 +380,9 @@ class Relay:
                 self.db.execute(f"DELETE FROM {table} WHERE grp = ? AND device = ?", (group, device))
             self.db.execute("UPDATE groups SET bytes = MAX(0, bytes - ?) WHERE id = ?", (freed, group))
             left = self.db.execute("SELECT COUNT(*) FROM streams WHERE grp = ?", (group,)).fetchone()[0]
-            if left == 0:
+            # A Mac that's connected but hasn't written yet is still paired.
+            listening = any(d != device for d, _ in self.listeners.get(group, []))
+            if left == 0 and not listening:
                 # The last Mac left: nothing of the pairing stays.
                 self.db.execute("DELETE FROM groups WHERE id = ?", (group,))
                 self.db.execute("DELETE FROM states WHERE grp = ?", (group,))

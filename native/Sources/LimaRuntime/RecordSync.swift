@@ -6,9 +6,10 @@ import LimaStorage
 
 // MARK: Sync between Macs for everything but the Notebook
 //
-// Folders, Essentials, pinned tabs, folder rules, Lima settings, learned
-// habits, the container setup, Cookbook recipes, the containers you chose to
-// share and (only if you turn it on) their sign-ins, each a kind of record.
+// The sidebar's pinned tabs and folders (one tree), Essentials, folder
+// rules, Lima settings, learned habits, the container setup, Cookbook
+// recipes, the containers you linked (a tree each) and (only if you turn it
+// on) their sign-ins, each a kind of record.
 // Same transport, same pairing and same sealing as Notebook sync
 // (NotebookSync.swift): Lima's relay (SyncRelay.swift), one append-only log
 // per Mac, a key derived from the code only your Macs know, so the relay
@@ -72,7 +73,10 @@ struct RecordSyncSettings: Codable, Equatable, Sendable {
 }
 
 actor RecordSync {
-    static let kinds = ["folders", "essentials", "pinned", "folderRules", "settings", "learning", "containers", "cookbook", "containerTabs", "cookies", "macs", "links"]
+    static let kinds = ["sidebar", "essentials", "folderRules", "settings", "learning", "containers", "cookbook", "containerTabs", "cookies", "macs", "links"]
+    /// Kinds Lima 6.5 and earlier sent, a record per Space: the sidebar's
+    /// tree replaced them. Never taken in, and dropped from the table.
+    static let retiredKinds: Set<String> = ["folders", "pinned"]
     /// The Sync Map's own kinds: each Mac's Spaces and containers, and the
     /// links you draw between them. Always on while your Macs are paired:
     /// they decide what the other kinds connect, and hold no browsing.
@@ -95,6 +99,13 @@ actor RecordSync {
     private var cachedSettings: RecordSyncSettings?
     private var pending: [String: (items: [SyncItem], cursors: [String: String])] = [:]
     private var recovered = false
+    private var purged = false
+    /// Turn Off's guard: publishing and pulling count themselves in and out,
+    /// forgetting waits for them and refuses new ones, and a result that
+    /// comes back from the relay after a forget began is dropped.
+    private var busy = 0
+    private var stopping = false
+    private var epoch = 0
     nonisolated var folder: URL { pairing.folder }
 
     init(store: EncryptedStore, pairing: NotebookSync, journal: URL) {
@@ -129,11 +140,18 @@ actor RecordSync {
         try await save(settings)
     }
 
-    /// Kinds are on by default once your Macs are paired; each has a switch.
     /// Kinds are on by default once your Macs are paired (sign-ins aren't); each has a switch.
     func isOn(_ kind: String) async throws -> Bool {
-        if Self.mapKinds.contains(kind) { return true }
-        return try await settings().kinds[kind] ?? !Self.offByDefault.contains(kind)
+        Self.on(kind, try await settings())
+    }
+
+    /// The sidebar's switch starts where the two it replaced were: off if
+    /// you had turned Pinned tabs or Folders off.
+    static func on(_ kind: String, _ settings: RecordSyncSettings) -> Bool {
+        if mapKinds.contains(kind) { return true }
+        if let set = settings.kinds[kind] { return set }
+        if kind == "sidebar" { return settings.kinds["pinned"] != false && settings.kinds["folders"] != false }
+        return !offByDefault.contains(kind)
     }
 
     private func active() async throws -> (device: String, key: SymmetricKey, credentials: RelayCredentials) {
@@ -163,7 +181,7 @@ actor RecordSync {
             } catch { reachable = false }
         }
         var kinds: [String: JSONValue] = [:]
-        for kind in Self.kinds { kinds[kind] = .bool(Self.mapKinds.contains(kind) || (settings.kinds[kind] ?? !Self.offByDefault.contains(kind))) }
+        for kind in Self.kinds { kinds[kind] = .bool(Self.on(kind, settings)) }
         let notebook = try await pairing.settings()
         return .object(["paired": .bool(code != nil), "available": .bool(true), "reachable": .bool(reachable), "code": code.map { .string($0) } ?? .null,
                         "kinds": .object(kinds), "otherMacs": .number(Double(others)), "relay": .bool(true),
@@ -247,6 +265,10 @@ actor RecordSync {
     func publish(kind: String, items given: [(id: String, value: JSONValue, list: Bool)], scope: [String]? = nil, now: Date = Date()) async throws -> Int {
         guard Self.kinds.contains(kind) else { throw BridgeError(.badRequest, "Lima doesn't sync that.") }
         guard try await isOn(kind) else { return 0 }
+        guard !stopping else { throw NotebookSyncError.off }
+        busy += 1
+        defer { busy -= 1 }
+        let started = epoch
         let (device, key, credentials) = try await active()
         let known = try await table(kind: kind)
         let time = now.timeIntervalSince1970 * 1000
@@ -276,7 +298,8 @@ actor RecordSync {
             changed.append(SyncItem(k: kind, i: old.i, v: nil, t: max(time, old.t + 1), d: device, l: old.l))
         }
         guard !changed.isEmpty else { return 0 }
-        try await append(changed, device: device, key: key, credentials: credentials)
+        try await append(changed, device: device, key: key, credentials: credentials, epoch: started)
+        guard epoch == started else { throw NotebookSyncError.off }
         for record in changed { try await store.put(record, collection: Self.collection, id: record.key) }
         var settings = try await settings()
         settings.lastPush = time
@@ -288,7 +311,7 @@ actor RecordSync {
     /// pairing, or a Mac moving from iCloud Drive) and past 4 MB, the log is
     /// rewritten as every record this Mac knows, under a new generation, so
     /// a Mac that joins later gets the whole state from any one Mac.
-    private func append(_ records: [SyncItem], device: String, key: SymmetricKey, credentials: RelayCredentials) async throws {
+    private func append(_ records: [SyncItem], device: String, key: SymmetricKey, credentials: RelayCredentials, epoch started: Int) async throws {
         var settings = try await settings()
         let seal = { (record: SyncItem) throws -> Data in NotebookSync.frame(try NotebookSync.seal(try JSONEncoder().encode(record), key)) }
         var frames: [Data]
@@ -305,6 +328,7 @@ actor RecordSync {
         settings.logBytes += try await NotebookSync.relayCall {
             try await pairing.relay.appendFrames(credentials, channel: "records", device: device, generation: generation, frames: frames)
         }
+        guard epoch == started else { throw NotebookSyncError.off }
         try await save(settings)
     }
 
@@ -319,7 +343,12 @@ actor RecordSync {
     /// Mac's table: the ones that changed, for the browser to apply. Nothing
     /// is kept until `acknowledge(token)`.
     func pull() async throws -> (changes: [SyncItem], token: String) {
+        guard !stopping else { throw NotebookSyncError.off }
+        busy += 1
+        defer { busy -= 1 }
+        let started = epoch
         let (device, key, credentials) = try await active()
+        try await purgeRetired()
         let settings = try await settings()
         var cursors = settings.cursors
         var table = try await table()
@@ -361,6 +390,7 @@ actor RecordSync {
             take(sealed)
             cursors[other] = "\(generation):\(next)"
         }
+        guard epoch == started else { throw NotebookSyncError.off }
         let token = UUID().uuidString
         let items = changed.compactMap { table[$0] }.sorted { $0.key < $1.key }
         pending = [token: (items, cursors)]
@@ -388,15 +418,54 @@ actor RecordSync {
         return adopted
     }
 
-    /// Turns pairing off for these kinds on this Mac: what it knows of the
-    /// other Macs is forgotten (their logs stay theirs).
-    func forget() async throws {
-        for info in try await store.info(collection: Self.collection) { try await store.delete(collection: Self.collection, id: info.id) }
-        try await save(RecordSyncSettings())
-        try? FileManager.default.removeItem(at: log(try await pairing.deviceID()))
-        if let credentials = try await pairing.credentials() {
-            try? await pairing.relay.transport.forget(credentials, device: credentials.handle(try await pairing.deviceID()))
+    /// Drops records of kinds Lima no longer sends (one Space's pinned tabs
+    /// or folders), once per run: the sidebar's tree replaced them.
+    private func purgeRetired() async throws {
+        guard !purged else { return }
+        purged = true
+        for item in try await table().values where Self.retiredKinds.contains(item.k) {
+            try await store.delete(collection: Self.collection, id: item.key)
         }
+    }
+
+    /// Forgets these kinds on this Mac: what it knows of the other Macs and
+    /// its own log on the relay (the other Macs keep what they have). The
+    /// pairing itself is the Notebook's (`unpair` ends both).
+    func forget() async throws {
+        stopping = true
+        epoch += 1
+        defer { stopping = false }
+        // A publish already on its way reaches the relay before this Mac's
+        // logs leave it, not after (at most ten seconds).
+        for _ in 0..<200 where busy > 0 { try? await Task.sleep(nanoseconds: 50_000_000) }
+        let device = try await pairing.deviceID()
+        if let credentials = try await pairing.credentials() {
+            try? await pairing.relay.transport.forget(credentials, device: credentials.handle(device))
+        }
+        for info in try await store.info(collection: Self.collection) { try await store.delete(collection: Self.collection, id: info.id) }
+        pending = [:]
+        try await save(RecordSyncSettings())
+        try? FileManager.default.removeItem(at: log(device))
+    }
+
+    /// Turn Off Sync on this Mac: its logs leave the relay, the code and
+    /// everything it knew of the other Macs leave this Mac, and the push
+    /// connection closes, so nothing syncs until you turn it on again. Your
+    /// tabs, folders and notes here stay as they are, and so do the other
+    /// Macs' (they keep syncing with each other).
+    func unpair() async throws {
+        try await forget()
+        try await pairing.forgetThisMac()
+    }
+
+    /// The Sync Map's Macs, without ones that turned sync off (their logs
+    /// left the relay). When the relay can't be asked, every Mac stays.
+    func liveMacs(_ items: [SyncItem]) async -> [SyncItem] {
+        guard let credentials = try? await pairing.credentials(),
+              let devices = try? await pairing.relay.transport.devices(credentials) else { return items }
+        let live = Set(devices.map(\.device))
+        let me = try? await pairing.deviceID()
+        return items.filter { $0.i == me || live.contains(credentials.handle($0.i)) }
     }
 
     // MARK: Learned habits
@@ -513,14 +582,21 @@ extension Runtime {
         register("sync.records") { params, context in
             try userOnly(context)
             let kind = try params.string("kind"), prefix = params.optionalString("prefix") ?? ""
-            guard ["containerTabs", "cookies", "macs", "links", "pinned", "folders", "folderRules"].contains(kind) else { throw BridgeError(.badRequest, "Lima doesn't list that.") }
-            let items = try await sync.table(kind: kind).values.filter { $0.i.hasPrefix(prefix) && $0.v != nil }.sorted { $0.i < $1.i }
+            guard ["containerTabs", "cookies", "macs", "links", "sidebar", "folderRules"].contains(kind) else { throw BridgeError(.badRequest, "Lima doesn't list that.") }
+            var items = try await sync.table(kind: kind).values.filter { $0.i.hasPrefix(prefix) && $0.v != nil }.sorted { $0.i < $1.i }
+            if kind == "macs" { items = await sync.liveMacs(items) }
             return .object(["records": encode(items)])
         }
         register("sync.forget") { params, context in
             try userOnly(context)
             try await sync.forget()
             return .null
+        }
+        // Turn Off Sync on this Mac (Settings → Sync and the Sync window).
+        register("sync.unpair") { params, context in
+            try userOnly(context)
+            try await sync.unpair()
+            return try await sync.status(quick: true)
         }
     }
 }

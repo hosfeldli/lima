@@ -5,8 +5,8 @@ import LimaStorage
 import Testing
 @testable import LimaRuntime
 
-/// Sync of folders, Essentials, pinned tabs, rules, settings, habits and
-/// containers: two Macs with their own stores and one relay.
+/// Sync of the sidebar, Essentials, rules, settings, habits and containers:
+/// two Macs with their own stores and one relay.
 private struct Mac {
     let store: EncryptedStore
     let pairing: NotebookSync
@@ -41,6 +41,9 @@ private func setting(_ value: String) -> JSONValue { .object(["type": .string("s
 private func list(_ keys: [String]) -> JSONValue { .object(["items": .array(keys.map { .object(["key": .string($0), "url": .string("https://\($0)/")]) })]) }
 
 private func keys(_ value: JSONValue?) -> [String] { RecordSync.items(value).compactMap(RecordSync.itemKey) }
+
+/// The sidebar's record id (sync-kinds.sys.mjs SIDEBAR_ID).
+private enum SidebarID { static let id = "\u{2}sidebar" }
 
 /// Pulls and acknowledges, returning the changes.
 @discardableResult
@@ -81,12 +84,12 @@ private func exchange(_ mac: Mac, learning: LearningEngine? = nil) async throws 
 
 // MARK: Two Macs
 
-@Test func settingsFoldersAndTombstonesReachTheOtherMac() async throws {
+@Test func settingsRulesAndTombstonesReachTheOtherMac() async throws {
     let (root, a, b) = try await paired()
     defer { try? FileManager.default.removeItem(at: root) }
     #expect(try await a.sync.publish(kind: "settings", items: [("lima.theme", setting("dark"), false), ("lima.tabs.height", setting("28"), false)]) == 2)
-    #expect(try await a.sync.publish(kind: "folders", items: [("Home\u{1}Work", .object(["space": .string("Home")]), false),
-                                                             ("Home\u{1}Recipes", .object(["space": .string("Home")]), false)]) == 2)
+    #expect(try await a.sync.publish(kind: "folderRules", items: [("Home\u{1}Work", .object(["domain": .string("work.example")]), false),
+                                                                 ("Home\u{1}Recipes", .object(["domain": .string("food.example")]), false)]) == 2)
     // Publishing the same again sends nothing.
     #expect(try await a.sync.publish(kind: "settings", items: [("lima.theme", setting("dark"), false), ("lima.tabs.height", setting("28"), false)]) == 0)
 
@@ -97,8 +100,8 @@ private func exchange(_ mac: Mac, learning: LearningEngine? = nil) async throws 
     #expect(try await b.sync.publish(kind: "settings", items: [("lima.theme", setting("dark"), false), ("lima.tabs.height", setting("28"), false)]) == 0)
     #expect(try await exchange(b).isEmpty, "a pull is read once")
 
-    // A deletes a folder: B gets a tombstone.
-    #expect(try await a.sync.publish(kind: "folders", items: [("Home\u{1}Work", .object(["space": .string("Home")]), false)]) == 1)
+    // A deletes a folder's rule: B gets a tombstone.
+    #expect(try await a.sync.publish(kind: "folderRules", items: [("Home\u{1}Work", .object(["domain": .string("work.example")]), false)]) == 1)
     let deleted = try await exchange(b)
     #expect(deleted.count == 1 && deleted[0].i == "Home\u{1}Recipes" && deleted[0].v == nil)
 
@@ -200,7 +203,7 @@ private func exchange(_ mac: Mac, learning: LearningEngine? = nil) async throws 
 @Test(.timeLimit(.minutes(1))) func onlyLimaItselfCanSync() async throws {
     let (runtime, dir) = try await openRuntime()
     defer { try? FileManager.default.removeItem(at: dir) }
-    for method in ["sync.status", "sync.pair", "sync.publish", "sync.pull", "sync.ack", "sync.setKind", "sync.forget"] {
+    for method in ["sync.status", "sync.pair", "sync.publish", "sync.pull", "sync.ack", "sync.setKind", "sync.forget", "sync.unpair"] {
         #expect(await call(runtime, method, origin: .mcp).error != nil, "\(method) refuses connected apps")
     }
     #expect(await call(runtime, "sync.status").result?["paired"] == .bool(false))
@@ -226,10 +229,99 @@ private func exchange(_ mac: Mac, learning: LearningEngine? = nil) async throws 
     let a = try mac(root, "a", folder: folder)
     let code = try await a.pairing.pair(code: nil)
     try await a.sync.publish(kind: "settings", items: [("lima.theme", setting("dark"), false)])
-    try await a.sync.publish(kind: "folders", items: [("Home\u{1}Work", .object(["space": .string("Home")]), false)])
+    try await a.sync.publish(kind: "folderRules", items: [("Home\u{1}Work", .object(["domain": .string("work.example")]), false)])
     let c = try mac(root, "c", folder: folder)
     _ = try await c.pairing.pair(code: code)
     #expect(Set(try await exchange(c).map(\.i)) == ["lima.theme", "Home\u{1}Work"])
+}
+
+@Test func turningSyncOffStopsItHereAndLeavesTheOtherMacsAsTheyAre() async throws {
+    let (root, a, b) = try await paired()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let deviceA = try await a.pairing.deviceID()
+    try await a.sync.publish(kind: "settings", items: [("lima.theme", setting("dark"), false)])
+    try await a.sync.publish(kind: "macs", items: [(deviceA, .object(["name": .string("Studio"), "containers": .array([])]), false)])
+    let deviceB = try await b.pairing.deviceID()
+    try await b.sync.publish(kind: "macs", items: [(deviceB, .object(["name": .string("Air"), "containers": .array([])]), false)])
+    _ = try await exchange(b)
+    #expect(Set(await b.sync.liveMacs(Array(try await b.sync.table(kind: "macs").values)).map(\.i)) == [deviceA, deviceB])
+
+    try await a.sync.unpair()
+    let status = try await a.sync.status()
+    #expect(status["paired"] == .bool(false) && status["code"] == .null, "the code leaves this Mac")
+    #expect(try await a.pairing.pairedCode() == nil)
+    #expect(await a.pairing.relay.connected == false, "the push connection closes")
+    #expect(try await a.sync.table().isEmpty, "what it knew of the other Macs is forgotten")
+    await #expect(throws: NotebookSyncError.self) { try await a.sync.publish(kind: "settings", items: [("lima.theme", setting("light"), false)]) }
+    await #expect(throws: NotebookSyncError.self) { try await a.sync.pull() }
+
+    // B keeps what it had, still syncs, and A leaves its map.
+    #expect(try await b.sync.table(kind: "settings").values.first?.v == setting("dark"))
+    #expect(await b.sync.liveMacs(Array(try await b.sync.table(kind: "macs").values)).map(\.i) == [deviceB], "a Mac that turned sync off leaves the map")
+    #expect(try await b.sync.status()["paired"] == .bool(true))
+
+    // Turning it on again with B's code brings it all back.
+    let code = try #require(try await b.pairing.code())
+    _ = try await a.pairing.pair(code: code)
+    try await b.sync.publish(kind: "settings", items: [("lima.tabs.height", setting("30"), false)])
+    #expect(Set(try await exchange(a).map(\.i)) == ["lima.theme", "lima.tabs.height", deviceB], "B's settings and its place on the map")
+}
+
+@Test func turningSyncOffWhileTheServerIsAwayRemovesThisMacsCopyOnceItsBack() async throws {
+    let (root, a, b) = try await paired()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let deviceA = try await a.pairing.deviceID()
+    try await a.sync.publish(kind: "macs", items: [(deviceA, .object(["name": .string("Studio"), "containers": .array([])]), false)])
+    try await b.sync.publish(kind: "settings", items: [("lima.theme", setting("dark"), false)])
+    let folder = root.appendingPathComponent("CloudDocs").appendingPathComponent("Lima Notebook Sync")
+    TestRelays.memory(for: folder).offline = true
+    try await a.sync.unpair()
+    #expect(try await a.pairing.pairedCode() == nil, "off here at once, even with the server away")
+    #expect(try await a.pairing.hasLeftover(), "and it remembers to remove its copy there")
+    TestRelays.memory(for: folder).offline = false
+    try await a.pairing.removeLeftover(now: true)
+    #expect(try await a.pairing.hasLeftover() == false)
+    let credentials = try #require(try await b.pairing.credentials())
+    let handles = try await b.pairing.relay.transport.devices(credentials).map(\.device)
+    #expect(!handles.contains(credentials.handle(deviceA)), "A's copy left the server once it was back")
+    #expect(try await b.sync.status()["paired"] == .bool(true), "B is still paired")
+}
+
+@Test func aPublishUnderWayWhenSyncTurnsOffDoesntPutItsCopyBack() async throws {
+    let (root, a, b) = try await paired()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let deviceA = try await a.pairing.deviceID()
+    try await b.sync.publish(kind: "settings", items: [("lima.theme", setting("dark"), false)])
+    // Many publishes in flight, and Turn Off in the middle of them.
+    async let racing: Void = withTaskGroup(of: Void.self) { group in
+        for n in 0..<20 { group.addTask { _ = try? await a.sync.publish(kind: "settings", items: [("lima.tabs.height", setting("\(n)"), false)]) } }
+    }
+    try await a.sync.unpair()
+    await racing
+    #expect(try await a.sync.table().isEmpty, "nothing came back into this Mac's table")
+    let credentials = try #require(try await b.pairing.credentials())
+    let handles = try await b.pairing.relay.transport.devices(credentials).map(\.device)
+    #expect(!handles.contains(credentials.handle(deviceA)), "nothing of A's is back on the server")
+}
+
+@Test func theSidebarsSwitchStartsWhereTheSpaceKindsWereAndTheyAreRetired() async throws {
+    var settings = RecordSyncSettings()
+    #expect(RecordSync.on("sidebar", settings))
+    settings.kinds["pinned"] = false
+    #expect(!RecordSync.on("sidebar", settings), "pinned tabs were off, so the sidebar starts off")
+    settings.kinds["sidebar"] = true
+    #expect(RecordSync.on("sidebar", settings))
+    #expect(!RecordSync.kinds.contains("folders") && !RecordSync.kinds.contains("pinned"))
+
+    let (root, a, b) = try await paired()
+    defer { try? FileManager.default.removeItem(at: root) }
+    await #expect(throws: BridgeError.self) { try await a.sync.publish(kind: "pinned", items: [("Home", list(["x"]), true)]) }
+    // A record a 6.5 Mac left in the table is dropped at the next pull.
+    try await b.store.put(SyncItem(k: "pinned", i: "Home", v: list(["x"]), t: 1, d: "old"), collection: RecordSync.collection, id: "pinned\u{1F}Home")
+    try await a.sync.publish(kind: "sidebar", items: [(SidebarID.id, list(["mail"]), true)])
+    let received = try await exchange(b)
+    #expect(received.map(\.k) == ["sidebar"])
+    #expect(try await b.sync.table(kind: "pinned").isEmpty)
 }
 
 @Test func whatAPushSaysChangedReachesTheBrowser() async throws {

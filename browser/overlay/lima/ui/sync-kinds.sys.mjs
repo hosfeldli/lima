@@ -5,13 +5,21 @@
  * Every kind is a set of records, each { kind, id, value } and sealed like
  * the Notebook's. A record is replaced by a newer one (last writer wins); a
  * deletion is a tombstone (a record with no value), so it reaches every Mac
- * and isn't undone by an older copy. Lists (the Shelf, a Space's pinned
- * tabs, learned habits) merge instead: items from both Macs stay, in the
- * newer Mac's order, unless one Mac removed them.
+ * and isn't undone by an older copy. Lists (the Shelf, the sidebar's tree,
+ * a linked container's tree, learned habits) merge instead: items from both
+ * Macs stay, in the newer Mac's order, unless one Mac removed them.
+ *
+ * Trees keep the structure: the sidebar's pinned tabs and folders, and a
+ * linked container's folders and tabs, travel as one list each, depth-first
+ * in sidebar order, every item naming the folders it's in. A Mac applying
+ * one makes its own match it exactly (folders inside folders, which tab is
+ * in which, the order, open or closed), so the two Macs agree and neither
+ * sends it back (planTree).
  *
  * Never synced: site data, passwords, history, open tabs that aren't pinned
- * or in a container you share, private windows, the vault, cookies unless
- * you let a shared container share sign-ins, and any setting about security or
+ * or in a linked container, Zen's hidden Spaces and the folders Lima 5's
+ * AI workspaces became, private windows, the vault, cookies unless you let a
+ * linked container share sign-ins, and any setting about security or
  * privacy (locks, Censor Mode, blocked sites, ad blocking's allow list,
  * Google sign-in, connected apps). */
 
@@ -20,16 +28,15 @@ export const MAP_KINDS = Object.freeze(["macs", "links"]);
 
 export const SYNC_KINDS = Object.freeze([
   { id: "notebook", title: "Notebook", detail: "Notes and their history. Locked notes stay on each Mac." },
-  { id: "folders", title: "Folders", detail: "Each Space's folders, their names and order." },
+  { id: "sidebar", title: "Pinned tabs and folders", detail: "The sidebar's pinned tabs and folders, nested and in order. Containers sync only when you link them." },
   { id: "essentials", title: "Shelf", detail: "The sites at the top of the sidebar." },
-  { id: "pinned", title: "Pinned tabs", detail: "Pinned tabs in each Space, and the folder each is in." },
   { id: "folderRules", title: "Folder rules", detail: "Which tabs Cleanup files into each folder." },
   { id: "settings", title: "Lima settings", detail: "Appearance, tabs, search and sidebar choices. Never security or privacy settings." },
   { id: "learning", title: "Learned habits", detail: "What on-device learning learned, when it's on on both Macs." },
   { id: "containers", title: "Container setup", detail: "Containers' names and colours. Never their cookies, site data or sign-ins." },
   { id: "cookbook", title: "Cookbook", detail: "Your saved recipes, their chapters, drawings, notes and photos." },
-  { id: "containerTabs", title: "Containers you share", detail: "The tabs in containers you link in Sync. Containers stay on their Mac until you link them." },
-  { id: "cookies", title: "Sign-ins in shared containers", detail: "Cookies of the containers you let share sign-ins, sealed, within seconds. Off until you turn it on. Never the vault or private windows." },
+  { id: "containerTabs", title: "Linked containers", detail: "The folders and tabs in containers you link in Sync, nested and in order. A container stays on its Mac until you link it to a container on another Mac." },
+  { id: "cookies", title: "Sign-ins in linked containers", detail: "Cookies of the linked containers you let share sign-ins, sealed, within seconds. Off until you turn it on. Never the vault or private windows." },
 ]);
 
 /** Kinds off until you turn them on (the runtime agrees: RecordSync.offByDefault). */
@@ -119,7 +126,7 @@ export function planList(local, synced) {
   return { add, remove, move };
 }
 
-/** A folder's path ("Space ▸ Parent ▸ Name") as its sync id. */
+/** A folder's path ("Space ▸ Parent ▸ Name") as its sync id (folder rules). */
 export function folderID(space, path) {
   return [String(space ?? ""), ...(path ?? []).map(String)].join("\u0001");
 }
@@ -129,25 +136,122 @@ export function parseFolderID(id) {
   return { space, path };
 }
 
-/** Folders (plain: { space, path, collapsed }) as records. */
-export function folderRecords(folders) {
-  return (folders ?? []).filter(folder => folder.path?.length && folder.path.every(part => String(part).trim()))
-    .map(folder => ({ i: folderID(folder.space, folder.path), v: { space: String(folder.space ?? ""), path: folder.path.map(String),
-      ...(folder.collapsed ? { collapsed: true } : {}) } }));
+// MARK: Trees: the sidebar's pinned tabs and folders, and a linked container's
+
+/** The sidebar's record id (kind "sidebar"), and the root folder rules name. */
+export const SIDEBAR_ID = "\u0002sidebar";
+const FOLDER_MARK = "\u0004";
+/** A second folder with the same name beside another: "Name␅2", so both survive. */
+const TWIN = "\u0005";
+const MAX_DEPTH = 8;
+
+/** A folder name as a path segment (twins numbered), and the label it shows. */
+export function segment(name, twin = 0) {
+  const label = String(name ?? "").replace(/[\u0000-\u001f]/g, "").trim().slice(0, 120);
+  return twin ? `${label}${TWIN}${twin + 1}` : label;
+}
+export const segmentLabel = part => String(part ?? "").split(TWIN)[0];
+
+const pathKey = path => (path ?? []).map(String).join("\u0001");
+const folderKey = path => FOLDER_MARK + pathKey(path);
+export const isFolderItem = item => !!item?.folder;
+
+/** Rows in sidebar order, depth first ({ folder: true, path, collapsed } or
+ * { url, title, path, container }; a folder's path ends with its own name,
+ * a tab's names the folders it's in) as a tree's items. A tab's key is its
+ * address and container, numbered when the same page is in the tree twice,
+ * so a tab can move between folders and still be the same tab. */
+export function treeItems(rows) {
+  const items = [], seen = new Set(), folders = new Set([""]), count = new Map();
+  for (const row of rows ?? []) {
+    const path = (row?.path ?? []).map(String);
+    if (path.length > MAX_DEPTH || path.some(part => !segmentLabel(part).trim())) continue;
+    if (row.folder) {
+      if (!path.length || !folders.has(pathKey(path.slice(0, -1)))) continue;
+      const key = folderKey(path);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      folders.add(pathKey(path));
+      items.push({ key, folder: true, path, ...(row.collapsed ? { collapsed: true } : {}) });
+      continue;
+    }
+    if (!syncableURL(row.url) || !folders.has(pathKey(path))) continue;
+    const base = tabKey(row.url, row.container ?? "");
+    const n = count.get(base) ?? 0;
+    count.set(base, n + 1);
+    const key = n ? `${base}\u0001#${n + 1}` : base;
+    items.push({ key, url: String(row.url), title: String(row.title ?? "").slice(0, 300), path,
+      ...(row.container ? { container: String(row.container) } : {}) });
+  }
+  return items;
 }
 
-/** Which folder changes to make, parents first: create missing folders;
- * remove a deleted one only when it's empty here. */
-export function planFolders(localIDs, changes, emptyIDs = new Set()) {
-  const have = new Set(localIDs ?? []);
-  const create = [], remove = [];
-  for (const change of changes ?? []) {
-    if (change.v && !have.has(change.i)) create.push(change);
-    if (!change.v && have.has(change.i) && emptyIDs.has(change.i)) remove.push(change.i);
+/** Most items a tree takes from another Mac; a sidebar past it is cut short. */
+export const MAX_TREE = 2000;
+
+/** A tree another Mac sent, held to what this Mac's own trees can be: at
+ * most MAX_TREE items and MAX_DEPTH folders deep, names and titles of a
+ * sensible length, folders named by their path, web pages only. */
+function fromAnotherMac(items) {
+  const out = [];
+  for (const item of Array.isArray(items) ? items : []) {
+    if (out.length >= MAX_TREE) break;
+    if (!item || typeof item.key !== "string" || item.key.length > 4096) continue;
+    const path = Array.isArray(item.path) ? item.path : [];
+    if (path.length > MAX_DEPTH || path.some(part => typeof part !== "string" || !part.length || part.length > 160 || /[\u0000-\u0004\u0006-\u001f]/.test(part) || !segmentLabel(part).trim())) continue;
+    if (isFolderItem(item)) {
+      if (!path.length || item.key !== folderKey(path)) continue;
+      out.push({ key: item.key, folder: true, path, ...(item.collapsed ? { collapsed: true } : {}) });
+    } else if (syncableURL(item.url) && String(item.url).length <= 8192) {
+      out.push({ key: item.key, url: String(item.url), title: String(item.title ?? "").slice(0, 300), path,
+        ...(typeof item.container === "string" && item.container && item.container.length <= 200 ? { container: item.container } : {}) });
+    }
   }
-  create.sort((a, b) => (a.v.path?.length ?? 0) - (b.v.path?.length ?? 0));
-  return { create, remove };
+  return out;
 }
+
+/** What makes a Mac's tree (`local` items) match a synced one (`synced`:
+ * { items, removed }), in the order to do it:
+ *   folders: synced folders missing here, parents first (each with its path);
+ *   collapse: folders here whose open or closed state differs;
+ *   add: synced tabs missing here; move: tabs here in another folder there;
+ *   remove: tabs the synced tree removed; removeFolders: folders it removed,
+ *     deepest first (a Mac removes one only once it's empty);
+ *   order: each folder's (and the root's) items in the synced order, by
+ *     path key ("" is the root).
+ * Nothing goes that the synced tree doesn't name as removed, so something
+ * added here meanwhile stays. Items from an older Mac without paths sit at
+ * the root. */
+export function planTree(local, synced) {
+  const have = new Map((local ?? []).map(item => [item.key, item]));
+  const items = fromAnotherMac(synced?.items);
+  const want = new Set(items.map(item => item.key));
+  const gone = [...new Set(synced?.removed ?? [])].filter(key => have.has(key) && !want.has(key));
+  const pathOf = item => (item.path ?? []).map(String);
+  const folders = items.filter(item => isFolderItem(item) && !have.has(item.key)).sort((a, b) => a.path.length - b.path.length);
+  const collapse = items.filter(item => isFolderItem(item) && have.has(item.key) && !!have.get(item.key).collapsed !== !!item.collapsed);
+  const add = items.filter(item => !isFolderItem(item) && !have.has(item.key));
+  const move = items.filter(item => !isFolderItem(item) && have.has(item.key) && pathKey(have.get(item.key).path) !== pathKey(pathOf(item)));
+  const remove = gone.filter(key => !isFolderItem(have.get(key)));
+  const removeFolders = gone.filter(key => isFolderItem(have.get(key))).sort((a, b) => have.get(b).path.length - have.get(a).path.length);
+  const order = new Map();
+  for (const item of items) {
+    const parent = pathKey(isFolderItem(item) ? item.path.slice(0, -1) : pathOf(item));
+    if (!order.has(parent)) order.set(parent, []);
+    order.get(parent).push(item.key);
+  }
+  return { folders, collapse, add, move, remove, removeFolders, order };
+}
+
+/** Whether `local` already is what `synced` describes: the same items, in
+ * the same folders, the same order, folders open or closed alike. */
+export function sameTree(local, synced) {
+  const a = (local ?? []).map(item => [item.key, pathKey(item.path), !!item.collapsed]);
+  const b = (synced?.items ?? []).map(item => [item.key, pathKey(item.path), !!item.collapsed]);
+  return JSON.stringify(a) === JSON.stringify(b);
+}
+
+export { pathKey };
 
 /** Containers ({ name, color, icon }) as records, by name. */
 export function containerRecords(containers) {
@@ -158,67 +262,47 @@ export function containerRecords(containers) {
       ...(container.setup ? { setup: container.setup } : {}) } }));
 }
 
-// MARK: Containers you share (Settings → Sync → Containers)
+// MARK: Linked containers (the Sync window)
 
-/** How a container syncs. Off by default: a container stays on this Mac. */
-export const CONTAINER_SYNC_MODES = Object.freeze([
-  { id: "off", title: "Only on this Mac" },
-  { id: "same", title: "With the same container on your other Macs" },
-  { id: "other", title: "With another container on your other Macs" },
-  { id: "main", title: "With the main Space on your other Macs" },
-]);
-
-/** The pref holding each container's choice, by userContextId (choices are
- * this Mac's own; the pref never syncs: NEVER_SYNC has "containers"). */
+/** The pref holding each container's link, by userContextId: { mode: "map",
+ * channel, cookies }, set from the Sync window's links (sync-map.sys.mjs
+ * containerPlan). This Mac's own; it never syncs (NEVER_SYNC has "containers"). */
 export const CONTAINER_SYNC_PREF = "lima.sync.containers";
 
+/** A container's link, or off. Only container to container: a channel is
+ * always "c:…". Choices older Lima made without the map (the same
+ * container, another one, the main Space) are off until you link it. */
 export function normalizeContainerChoice(choice) {
-  // From the Sync Map (sync-map.sys.mjs containerPlan): the channel its links make.
   if (choice?.mode === "map") {
     const channel = String(choice.channel ?? "").slice(0, 400);
-    if (channel !== "main" && !channel.startsWith("c:")) return { mode: "off", target: "", cookies: false };
-    return { mode: "map", target: "", channel, cookies: channel !== "main" && choice.cookies === true };
+    if (!channel.startsWith("c:") || channel.length < 3) return { mode: "off", channel: "", cookies: false };
+    return { mode: "map", channel, cookies: choice.cookies === true };
   }
-  const mode = CONTAINER_SYNC_MODES.some(item => item.id === choice?.mode) ? choice.mode : "off";
-  const target = mode === "other" ? String(choice?.target ?? "").trim().slice(0, 60) : "";
-  return { mode: mode === "other" && !target ? "off" : mode, target, cookies: mode !== "off" && mode !== "main" && choice?.cookies === true };
+  return { mode: "off", channel: "", cookies: false };
 }
 
-/** The channel a container's tabs travel on, or null: the same container
- * by name, another container by its name, or the main Space. Two Macs whose
- * containers name one channel share its tabs. */
-export function containerChannel(name, choice) {
-  const { mode, target, channel } = normalizeContainerChoice(choice);
-  if (mode === "map") return channel;
-  const own = String(name ?? "").trim();
-  if (mode === "same" && own) return `c:${own.toLowerCase()}`;
-  if (mode === "other") return `c:${target.toLowerCase()}`;
-  if (mode === "main") return "main";
-  return null;
+/** The channel a linked container's tree travels on, or null. */
+export function containerChannel(_name, choice) {
+  const { mode, channel } = normalizeContainerChoice(choice);
+  return mode === "map" ? channel : null;
 }
 
-/** Records for the containers you share: one list per channel, merged when
- * two containers here name one. `containers` is [{ name, choice, tabs }]
- * with plain tabs ({ url, title }); `main` the main Space's pinned tabs when
- * this Mac takes part in a main-Space link. Tabs travel without their
- * container (the other Mac puts them in its own). */
-export function containerTabRecords(containers, main = null) {
+/** Records for the linked containers: one tree per channel. `containers`
+ * is [{ name, choice, rows }] with each container's rows (treeItems' input,
+ * paths inside the container). Two containers here on one channel would
+ * fight over it, so only the first sends. */
+export function containerTabRecords(containers) {
   const byChannel = new Map();
-  const add = (channel, tabs) => {
-    if (!byChannel.has(channel)) byChannel.set(channel, []);
-    byChannel.get(channel).push(...(tabs ?? []).map(tab => ({ url: tab.url, title: tab.title })));
-  };
   for (const container of containers ?? []) {
     const channel = containerChannel(container.name, container.choice);
-    if (channel) add(channel, container.tabs);
+    if (channel && !byChannel.has(channel)) byChannel.set(channel, treeItems(container.rows ?? []));
   }
-  if (main && !byChannel.has("main")) add("main", main);
-  return [...byChannel].map(([channel, tabs]) => ({ i: channel, v: { items: tabItems(tabs) }, l: true }));
+  return [...byChannel].map(([channel, items]) => ({ i: channel, v: { items }, l: true }));
 }
 
-/** Which of this Mac's containers take in a channel's tabs. */
+/** Which of this Mac's containers take in a channel's tree (the first one). */
 export function containersForChannel(containers, channel) {
-  return (containers ?? []).filter(container => containerChannel(container.name, container.choice) === channel);
+  return (containers ?? []).filter(container => containerChannel(container.name, container.choice) === channel).slice(0, 1);
 }
 
 /** A container's cookies as records, on its channel, when it shares sign-ins.
@@ -246,9 +330,13 @@ export function cookieID(channel, host, path, name, partition = "") {
   return [channel, host, path, name, partition].join("\u0001");
 }
 
+/** A cookie's fields can't hold U+0001 but a channel can (`c:␂mac␁container␁name`),
+ * so they're read from the end and the channel keeps the rest. */
 export function parseCookieID(id) {
-  const [channel, host, path, name, partition = ""] = String(id).split("\u0001");
-  return { channel, host, path, name, partition };
+  const parts = String(id).split("\u0001");
+  if (parts.length < 5) return { channel: parts[0] ?? "", host: parts[1] ?? "", path: parts[2] ?? "", name: parts[3] ?? "", partition: "" };
+  const [host, path, name, partition] = parts.slice(-4);
+  return { channel: parts.slice(0, -4).join("\u0001"), host, path, name, partition };
 }
 
 /** Plain words for Settings → Sync. */

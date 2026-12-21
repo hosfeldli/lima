@@ -161,6 +161,22 @@ class RelayLogic(unittest.TestCase):
         self.relay.sweep()
         self.assertEqual(self.relay.db.execute("SELECT COUNT(*) FROM groups").fetchone()[0], 0)
 
+    def test_a_connected_mac_keeps_the_pairing_when_the_only_writer_leaves(self):
+        self.relay.append(GROUP, TOKEN, CHAN, A, "gen00001", b"a")
+        inbox = self.relay.listen(GROUP, TOKEN, B)
+        self.relay.forget(GROUP, TOKEN, A)
+        # Still there for B (get_pairing refuses a pairing that's gone), and A is out of it.
+        self.relay.get_pairing(GROUP, TOKEN)
+        self.assertEqual(self.relay.read(GROUP, TOKEN, CHAN, {})["streams"], [])
+        # B writes later, with the same code: no new pairing needed.
+        self.relay.append(GROUP, TOKEN, CHAN, B, "gen00001", b"b")
+        self.assertEqual([s["d"] for s in self.relay.read(GROUP, TOKEN, CHAN, {})["streams"]], [B])
+        self.relay.unlisten(GROUP, B, inbox)
+        # Once B leaves too, nothing of the pairing stays.
+        self.relay.forget(GROUP, TOKEN, B)
+        with self.assertRaises(Refused):
+            self.relay.get_pairing(GROUP, TOKEN)
+
     def test_the_relay_keeps_nothing_readable(self):
         # What a Mac sends is sealed; the relay stores exactly those bytes and
         # nothing else about the sender.

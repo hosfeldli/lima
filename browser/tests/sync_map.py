@@ -7,17 +7,18 @@ port), one after the other:
 
   1. Mac A opens Sync from ⌘K. It walks through setup: Turn On Sync shows
      a code and What syncs; Everything turns every kind on but sign-ins.
-     The map has this Mac's column (its Spaces, the main one marked, and a
-     container) and a column waiting for the other Mac, with the code. A
-     has a Space "Recipes" with a pinned tab, and a container "Bank".
-  2. Mac B (Spaces "Cooking", container "Money") joins with the code in the
-     window. A's column appears with its Spaces and container, same-name
-     Spaces already linked. B links Cooking to A's Recipes from the panel
-     (the keyboard way) and drags Money onto A's Bank (the pointer way). A's
-     pinned tab arrives in Cooking; Money takes the channel Bank has. A
-     Space can't link to a container (it says why), and a link can be cut.
-  3. Mac A again: the map shows B and both links; B's pinned tab arrives in
-     Recipes, and Bank is linked to Money. Settings → Sync says so.
+     The map has this Mac's column (only its containers, Bank and Work: no
+     Spaces) and a column waiting for the other Mac, with the code. A's
+     Bank has a folder with a tab in it.
+  2. Mac B (containers Money and Work) joins with the code in the window.
+     A's column appears with its containers, and nothing is linked on its
+     own: Work and Work are offered as a suggestion. A container can't link
+     to one on its own Mac (it says why). B links Money to A's Bank from
+     the panel (the keyboard way) and drags its Work onto A's Work (the
+     pointer way). Money takes Bank's folder and tab, and both links make
+     channels; a link can be cut and drawn again.
+  3. Mac A again: the map shows B and both links, Bank is linked to Money,
+     and Settings → Sync says so.
 
     python3 browser/tests/sync_map.py build/Lima.app
 """
@@ -34,16 +35,26 @@ COMMON = r"""
 const { LimaSyncMap } = ChromeUtils.importESModule("resource://lima/LimaSyncMap.sys.mjs");
 const { LimaZen } = ChromeUtils.importESModule("resource://lima/LimaZenAdapter.sys.mjs");
 const { LimaContainers } = ChromeUtils.importESModule("resource://lima/LimaContainers.sys.mjs");
-const spaceNamed = name => LimaZen.spaces(win).find(space => space.name === name);
-async function makeSpace(name) { return spaceNamed(name) ?? await win.gZenWorkspaces.createAndSaveWorkspace(name, undefined, false); }
-function pinIn(space, url, title) {
-  const tab = win.gBrowser.addTrustedTab(url, { createLazyBrowser: true, lazyTabTitle: title, inBackground: true });
-  LimaZen.moveTabToSpace(win, tab, space.uuid);
-  win.gBrowser.pinTab(tab);
-  return tab;
+const { putAt } = ChromeUtils.importESModule("resource://lima/LimaSidebarPlaces.sys.mjs");
+const containerFolder = name => [...win.gBrowser.tabGroups].find(group => group.isZenFolder && group.label === name && LimaContainers.isContainer(group)) ?? null;
+async function makeContainer(name) {
+  LimaContainers.create(win, { label: name, rename: false });
+  return until(() => containerFolder(name), 5000);
 }
-const pinnedIn = name => [...LimaZen.allTabs(win)].filter(tab => tab.pinned && !tab.hasAttribute("zen-essential")
-  && ((tab.getAttribute("zen-workspace-id") || tab.closest("zen-workspace")?.id || tab.group?.getAttribute?.("zen-workspace-id")) === spaceNamed(name)?.uuid)).map(tab => `${tabURL(tab)} ${tab.getAttribute("label") ?? ""}`);
+/** A container's folders and tabs, as "▸Folder" and "·Folder url" rows. */
+function inside(name) {
+  const folder = containerFolder(name);
+  if (!folder) return null;
+  const out = [];
+  const walk = (home, path) => {
+    for (const node of home.children) {
+      if (node.isZenFolder) { out.push(`▸${[...path, node.label].join("/")}`); walk(node.groupContainer ?? node, [...path, node.label]); }
+      else if (node.localName === "tab" && !node.hasAttribute("zen-empty-tab")) out.push(`·${path.join("/")} ${tabURL(node)}`);
+    }
+  };
+  walk(folder.groupContainer ?? folder, []);
+  return out;
+}
 async function openSync() {
   const { LimaCommands } = ChromeUtils.importESModule("resource://lima/LimaCommands.sys.mjs");
   const command = LimaCommands.get?.("sync") ?? LimaCommands.all?.().find(item => item.id === "sync");
@@ -71,13 +82,17 @@ function shot(view, label) {
   }
   return out;
 }
-const node = (view, mac, type, name) => qa(view, ".sync-node").find(button => button.dataset.node === [mac, type, name].join("\u0001"));
+const node = (view, mac, name) => qa(view, ".sync-node").find(button => button.dataset.node === [mac, "container", name].join("\u0001"));
 """
 
 MAC_A = r"""
-const recipes = await makeSpace("Recipes");
-pinIn(recipes, "https://example.org/from-a", "From A");
-LimaContainers.create(win, { label: "Bank", rename: false });
+const bank = await makeContainer("Bank");
+await makeContainer("Work");
+const bankId = LimaContainers.containerOfFolder(bank);
+const statements = win.gZenFolders.createFolder([], { label: "Statements", workspaceId: win.gZenWorkspaces.activeWorkspace });
+putAt(win, statements, { parent: bank.id, space: win.gZenWorkspaces.activeWorkspace, pinned: true, before: [], after: [] });
+const jan = win.gBrowser.addTrustedTab("https://example.org/bank-jan", { createLazyBrowser: true, lazyTabTitle: "Jan", inBackground: true, userContextId: bankId });
+statements.addTabs([jan]);
 const view = await openSync();
 const shots = shot(view, "setup");
 const setup = { turnOn: !!q(view, ".sync-turn-on"), join: !!q(view, ".sync-join-code") };
@@ -97,9 +112,10 @@ const result = {
   setup, sheetOpen, kinds, mac: me, code: status.code, shots,
   columns: qa(view, ".sync-mac").length,
   waitingCode: q(view, ".sync-mac-waiting code")?.textContent ?? "",
-  spaces: [...column.querySelectorAll('.sync-node[data-type="space"] .sync-name')].map(n => n.textContent),
-  main: column.querySelector('.sync-node[data-type="space"] .sync-main')?.textContent ?? "",
+  spaces: column.querySelectorAll('.sync-node[data-type="space"], .sync-main').length,
   containers: [...column.querySelectorAll('.sync-node[data-type="container"] .sync-name')].map(n => n.textContent),
+  turnOff: !!q(view, ".sync-turn-off"),
+  bank: inside("Bank"),
 };
 await LimaSync.syncNow(win);
 view.win.close();
@@ -107,9 +123,8 @@ return result;
 """
 
 MAC_B = r"""
-const cooking = await makeSpace("Cooking");
-pinIn(cooking, "https://example.org/from-b", "From B");
-LimaContainers.create(win, { label: "Money", rename: false });
+await makeContainer("Money");
+await makeContainer("Work");
 const view = await openSync();
 q(view, ".sync-join-code").value = args.code;
 q(view, ".sync-join").click();
@@ -119,68 +134,72 @@ await until(() => q(view, `.sync-mac[data-mac="${args.a}"]`), 20000);
 await view.refresh();
 const status = await call("sync.status");
 const me = status.mac;
-const sameName = view.map.edges.filter(edge => edge.by === "name").length;
-// A Space can't link to a container: the panel says why.
-node(view, me, "space", "Cooking").click();
-const blocked = qa(view, ".sync-target").find(button => button.dataset.target === [args.a, "container", "Bank"].join("\u0001"));
-const blockedWhy = blocked ? { disabled: blocked.disabled, title: blocked.title } : null;
-// The keyboard way: Cooking → A's Recipes from the panel.
-qa(view, ".sync-target").find(button => button.dataset.target === [args.a, "space", "Recipes"].join("\u0001")).click();
+const linkedOnTheirOwn = view.map.edges.length;
+const tip = q(view, ".sync-tip")?.textContent ?? "";
+const spaces = qa(view, '.sync-node[data-type="space"]').length;
+// A container can't link to one on its own Mac: the panel only offers the other Mac's.
+node(view, me, "Money").click();
+const own = qa(view, ".sync-target").some(button => button.dataset.target === [me, "container", "Work"].join("\u0001"));
+const offered = qa(view, ".sync-target").map(button => button.dataset.target.split("\u0001")[2]).sort();
+// The keyboard way: Money → A's Bank from the panel.
+qa(view, ".sync-target").find(button => button.dataset.target === [args.a, "container", "Bank"].join("\u0001")).click();
 await idle(view);
-await until(() => view.map.edges.some(edge => edge.by === "drawn"), 15000);
-// The pointer way: drag Money onto A's Bank.
-const from = node(view, me, "container", "Money").getBoundingClientRect();
-const to = node(view, args.a, "container", "Bank").getBoundingClientRect();
+await until(() => view.map.edges.length === 1, 15000);
+// The pointer way: drag Work onto A's Work.
+const from = node(view, me, "Work").getBoundingClientRect();
+const to = node(view, args.a, "Work").getBoundingClientRect();
 const pointer = (target, type, x, y, buttons) => target.dispatchEvent(new view.win.PointerEvent(type, { bubbles: true, cancelable: true,
   composed: true, clientX: x, clientY: y, button: 0, buttons, pointerId: 1, pointerType: "mouse", isPrimary: true }));
 const at = (box) => [box.left + box.width / 2, box.top + box.height / 2];
 const [x1, y1] = at(from), [x2, y2] = at(to);
-pointer(node(view, me, "container", "Money"), "pointerdown", x1, y1, 1);
+pointer(node(view, me, "Work"), "pointerdown", x1, y1, 1);
 for (let i = 1; i <= 8; i++) { pointer(view.root, "pointermove", x1 + (x2 - x1) * i / 8, y1 + (y2 - y1) * i / 8, 1); await wait(30); }
 const lineWhileDragging = !!view.svg.querySelector(".sync-drag-line");
-const dropOK = node(view, args.a, "container", "Bank").getAttribute("data-drop");
-pointer(node(view, args.a, "container", "Bank"), "pointerup", x2, y2, 0);
+const dropOK = node(view, args.a, "Work").getAttribute("data-drop");
+const dropOwn = node(view, me, "Money").getAttribute("data-drop");
+pointer(node(view, args.a, "Work"), "pointerup", x2, y2, 0);
 await wait(100);
 await idle(view);
-await until(() => view.map.edges.filter(edge => edge.by === "drawn").length === 2, 15000);
+await until(() => view.map.edges.length === 2, 15000);
 const lines = view.svg.querySelectorAll(".sync-line").length;
 q(view, ".sync-sheet-done")?.click();
 await wait(100);
-node(view, me, "container", "Money").click();
+node(view, me, "Money").click();
 await wait(200);
 const shots = shot(view, "map");
 await LimaSync.syncNow(win);
-await until(() => pinnedIn("Cooking").some(url => /from-a|From A/.test(url)), 20000);
-const keys = JSON.parse(Services.prefs.getStringPref("lima.sync.spaceKeys", "{}"));
 const choices = JSON.parse(Services.prefs.getStringPref("lima.sync.containers", "{}"));
 // A link can be cut, and drawn again.
-const cutEdge = view.map.edges.find(edge => edge.by === "drawn" && edge.a.includes("\u0001space\u0001"));
+const cutEdge = view.map.edges.find(edge => edge.a.endsWith("\u0001Work") || edge.b.endsWith("\u0001Work"));
 view.selected = { edge: cutEdge.id };
 view.render();
 q(view, ".sync-panel-end .sync-disconnect").click();
 await idle(view);
-const afterCut = view.map.edges.filter(edge => edge.by === "drawn").length;
-node(view, me, "space", "Cooking").click();
-qa(view, ".sync-target").find(button => button.dataset.target === [args.a, "space", "Recipes"].join("\u0001")).click();
+const afterCut = view.map.edges.length;
+node(view, me, "Work").click();
+qa(view, ".sync-target").find(button => button.dataset.target === [args.a, "container", "Work"].join("\u0001")).click();
 await idle(view);
-const relinked = view.map.edges.filter(edge => edge.by === "drawn").length;
+const relinked = view.map.edges.length;
 await LimaSync.syncNow(win);
 view.win.close();
-return { shots, me, columns: view.map.macs.length, sameName, blockedWhy, lineWhileDragging, dropOK, lines,
-  cooking: pinnedIn("Cooking"), keys, choices: Object.values(choices), afterCut, relinked };
+return { shots, me, columns: view.map.macs.length, linkedOnTheirOwn, tip, spaces, own, offered, lineWhileDragging, dropOK, dropOwn, lines,
+  money: inside("Money"), choices: Object.values(choices), afterCut, relinked };
 """
 
 MAC_A_AGAIN = r"""
 await LimaSync.syncNow(win);
-await until(() => pinnedIn("Recipes").some(url => /from-b|From B/.test(url)), 20000);
 const view = await openSync();
 await until(() => view.map?.macs.length === 2, 15000);
-const drawn = view.map.edges.filter(edge => edge.by === "drawn").length;
+await until(() => view.map.edges.length === 2, 15000);
+const drawn = view.map.edges.length;
 const choices = JSON.parse(Services.prefs.getStringPref("lima.sync.containers", "{}"));
 view.win.close();
-const keys = JSON.parse(Services.prefs.getStringPref("lima.sync.spaceKeys", "{}"));
 const summary = await LimaSync.mapSummary(win);
-return { recipes: pinnedIn("Recipes"), drawn, keys, choices: Object.values(choices),
+// Now linked, Bank's folder and tab go out on its channel for Money.
+await LimaSync.syncNow(win);
+const sent = (await call("sync.records", { kind: "containerTabs" })).records ?? [];
+const bankTree = sent.flatMap(record => (record.v?.items ?? []).map(item => `${item.folder ? "▸" : "·"}${(item.path ?? []).join("/")}${item.folder ? "" : " " + item.url}`));
+return { drawn, bankTree, choices: Object.values(choices), bank: inside("Bank"),
   summary: Object.fromEntries(summary.items.map(item => [item.name, item.text])) };
 """
 
@@ -211,8 +230,9 @@ def main(app):
             check(all(on for kind, on in a["kinds"].items() if kind != "cookies") and not a["kinds"].get("cookies"),
                   f"Everything turns every kind on but sign-ins: {a['kinds']}")
             check(a["columns"] == 2 and a["waitingCode"] == a["code"], f"the map waits for the other Mac with the code: {a['columns']} {a['waitingCode']!r}")
-            check("Recipes" in a["spaces"] and a["main"] == "Main", f"this Mac's Spaces, the main one marked: {a['spaces']} {a['main']!r}")
-            check(a["containers"] == ["Bank"], f"this Mac's containers: {a['containers']}")
+            check(a["spaces"] == 0, "no Spaces on the map")
+            check(sorted(a["containers"]) == ["Bank", "Work"], f"this Mac's containers: {a['containers']}")
+            check(a["turnOff"], "the window offers Turn Off Sync")
             lima.quit()
             lima = None
 
@@ -225,15 +245,14 @@ def main(app):
             if not b or "error" in b:
                 raise RuntimeError(f"Mac B: {b}")
             check(b["columns"] == 2, f"B's map shows both Macs: {b['columns']}")
-            check(b["sameName"] >= 1, "Spaces with the same name (the main Spaces) are linked already")
-            check(b["blockedWhy"] and b["blockedWhy"]["disabled"] and "main Space" in b["blockedWhy"]["title"],
-                  f"a Space can't link to a container, and says why: {b['blockedWhy']}")
-            check(b["lineWhileDragging"] and b["dropOK"] == "ok", f"dragging draws a line and marks where it can go: {b['lineWhileDragging']} {b['dropOK']}")
-            check(b["lines"] >= 3, f"the map draws every link: {b['lines']}")
-            check(any("from-a" in url or "From A" in url for url in b["cooking"]), f"A's pinned tab arrives in Cooking: {b['cooking']}")
-            check(b["keys"].get("Cooking", "").startswith("\u0002"), f"Cooking takes the group's key: {b['keys']}")
-            check(any(choice.get("mode") == "map" and choice.get("channel", "").startswith("c:") for choice in b["choices"]),
-                  f"Money takes the channel its link makes: {b['choices']}")
+            check(b["linkedOnTheirOwn"] == 0 and "same name" in b["tip"], f"nothing links on its own; same names are a suggestion: {b['linkedOnTheirOwn']} {b['tip']!r}")
+            check(b["spaces"] == 0, "no Spaces on B's map either")
+            check(not b["own"] and b["offered"] == ["Bank", "Work"], f"a container is offered only the other Mac's containers: {b['offered']}")
+            check(b["lineWhileDragging"] and b["dropOK"] == "ok" and b["dropOwn"] is None,
+                  f"dragging draws a line and marks only the other Mac's containers: {b['lineWhileDragging']} {b['dropOK']} {b['dropOwn']}")
+            check(b["lines"] == 2, f"the map draws every link: {b['lines']}")
+            check(len(b["choices"]) == 2 and all(choice.get("mode") == "map" and choice.get("channel", "").startswith("c:") for choice in b["choices"]),
+                  f"both linked containers take a container channel: {b['choices']}")
             check(b["afterCut"] == 1 and b["relinked"] == 2, f"a link can be cut and drawn again: {b['afterCut']} {b['relinked']}")
             lima.quit()
             lima = None
@@ -242,12 +261,12 @@ def main(app):
             again = chrome(lima, COMMON + MAC_A_AGAIN)
             if not again or "error" in again:
                 raise RuntimeError(f"Mac A again: {again}")
-            check(any("from-b" in url or "From B" in url for url in again["recipes"]), f"B's pinned tab arrives in Recipes: {again['recipes']}")
+            check("▸Statements" in again["bankTree"] and "·Statements https://example.org/bank-jan" in again["bankTree"],
+                  f"once linked, Bank's folder and its tab go to Money: {again['bankTree']}")
             check(again["drawn"] == 2, f"A's map shows B's links: {again['drawn']}")
-            check(again["keys"].get("Recipes") == b["keys"].get("Cooking"), f"Recipes and Cooking share a key: {again['keys']} {b['keys']}")
-            check(any(choice.get("mode") == "map" for choice in again["choices"]), f"Bank is linked: {again['choices']}")
-            check("Cooking on" in again["summary"].get("Recipes", "") and "Money on" in again["summary"].get("Bank", ""),
-                  f"Settings → Sync says what each syncs with: {again['summary']}")
+            check(len(again["choices"]) == 2 and all(choice.get("mode") == "map" for choice in again["choices"]), f"Bank and Work are linked: {again['choices']}")
+            check("Money on" in again["summary"].get("Bank", "") and "Work on" in again["summary"].get("Work", ""),
+                  f"Settings → Sync says what each container syncs with: {again['summary']}")
             lima.quit()
             lima = None
         finally:
@@ -256,8 +275,8 @@ def main(app):
             relay.terminate()
     if problems:
         raise SystemExit("sync map:\n  " + "\n  ".join(problems))
-    print("sync map: setup, What syncs presets, both Macs on one map, links drawn from the panel and by dragging, cut and redrawn; "
-          "linked Spaces with different names and linked containers synced through the relay")
+    print("sync map: setup, What syncs presets, both Macs on one map with only containers, container links drawn from the panel and by "
+          "dragging, cut and redrawn, and a linked container's folder synced through the relay")
 
 
 if __name__ == "__main__":

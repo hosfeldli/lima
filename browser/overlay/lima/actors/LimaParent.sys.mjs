@@ -744,7 +744,12 @@ export class LimaParent extends JSWindowActorParent {
         if (!isSettingsPage(pageSpec) || lazy.PrivateBrowsingUtils.isWindowPrivate(win)) throw new Error("Sync from Lima Settings.");
         return ChromeUtils.importESModule("resource://lima/LimaSync.sys.mjs").LimaSync.syncNow(win);
       }
-      // Settings → Sync: the Sync window (LimaSyncMap), and what this Mac's Spaces and containers sync with.
+      // Settings → Sync: Turn Off Sync on this Mac (LimaSync.turnOff).
+      case "syncTurnOff": {
+        if (!isSettingsPage(pageSpec) || lazy.PrivateBrowsingUtils.isWindowPrivate(win)) throw new Error("Turn sync off from Lima Settings.");
+        return ChromeUtils.importESModule("resource://lima/LimaSync.sys.mjs").LimaSync.turnOff();
+      }
+      // Settings → Sync: the Sync window (LimaSyncMap), and what this Mac's containers are linked with.
       case "openSync": {
         if (!isSettingsPage(pageSpec) || lazy.PrivateBrowsingUtils.isWindowPrivate(win)) throw new Error("Open Sync from Lima Settings or ⌘K.");
         await ChromeUtils.importESModule("resource://lima/LimaSyncMap.sys.mjs").LimaSyncMap.open(win);

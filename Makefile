@@ -105,6 +105,7 @@ ui-test: browser
 	python3 browser/tests/report_issue.py build/Lima.app
 	python3 browser/tests/sync_everything.py build/Lima.app
 	python3 browser/tests/sync_map.py build/Lima.app
+	python3 browser/tests/sync_live.py build/Lima.app
 	python3 browser/tests/self_repair.py build/Lima.app
 	python3 browser/tests/auto_cleanup.py build/Lima.app
 	python3 -m unittest services/report-intake/test_app.py

@@ -1,6 +1,6 @@
 # Lima's sync relay
 
-Sync between Macs (the Notebook, every record kind in `sync.md`, shared containers and their sign-ins, and tabs in use with Take Over) goes through one small server Lima runs, `services/sync-relay`, instead of iCloud Drive. The relay stores and forwards sealed bytes. It can't read any of them, and it can't tell whose they are.
+Sync between Macs (the Notebook, every record kind in `sync.md`, linked containers and their sign-ins, and tabs in use with Take Over) goes through one small server Lima runs, `services/sync-relay`, instead of iCloud Drive. The relay stores and forwards sealed bytes. It can't read any of them, and it can't tell whose they are.
 
 Liam's decisions (Dec 18): Lima's own small VM, not iCloud Drive and not Cloud Run (too costly for a connection that stays open); any Mac with the code pairs (Dec 20: the iCloud account check was dropped); the server is blind to the traffic.
 
@@ -84,7 +84,7 @@ While a Lima window is open and the Macs are paired, the runtime holds one `GET 
 | **Another app on the Mac** | — | Read the code: it's in the encrypted store, sealed to the Secure Enclave key, never the Keychain |
 | **Abuse of the relay** | Make groups and fill them | More than 20 groups an hour per address, 256 MB per group, 16 MB a request, 600 requests a minute per group; idle groups go after 120 days |
 
-**Sign-ins (item 35)** are the most sensitive thing Lima moves: anyone who can pair a Mac gets them. So they're off by default, need their own confirmed switch, travel only for containers you chose (never the main Space, the vault or private windows), and stay sealed end to end like everything else. Turning sharing off on one Mac deletes nothing on the others (publishing is scoped to channels the Mac still shares).
+**Sign-ins (item 35)** are the most sensitive thing Lima moves: anyone who can pair a Mac gets them. So they're off by default, need their own confirmed switch, travel only for linked containers you chose (never outside a container, the vault or private windows), and stay sealed end to end like everything else. Turning sharing off on one Mac deletes nothing on the others (publishing is scoped to channels the Mac still links).
 
 **Tabs in use (item 36)** tell your other Macs which pages are open and which is in front, sealed. The setting "Show tabs in use on your other Macs" turns it off on a Mac, which then sends an empty list.
 

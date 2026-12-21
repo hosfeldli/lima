@@ -1,4 +1,4 @@
-# Sync between Macs: folders, tabs, rules, settings, habits, containers and sign-ins
+# Sync between Macs: the sidebar, rules, settings, habits, linked containers and sign-ins
 
 The Notebook syncs on its own path (`notebook-sync.md`). Everything else that a person sets up once and expects on every Mac syncs as sealed **records** through the same transport, the same pairing and the same sealing, with no Keychain anywhere.
 
@@ -8,11 +8,11 @@ The Notebook syncs on its own path (`notebook-sync.md`). Everything else that a 
 |---|---|---|
 | `RecordSync.swift` | runtime | The table of records (`syncRecords` collection, encrypted store), each Mac's log, merging, learned habits |
 | `NotebookSync.pair(code:)` | runtime | Pairing: the code and `key.check`, shared by both kinds of sync; it doesn't turn the Notebook on |
-| `ui/sync-kinds.sys.mjs` | pure, node-tested | The kinds, the settings allow-list, list and folder plans, wording |
-| `LimaSync.sys.mjs` | chrome | Reads what this Mac has (LimaZenAdapter, Zen's folders and Essentials) and applies what other Macs changed |
-| `ui/sync-settings.js` | Settings → Sync | Pairing (Turn On Sync / Join), a switch per kind, Sync Now, what each Space and container syncs with, Open Sync… |
-| `ui/sync-map.sys.mjs` | pure | The Sync Map: Macs, links, groups, Space keys and container channels |
-| `LimaSyncMap.sys.mjs` + `chrome/sync-map.xhtml` + `sync-map.css` | chrome window | Sync: setup (Turn On / Join / presets) and the map you draw links on |
+| `ui/sync-kinds.sys.mjs` | pure, node-tested | The kinds, the settings allow-list, trees (`treeItems`, `planTree`), wording |
+| `LimaSync.sys.mjs` | chrome | Reads what this Mac has (LimaZenAdapter, Zen's folders and Essentials), applies what other Macs changed, Turn Off |
+| `ui/sync-settings.js` | Settings → Sync | Pairing (Turn On Sync / Join), a switch per kind, Sync Now, Turn Off Sync…, what each container is linked with, Open Sync… |
+| `ui/sync-map.sys.mjs` | pure | The Sync Map: Macs, their containers, container-to-container links, groups and channels |
+| `LimaSyncMap.sys.mjs` + `chrome/sync-map.xhtml` + `sync-map.css` | chrome window | Sync: setup (Turn On / Join / presets), the map you draw links on, Turn Off Sync… |
 
 ## Transport, pairing and sealing
 
@@ -30,16 +30,20 @@ The Notebook syncs on its own path (`notebook-sync.md`). Everything else that a 
 
 | Kind | Id | Value |
 |---|---|---|
-| `folders` | Space name, then each folder name, joined by U+0001 | `{ space, path: [names], collapsed? }` |
+| `sidebar` | `␂sidebar` | list: a tree (below) of the sidebar's pinned tabs and folders |
 | `essentials` | `essentials` | list: items `{ key, url, title, container? }` |
-| `pinned` | the Space's name | list: items `{ key, url, title, container?, folder? }` (`folder` is a folder id as above) |
-| `folderRules` | the folder's id as above | the rule, as `lima.folders.rules` keeps it |
+| `folderRules` | `␂sidebar`, then each folder name, joined by U+0001 | the rule, as `lima.folders.rules` keeps it |
 | `settings` | the pref name (allow-list in `sync-kinds.sys.mjs`) | `{ type: bool | int | string, value }` |
 | `learning` | the model (`search`, `placement`, …) | list: items `{ key: context U+001F label, w, u, c, n? }`; a placement names its folder `@name` |
 | `cookbook` | the recipe's id | the whole Cookbook record (`Cookbook.swift`, docs/architecture/cookbook.md) |
 | `containers` | the container's name | `{ name, color, icon }` |
-| `containerTabs` | the channel: `c:<container name, lower case>` or `main` | list: items `{ key, url, title }` (no container: the other Mac puts them in its own) |
+| `containerTabs` | the channel: `c:<name, lower case>` or `c:␂<first node id>` | list: a tree (below) of the linked container's folders and tabs (no container names: the other Mac puts them in its own) |
 | `cookies` (off by default) | channel U+0001 host U+0001 path U+0001 name U+0001 partition key | `{ host, path, name, value, secure, httpOnly, session, expiry (ms; 0 for a session cookie), sameSite, schemeMap, partitioned }` |
+| `macs`, `links` | a Mac's device id; a link's two node ids | the Sync Map (below) |
+
+Lima 6.5 and earlier sent `folders` and `pinned` records per Space. They're retired: the runtime no longer takes them in (`RecordSync.retiredKinds`) and drops any left in its table at the next pull.
+
+**Trees.** The sidebar (the active Space's pinned area, the one Lima shows) and each linked container travel as one list, depth first in sidebar order. A folder is `{ key: U+0004 + path, folder: true, path, collapsed? }`, its path ending with its own name; a tab is `{ key, url, title, path, container? }`, its path naming the folders it's in. A second folder with the same name beside another is `Name␅2` in paths, so both survive. A tab's key is its address and container (`tabKey`), numbered `␁#2` when the same page is in the tree twice; keys don't hold the path, so a tab moved between folders is the same tab. Left out of the sidebar's tree: containers (only linked ones sync, as their own tree), the folders Lima 5's AI workspaces became (`lima.migration.workspaceFolderMap`), the Notebook's folder, live folders, and Zen's other Spaces.
 
 A list item's `key` is the address plus U+0001 and the container's name. Only `http` and `https` addresses without a user name or password travel.
 
@@ -50,28 +54,37 @@ A list item's `key` is the address plus U+0001 and the container's name. Only `h
 - **Lists merge**: the newer list's items in its order, then the older list's items it neither has nor names in `removed`. Publishing a list adds to `removed` every key that left it since it was last sent. Items with `u` (learned habits) keep the newer copy of each.
 - Publishing compares with the table and sends only what changed. Pulling merges the other Macs' logs into a copy of the table and returns the records that changed; they're kept, and the cursors move, only on `sync.ack` after the browser applied them.
 
-## Applying, gently
+## Applying, exactly and gently
 
-- Folders are made parents first; a deleted folder goes only when it's empty here.
-- A pinned tab or Essential from another Mac opens unloaded; one removed there is unpinned (or stops being an Essential) here but stays open. A tab in a call is never touched (nothing is closed).
+- **Trees** (`LimaSync.applyTree`, planned by `planTree`): folders the other Macs have are made inside the right folder, parents first; folders open or close to match; tabs are added unloaded into their folder; tabs in another folder there move; tabs and folders the tree names as removed go (a folder only once it's empty); then each folder's rows, and the root's, are put in the tree's order (`putAt`). Afterwards this Mac's tree is the synced tree, plus anything added here meanwhile, after it.
+- A tab removed elsewhere: in the sidebar it's unpinned and stays open; in a container it closes only if sync opened it here this run and you never opened it, otherwise (a tab restored unloaded after a restart included) it leaves the container and stays open. Either way it's out of the tree, so it isn't sent back. A tab in a call is never closed.
+- A tree from another Mac is held to what this Mac's own can be (`fromAnotherMac`): at most `MAX_TREE` (2,000) items and eight folders deep, folder names without control characters (so a name can't pose as two folders) and keyed by their path, http and https pages only, titles cut to 300 characters. Nothing another Mac sends opens in the vault, and vault tabs never leave (the sidebar's tree and the Shelf skip them).
+- **Never sent back.** A kind is sent only when what this Mac collects for it changed since it last sent it or applied the other Macs' (`lastSeen`); a kind with changes made here and not sent yet still goes after applying. So two Macs can't answer each other for ever, even where a Mac can't make its copy match exactly (the Shelf's order). Pushed changes this Mac answered more than eight times in a minute make the next pull wait 30 s.
+- Applying runs one at a time (`serially`): a pull under way and a container you just linked taking in its tree never change one tree at once.
 - Settings: only the allow-list, never anything matching `NEVER_SYNC` (locks, Censor Mode, the vault, passwords, Google, blocked sites, ad blocking's allow list, privacy, learning's own switch, Handoff, Focus, downloads, Rewind, containers' map, folder rules' pref, connected apps, permissions, files). A synced setting of another type here is skipped.
 - Containers: names, colours and icons. A container another Mac deleted stays (its sign-ins and data are this Mac's).
-- The Sync Map (`macs`, `links`; always on while paired, no switch). Each Mac publishes one `macs` record (id: its device id; its name from System Settings, its Spaces in order, the first being the main Space, and its containers; scoped to its own id). `links` records, shared by every Mac, are `{ a, b, on, cookies }` between node ids (`mac␁space|container␁name`): `on: true` a link you drew, `on: false` a same-name Space link you cut. Spaces with one name on two Macs are linked unless cut; containers only when drawn; a container links to a container or a main Space. Linked nodes form groups (union-find over every Mac's records, so every Mac computes the same answer). A Space's key (the id its `pinned`, `folders` and `folderRules` records use, `lima.sync.spaceKeys`) is its name when its group is all one name (what 6.4 sent), `␂<first node id>` when the names differ or two groups share a name, and null (stays here) when every same-name link was cut; a Space only this Mac has keeps its name, for Macs not on the map yet. A container's choice becomes `{ mode: "map", channel }`: `c:<name>` for a one-name group, `c:␂<first node id>` otherwise, `main` when a main Space is in the group (that Mac sets `lima.sync.mainLinked`). `LimaSync.refreshMap` recomputes both before each apply (with the records just pulled) and when Spaces change; a key that moved takes in what's stored under it (`takeInSpaces`). Publishing `pinned`/`folders`/`folderRules` is scoped to current keys, so cutting or relinking deletes nothing elsewhere.
-- Containers you share (Settings → Sync → Containers, `lima.sync.containers`, by userContextId, never synced): off by default; "the same container" uses the channel `c:<its name>`, "another container" `c:<that name>` (so Personal here and Work there share), "the main Space" `main`. A container's tabs stay out of `pinned` (Space-to-Space). A Mac whose main Space a container is linked to on the map sets `lima.sync.mainLinked` and shares its first Space's pinned tabs on `main` too. Choices made without the map (`same`, `other`, `main`) still work until a link replaces them; the Settings menus for them are gone. Tabs another Mac added open unloaded in the container's folder; one removed there closes here only if it was never opened here. Turning sharing on takes in what's there (`sync.records`) before sending.
-- Sign-ins (`cookies`): only with the kind's own confirmed switch on and the container's "Share sign-ins" ticked, only `c:` channels (never the main Space), never the vault or private windows. A cookie change in such a container publishes 1.5 s later; the relay pushes it. Publishing is scoped (`sync.publish` `scope`) to channels the Mac still shares, so turning sharing off deletes nothing elsewhere. Site data and passwords never sync. `LimaContainers.exportSetup(win)` / `importSetup(win, list)` are used when they exist (stream S10); until then `LimaSync.containerSetup` reads and makes containers itself through `LimaContainers.create` and `recolor`.
+- **The Sync Map** (`macs`, `links`; always on while paired, no switch). Each Mac publishes one `macs` record (id: its device id; its name from System Settings and its containers). `links` records, shared by every Mac, are `{ a, b, on: true, cookies }` between node ids (`mac␁container␁name`). **Only container to container, on two Macs**: Spaces aren't on the map (Lima shows one sidebar), and nothing links on its own (same-name containers are offered as **Link Them**). Records older Lima wrote with Spaces, same-name Space links, cuts or links to a main Space are ignored, and editing links drops them. Linked containers form groups (union-find, so every Mac computes the same answer); a group's channel is `c:<name>` when it has one name no other group has, else `c:␂<first node id>`. Two containers on one Mac in one group would fight over it, so only the first by name takes part. A container's link is `lima.sync.containers` (`{ mode: "map", channel, cookies }` by userContextId, never synced); choices older Lima made without the map are dropped at startup. A Mac that turned sync off (its logs left the relay) leaves the map (`RecordSync.liveMacs`).
+- Linking a container takes in what's on its channel (`sync.records`) before sending. Tabs another Mac added open unloaded in the container.
+- Sign-ins (`cookies`): only with the kind's own confirmed switch on and the link's "Share sign-ins" ticked, only `c:` channels, never the vault or private windows. A cookie change in such a container publishes 1.5 s later; the relay pushes it. Publishing is scoped (`sync.publish` `scope`) to channels the Mac still links, so unlinking deletes nothing elsewhere. Site data and passwords never sync.
 - Learned habits are applied by the runtime itself, and only when learning is on on that Mac.
 - Cookbook recipes are gathered and applied by the runtime too (the browser publishes `cookbook` with no items); a recipe deleted on one Mac is a tombstone, so it stays deleted. The Cookbook's page hears `cookbook.changed { synced }` and redraws.
 
+## Turning it off
+
+Turn Off Sync (Settings → Sync, the Sync window; `LimaSync.turnOff` → `sync.unpair`) ends sync on this Mac: the Notebook's sync stops, this Mac's logs leave the relay (records and Notebook), the code and everything it knew of the other Macs leave its store, the push connection closes, and its link prefs are cleared. Nothing in the sidebar, the Notebook or the Cookbook changes, here or elsewhere; the other Macs keep syncing with each other. The relay deletes a pairing only when no Mac is left on it: none with logs and none connected. Turning off can't race a sync: the browser stops starting new ones and waits for those under way, and the runtime refuses new publishes and pulls, waits for any on the network, and drops what comes back after the forget began. If Lima's server can't be reached, sync is still off at once, and the old code is kept (in the encrypted store, nowhere else) only until this Mac's copy is removed there, tried at most once a minute (`NotebookSync.removeLeftover`).
+
 ## When
 
-Once after startup (idle dispatch), when a Lima window comes to the front (at most every two minutes), three seconds after a pin, an Essential, a folder change or a change to a synced pref, rule or container, and from Settings → Sync. No polling; nothing runs while Lima is closed; private windows are never read or changed.
+Once after startup (idle dispatch), when a Lima window comes to the front (at most every two minutes), three seconds after a pin, a move, an Essential, a folder change (made, moved, renamed, opened or closed) or a change to a synced pref, rule or container, when the relay says another Mac changed something (0.6 s later), and from Settings → Sync. No polling; nothing runs while Lima is closed; private windows are never read or changed.
 
 ## Checks
 
 ```
-swift test --package-path native --filter RecordSyncTests   # LWW, tombstones, list merge, two Macs, switches, habits, permissions
-node --test browser/tests/sync-kinds.test.mjs                # allow-list, list and folder plans
+swift test --package-path native --filter RecordSyncTests   # LWW, tombstones, list merge, two Macs, switches, habits, permissions, Turn Off
+node --test browser/tests/sync-kinds.test.mjs browser/tests/sync-map.test.mjs   # allow-list, trees, two Macs going quiet, container-only map
 python3 browser/tests/sync_everything.py build/Lima.app      # two profiles, a local relay, every kind
+python3 browser/tests/sync_map.py build/Lima.app             # the Sync window: setup, container links, a linked container's folder
+python3 browser/tests/sync_live.py build/Lima.app            # two Macs at once: structure, quiet, removals pushed, Turn Off
 ```
 
 **Needs a person:** two physical Macs pairing through the deployed relay (`sync-relay.md`).

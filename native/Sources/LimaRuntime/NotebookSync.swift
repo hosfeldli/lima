@@ -80,6 +80,9 @@ struct NotebookSyncSettings: Codable, Equatable, Sendable {
     /// This Mac's Notebook log on the relay: its generation and size.
     var generation: String?
     var logBytes = 0
+    /// A pairing this Mac turned off while Lima's server couldn't be
+    /// reached: its code, kept only until this Mac's copy is removed there.
+    var leftover: String?
 
     init(enabled: Bool = false, device: String = UUID().uuidString, code: String? = nil, cursors: [String: String] = [:], lastPull: Double? = nil) {
         self.enabled = enabled
@@ -98,6 +101,7 @@ struct NotebookSyncSettings: Codable, Equatable, Sendable {
         lastPull = try container.decodeIfPresent(Double.self, forKey: .lastPull)
         relayPaired = try container.decodeIfPresent(Bool.self, forKey: .relayPaired) ?? false
         generation = try container.decodeIfPresent(String.self, forKey: .generation)
+        leftover = try container.decodeIfPresent(String.self, forKey: .leftover)
         logBytes = try container.decodeIfPresent(Int.self, forKey: .logBytes) ?? 0
     }
 }
@@ -372,6 +376,7 @@ actor NotebookSync {
     /// iCloud Drive moves to the relay here, at most once a minute until it
     /// can (no network).
     func pairedCode() async throws -> String? {
+        try await removeLeftover()
         let settings = try await settings()
         guard let code = settings.code else { return nil }
         if settings.relayPaired {
@@ -406,17 +411,45 @@ actor NotebookSync {
     /// Turns sync off and removes this Mac's logs (on the relay, and any
     /// left in iCloud Drive) and the code from this Mac.
     func forgetThisMac() async throws {
-        var settings = try await settings()
-        if settings.relayPaired, let code = settings.code, let credentials = try? RelayCredentials(code: code) {
-            try? await relay.transport.forget(credentials, device: credentials.handle(settings.device))
-        }
+        let old = try await settings()
+        // The code goes first, so nothing reconnects in the meantime.
+        var settings = NotebookSyncSettings(enabled: false, device: old.device, code: nil, cursors: [:], lastPull: nil)
+        settings.leftover = old.relayPaired ? old.code : nil
+        try await save(settings)
         await relay.disconnect()
-        try? FileManager.default.removeItem(at: legacyLog(settings.device))
-        settings = NotebookSyncSettings(enabled: false, device: settings.device, code: nil, cursors: [:], lastPull: nil)
+        try? FileManager.default.removeItem(at: legacyLog(old.device))
+        try await removeLeftover(now: true)
+    }
+
+    private var lastLeftoverTry: Date?
+
+    /// Removes this Mac's copy from a pairing it turned off, once Lima's
+    /// server can be reached (tried at most once a minute, unless `now`).
+    func removeLeftover(now: Bool = false) async throws {
+        var settings = try await settings()
+        guard let code = settings.leftover, now || Date().timeIntervalSince(lastLeftoverTry ?? .distantPast) > 60 else { return }
+        lastLeftoverTry = Date()
+        guard let credentials = try? RelayCredentials(code: code) else {
+            settings.leftover = nil
+            return try await save(settings)
+        }
+        do {
+            try await relay.transport.forget(credentials, device: credentials.handle(settings.device))
+        } catch RelayError.notFound {
+            // The pairing is gone there already: nothing of this Mac is left.
+        } catch {
+            return
+        }
+        settings = try await self.settings()
+        guard settings.leftover == code else { return }
+        settings.leftover = nil
         try await save(settings)
     }
 
     func code() async throws -> String? { try await settings().code }
+
+    /// Whether a pairing this Mac turned off still has its copy on the server.
+    func hasLeftover() async throws -> Bool { try await settings().leftover != nil }
 
     private func activeKey() async throws -> (NotebookSyncSettings, SymmetricKey, RelayCredentials) {
         guard try await settings().enabled, let code = try await pairedCode() else { throw NotebookSyncError.off }
