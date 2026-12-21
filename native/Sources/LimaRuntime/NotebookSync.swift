@@ -280,7 +280,7 @@ actor NotebookSync {
         (try? Data(contentsOf: checkFile)).flatMap { try? Self.open($0, Self.key(code)) } == Self.checkText
     }
 
-    static func relayCall<T>(isolation: isolated (any Actor)? = #isolation, _ body: () async throws -> T) async throws -> T {
+    static func relayCall<T: Sendable>(isolation: isolated (any Actor)? = #isolation, _ body: () async throws -> T) async throws -> T {
         do { return try await body() } catch let error as RelayError { throw NotebookSyncError.relay(error.description) }
     }
 
