@@ -53,7 +53,9 @@ class Lima:
 
     def quit(self):
         self.run("const done = arguments[arguments.length - 1]; window.setTimeout(() => Services.startup.quit(Ci.nsIAppStartup.eAttemptQuit), 300); done(true);")
-        self.process.wait(timeout=60)
+        # A fresh profile's ad blocker compiles its filter lists for the first minute or
+        # two; on a busy CI runner quitting waits for it (seconds on a Mac, over 60 s there).
+        self.process.wait(timeout=180)
         self.connection.close()
 
     def shut_down(self):
