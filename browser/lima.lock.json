@@ -1,14 +1,14 @@
 {
   "comment": "Pinned upstream inputs for Lima Browser. Update with browser/scripts/bump-zen.sh, never by hand-editing one field.",
   "zen": {
-    "tag": "1.26b",
-    "commit": "a9b6d24f890de22ec0ea6b547d278431a2c02ed1",
-    "firefoxVersion": "162.0",
-    "firefoxSourceSha512": "e4bc89859a07531fedfd84ce627656fc37fd3ad919d4344fd6770afcfb0303e9533a6ae986f4b8b8bc6954a0ce7a326a8638bee6fb2f8e026559ac967cea4e1d",
+    "tag": "1.27.1b",
+    "commit": "74e8945911ee5bbbda32d31e25c6ca128751d024",
+    "firefoxVersion": "162.0.1",
+    "firefoxSourceSha512": "1346b00738c3e6ec2fc21203b1b82df9855b1642923cc05ac840d3af3d5301aba6ea44e1f85fd3bb21d6bfebe723a84415e748b93a993b4302820ec2b4ab5f1a",
     "signingTeam": "9V5K9TP787",
     "macosDmg": {
       "asset": "zen.macos-universal.dmg",
-      "sha256": "dabc7ceb98ad232485b9924512d90db8d83612dcdbbcc3395ae5431dda50b98f"
+      "sha256": "b8fe12337a940662ce647684bb012dc11fcac5b2643163ded81d393ae9e47cdd"
     }
   },
   "gws": {
