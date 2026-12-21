@@ -232,3 +232,26 @@ test("steps without a time get a typical one from the test set of recipe steps",
   const timeline = recipeTimeline({ steps: [{ text: "Cook the onion until soft and translucent." }, { text: "Serve with lemon wedges." }] });
   assert.equal(timeline.entries[0].duration, Math.round((onion.minutes + (onion.max ?? onion.minutes)) / 2), "the timeline uses the typical time");
 });
+
+test("how long a recipe keeps is never a timer or part of its time", () => {
+  for (const text of ["Store in an airtight container for up to 2 days.", "The cookies keep for up to 5 days at room temperature.",
+    "Make ahead: the dough can be refrigerated for up to 3 days.", "Leftovers keep in the fridge for 2 days.", "Wrapped well, the loaf freezes for up to 3 months."])
+    assert.deepEqual(stepTimers(text), [], text);
+  assert.deepEqual(stepTimers("Let cool in the pan for 10 minutes, then store covered for up to 2 days.").map(timer => timer.minutes), [10]);
+  // Real waits stay.
+  for (const [text, least] of [["Keep stirring for 5 minutes.", 5], ["Bake for the last 10 minutes uncovered.", 10], ["Use store-bought dough; bake 20 minutes.", 20],
+    ["Make the dough up to 2 days ahead, then let it rise for 1 hour.", 60], ["Freeze until firm, about 4 hours.", 240]])
+    assert.deepEqual(stepTimers(text).map(timer => timer.minutes), [least], text);
+  const brownies = { steps: ["Heat the oven to 350°F.", "Mix the batter.", "Bake for 25 minutes.", "Cool for 1 hour.", "Store in an airtight container for up to 2 days."].map(text => ({ text })) };
+  assert.ok(recipeTimeline(brownies).total < 120, `${recipeTimeline(brownies).total} minutes`);
+});
+
+test("an optional ceiling counts as the least time: at least 4 hours or up to 2 days", () => {
+  const [chill] = stepTimers("Refrigerate for at least 4 hours or up to 2 days.");
+  assert.equal(chill.minutes, 240);
+  assert.equal(chill.max, 2880);
+  assert.equal(stepMinutes("Refrigerate for at least 4 hours or up to 2 days."), 240);
+  assert.equal(recipeTimeline({ steps: [{ text: "Refrigerate for at least 4 hours or up to 2 days." }] }).total, 240);
+  // A plain range still counts as its middle.
+  assert.equal(recipeTimeline({ steps: [{ text: "Let rise 1 to 2 hours, until doubled." }] }).total, 90);
+});

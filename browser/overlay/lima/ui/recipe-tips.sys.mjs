@@ -173,7 +173,7 @@ export function stepHints(recipe, index, { sequence = null, done = [] } = {}) {
   // Hands-off time: what to start while it waits (another part's first step).
   const timers = Array.isArray(step.timers) ? step.timers : stepTimers(text);
   const typical = timers.length ? null : typicalTimer(text);
-  const wait = timers.filter(timer => timer.passive).reduce((sum, timer) => sum + (timer.max ?? timer.minutes), 0) || (typical?.passive ? (typical.max ?? typical.minutes) : 0);
+  const wait = timers.filter(timer => timer.passive).reduce((sum, timer) => sum + (timer.upTo ? timer.minutes : timer.max ?? timer.minutes), 0) || (typical?.passive ? (typical.max ?? typical.minutes) : 0);
   if (wait >= 10) {
     const parts = recipeParts(recipe);
     const mine = parts.find(part => part.steps.includes(index));
@@ -192,7 +192,7 @@ export function stepHints(recipe, index, { sequence = null, done = [] } = {}) {
     const later = order.slice(position + 1, position + 4).find(at => /\b(bake|oven|roast)\b/i.test(steps[at]?.text ?? ""));
     const temperature = later != null && !HEATS.test(steps[later].text) ? ovenTemperature(steps[later].text) : null;
     const waits = later != null && order.slice(position, order.indexOf(later)).some(at => {
-      const own = stepTimers(steps[at]?.text ?? "").filter(timer => timer.passive).reduce((sum, timer) => sum + (timer.max ?? timer.minutes), 0);
+      const own = stepTimers(steps[at]?.text ?? "").filter(timer => timer.passive).reduce((sum, timer) => sum + (timer.upTo ? timer.minutes : timer.max ?? timer.minutes), 0);
       const guess = own ? 0 : typicalTimer(steps[at]?.text ?? "")?.passive ? typicalTimer(steps[at].text).minutes : 0;
       return own + guess >= 30 || /\bovernight\b/i.test(steps[at]?.text ?? "");
     });

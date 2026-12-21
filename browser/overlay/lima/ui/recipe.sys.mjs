@@ -98,6 +98,10 @@ const PASSIVE = /\b(rest(s|ing|ed)?|rise|rises|rising|risen|prove|proof(ing)?|ch
 // Steps that happen during the step before ("Meanwhile, make the sauce").
 const OVERLAP = /^(meanwhile|in the meantime|while (the|it|that|this|they)|whilst|at the same time|during (this|that) time|as the \w+ (bakes?|roasts?|rests?|cooks?|rises?|chills?|simmers?))\b/i;
 const LEAD = /^(about|around|roughly|at least)?\s*(\d+)\s*(minutes?|mins?|hours?|hrs?)\s+(before|ahead of)\b/i;
+// How long it keeps, not how long it takes: "store for up to 2 days", "keeps
+// for 5 days", "the dough can be refrigerated for up to 3 days", "make it a
+// day ahead". Never a timer, never part of the recipe's time.
+const STORAGE = /\b(stored?(?!-)|storing|storage|keeps|will keep|(?<!to )keep (well|covered|refrigerated|chilled|frozen|in|at|for up|airtight)|kept (in|for|covered|refrigerated|frozen|airtight)|lasts (for|up)|leftovers?|make[- ]ahead|ahead of time|(day|days|hours?) ahead|in advance|airtight|can be (frozen|refrigerated|chilled|made|kept|stored|held)|freezes well|will hold|holds? (well|up)|best (eaten|served|enjoyed) within)\b/i;
 
 function durationNumber(text) {
   const clean = String(text ?? "").trim().toLowerCase();
@@ -137,6 +141,8 @@ export function stepTimers(text) {
     const last = timers.at(-1);
     if (last && /^[\s,]*(and |or )?(up to|or|to)\s*$/i.test(between)) {
       last.max = Math.max(last.max ?? last.minutes, high ?? low);
+      // "or up to 2 days": the most it may take, not what it takes.
+      if (/up to/i.test(between)) last.upTo = true;
       last.label = `${last.label}${between}${match[0]}`.replace(/\s+/g, " ");
       continue;
     }
@@ -145,6 +151,11 @@ export function stepTimers(text) {
       if (last.label === "overnight") Object.assign(last, { minutes: Math.round(low * 100) / 100, max: high && high > low ? Math.round(high * 100) / 100 : null, label: `overnight, ${match[0]}` });
       continue;
     }
+    // The clause this time sits in, from the last stop, comma or "then" before it.
+    const head = source.slice(0, match.index);
+    const from = Math.max(head.lastIndexOf("."), head.lastIndexOf(";"), head.lastIndexOf(","), head.search(/\sthen\s(?!.*\sthen\s)/i)) + 1;
+    const tail = source.slice(previousEnd).search(/[.;,!?](\s|$)|\sthen\s/);
+    if (STORAGE.test(source.slice(from, tail < 0 ? source.length : previousEnd + tail))) continue;
     const after = source.slice(previousEnd, previousEnd + 24);
     const sentenceEnd = source.slice(previousEnd).search(/[.;,!?](\s|$)|\sthen\s/);
     const clause = source.slice(Math.max(0, source.lastIndexOf(".", match.index - 1) + 1), sentenceEnd < 0 ? source.length : previousEnd + sentenceEnd);
@@ -236,7 +247,7 @@ export function minutes(value) {
 /** The time a step mentions ("simmer for 20 minutes", "1 hour"), in minutes. */
 export function stepMinutes(text) {
   const [timer] = stepTimers(text);
-  return timer ? Math.round(timer.max ?? timer.minutes) || 1 : null;
+  return timer ? Math.round(timer.upTo ? timer.minutes : timer.max ?? timer.minutes) || 1 : null;
 }
 
 /** "1 h 15 min", "45 min", "30 sec". */
@@ -259,8 +270,10 @@ export function recipeTimeline(recipe) {
     const text = String(step.text ?? "");
     const timers = Array.isArray(step.timers) ? step.timers : stepTimers(text);
     const lead = text.match(LEAD);
-    const span = timers.reduce((sum, timer) => sum + ((timer.minutes + (timer.max ?? timer.minutes)) / 2) * (timer.perSide ? 2 : 1), 0);
-    const passiveSpan = timers.filter(timer => timer.passive).reduce((sum, timer) => sum + ((timer.minutes + (timer.max ?? timer.minutes)) / 2), 0);
+    // A range counts as its middle; "at least 4 hours or up to 2 days" as its least.
+    const length = timer => timer.upTo ? timer.minutes : (timer.minutes + (timer.max ?? timer.minutes)) / 2;
+    const span = timers.reduce((sum, timer) => sum + length(timer) * (timer.perSide ? 2 : 1), 0);
+    const passiveSpan = timers.filter(timer => timer.passive).reduce((sum, timer) => sum + length(timer), 0);
     // A step without a time: what recipes typically take for its cue, else a guess from its length.
     const typical = !span && !lead ? typicalTimer(text) : null;
     return {
