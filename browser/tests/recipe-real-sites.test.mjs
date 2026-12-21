@@ -158,19 +158,7 @@ test("the real-site manifest: 100 recipes from 20 or more sites, mostly baking",
 /** Pages Lima doesn't read right yet, and what it gets wrong: they run as todo, so a
  * page that starts passing or a new page that fails shows. Remove an id once it passes. */
 const KNOWN_GAPS = {
-  "bbc-bao": "timeline 259 min, a cook says 280–330: hands-on work (shaping, filling, steaming in batches) is under-estimated",
-  "bbc-chelsea-buns": "timeline 148 min, a cook says 150–210: untimed kneading and shaping under-estimated",
-  "bbc-hot-cross-buns": "timeline 237 min, a cook says 260–320: untimed kneading, crosses and glazing under-estimated",
-  "bbc-macarons": "timeline 93 min, a cook says 140–245: three trays baked in turn, and the syrup's time to 110–118°C, aren't read",
-  "bfs-chocolate-orange-cake": "timeline 113 min, a cook says 135–185: layers cooling completely and frosting a layer cake under-estimated",
-  "bfs-red-velvet-pinwheels": "timeline 226 min, a cook says 255–310: the final cooling isn't counted and the rolling is under-estimated",
-  "bfs-sticky-toffee-cake": "timeline 192 min, a cook says 195–245: cake cooling completely under-estimated",
-  "del-croissant-strata": "timeline 90 min, a cook says 95–125: assembling under-estimated",
-  "nig-clementine-cake": "timeline 213 min, a cook says 225–330: the clementines and the cake cooling 'until cold' in the tin are under-estimated",
-  "nig-ham-coke": "timeline 179 min, a cook says 185–245: cooling and glazing the ham under-estimated",
-  "rte-lamb-shanks": "timeline 190 min, a cook says 205–255: browning and the untimed prep steps under-estimated",
-  "tpl-no-knead": "timeline 1613 min, a cook says 1650–1720: waiting 'when the oven is preheated' has too few timed examples to learn a time for",
-  "wb-dutch-apple-pie": "timeline 147 min, a cook says 160–340: the pastry chill and the assembly under-estimated",
+  "bbc-macarons": "timeline 112 min, a cook says 140–245: the cook's low end bakes the three sheets one after another (\"may need batches\"), but the page's own Cook: 14 mins is one bake",
 };
 
 const cached = MANIFEST.recipes.filter(recipe => existsSync(pagePath(recipe)));

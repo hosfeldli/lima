@@ -3,14 +3,14 @@
  * stays put without the downloaded pages. */
 import assert from "node:assert/strict";
 import test from "node:test";
-import { recipeFrom, recipeParts, recipeTimeline, scheduledOvernights, sentenceCue, stepSentences, stepTimers, typicalTimer } from "../overlay/lima/ui/recipe.sys.mjs";
+import { pieceCount, pieceWork, recipeFrom, recipeParts, recipeTimeline, scheduledOvernights, sentenceCue, stepSentences, stepTimers, typicalTimer } from "../overlay/lima/ui/recipe.sys.mjs";
 import { detectRecipe } from "../overlay/lima/ui/recipe-detect.sys.mjs";
 import { bakingTips, stepHints } from "../overlay/lima/ui/recipe-tips.sys.mjs";
 import { parseHTML } from "./mini-dom.mjs";
 
 const recipe = (steps, ingredients = ["2 cups flour", "1 cup sugar"], extra = {}) => recipeFrom({ "@type": "Recipe", name: "Test", recipeIngredient: ingredients, recipeInstructions: steps, ...extra }, "https://example.com/r");
 const labels = text => stepTimers(text).map(timer => timer.label);
-const total = steps => recipeTimeline(recipe(steps)).total;
+const total = (steps, extra) => recipeTimeline(recipe(steps, undefined, extra)).total;
 
 /* ---------- Times in a step ---------- */
 
@@ -293,4 +293,93 @@ test("the method in paragraphs: a long step-like paragraph ends the ingredients,
 test("text beside the blocks of a step is part of the method", () => {
   const read = html(`<h2>Ingredients</h2><ul><li>2 cranberries cups</li><li>1 cup sugar</li></ul><h2>Method</h2><div>Make the sugared cranberries: simmer the sugar and water, add the cranberries and chill.<p>Make the cake: heat the oven and line the pan.</p></div><p>Bake for 10 minutes.</p>`);
   assert.ok(read.steps.some(step => /sugared cranberries/.test(step.text)), JSON.stringify(read.steps.map(step => step.text.slice(0, 30))));
+});
+
+/* ---------- Work and waits a step doesn't time ---------- */
+
+test("an 'if' inside a clause belongs to that clause; the cooking around it isn't optional", () => {
+  const [caramelize] = stepTimers("Add onions and cook, stirring and adding 1 to 2 Tbsp. water if the skillet gets too dark, until deeply brown, about 30 minutes.");
+  assert.ok(!caramelize.optional, "the onions cook 30 minutes whether or not water goes in");
+  assert.ok(stepTimers("If the dough is sticky, chill it for 15 minutes.")[0].optional);
+  assert.ok(stepTimers("Bake, then if you want a crisper top, broil for 3 minutes.")[0].optional);
+});
+
+test("waiting for the oven the step just turned on: longer with a pot or stone inside it", () => {
+  const steps = oven => ["Shape the dough and put it in the fridge.", `${oven} When the oven is preheated, score the dough and put it in the pot. Bake for 40 minutes.`];
+  const none = total(["Shape the dough and put it in the fridge.", "Score the dough and put it in the pot. Bake for 40 minutes."]);
+  const empty = total(steps("Preheat the oven to 450°F."));
+  const loaded = total(steps("Preheat the oven with a Dutch oven inside to 450°F."));
+  assert.ok(empty > none && loaded >= empty + 25, `${none}, ${empty}, ${loaded} min`);
+  // An oven turned on a step before has been heating meanwhile.
+  assert.equal(total(["Preheat the oven to 450°F.", "Shape the dough. When the oven is preheated, bake for 40 minutes."]), total(["Preheat the oven to 450°F.", "Shape the dough. Bake for 40 minutes."]));
+});
+
+test("a cake cooling completely before it's frosted takes as long as cakes take, not the quickest", () => {
+  const frosted = total(["Mix the batter.", "Bake the cake for 30 minutes. Let cool completely on a wire rack.", "Frost the cooled cake."]);
+  const dusted = total(["Mix the batter.", "Bake the cake for 30 minutes. Let cool completely on a wire rack.", "Dust with sugar and serve."]);
+  assert.ok(frosted >= dusted + 20, `${frosted} vs ${dusted} min: the frosting waits for the whole cooling`);
+  const piped = total(["Pour the cream over the chocolate.", "Add the butter and stir until smooth, then leave to set until thickened.", "Spoon the ganache into a piping bag and pipe onto the shells."]);
+  assert.ok(piped >= 15, `${piped} min: a ganache thick enough to pipe`);
+});
+
+test("'leave to cool in the tin; when the cake's cold, take it out' is one wait, until it's cold", () => {
+  const cold = total(["Mix the batter.", "Bake the cake for 60 minutes. Leave to cool in the tin. When the cake's cold, take it out of the tin.", "Dust with sugar."]);
+  const cool = total(["Mix the batter.", "Bake the cake for 60 minutes. Leave to cool in the tin. Take it out of the tin.", "Dust with sugar."]);
+  assert.ok(cold > cool && cold >= 60 + 50, `${cold} vs ${cool} min: a cake cold in its tin, not just cooled`);
+  assert.equal(sentenceCue("When the cake's cold, take it out of the tin."), "cool-completely");
+});
+
+test("work done to each piece in turn counts by how many pieces there are", () => {
+  assert.equal(pieceCount("Divide the dough into 15 even pieces (about 75g per piece)."), 15);
+  assert.equal(pieceCount("Cut into pieces about 3cm wide – you should have 18."), 18);
+  assert.equal(pieceCount("Divide the dough in half."), 0);
+  assert.ok(pieceWork("Roll each piece into a ball.", 15) >= 5, "15 balls, carried from the step that divided the dough");
+  assert.equal(pieceWork("Roll the dough into a ball."), 0, "one ball is the sentence's own work");
+  const many = total(["Mix the dough.", "Let it rise for 1 hour.", "Divide the dough into 15 even pieces. Roll each piece into a smooth ball.", "Bake for 20 minutes."]);
+  const two = total(["Mix the dough.", "Let it rise for 1 hour.", "Divide the dough in half. Roll each half into a smooth ball.", "Bake for 20 minutes."]);
+  assert.ok(many >= two + 5, `${many} vs ${two} min`);
+});
+
+test("a step without a time whose cue is work also counts the rest of its work", () => {
+  const shaped = total(["Mix the dough.", "Knead until smooth. Shape into a 20 x 30cm rectangle, spread the softened butter over it, scatter the currants and sultanas over the top, then mix the spice and sugar and sprinkle that over the dough in an even layer.", "Bake for 20 minutes."]);
+  assert.ok(shaped > total(["Mix the dough.", "Knead until smooth.", "Bake for 20 minutes."]) + 2, "shaping and filling after the kneading");
+});
+
+test("cooling completely before it's stored counts, even at the end", () => {
+  const stored = total(["Mix the dough.", "Bake the cookies for 15 minutes. Let cool on pans for 10 minutes. Remove from pans, and let cool completely on a wire rack. Store in an airtight container for up to 1 week."]);
+  const eaten = total(["Mix the dough.", "Bake the cookies for 15 minutes. Let cool on pans for 10 minutes. Remove from pans, and let cool completely on a wire rack."]);
+  assert.ok(stored >= eaten + 30, `${stored} vs ${eaten} min: the last cooling is the cook's to choose, unless it's put away after`);
+});
+
+test("bringing to a boil or simmer, however it's worded", () => {
+  assert.equal(sentenceCue("Bring 300ml full-fat milk to the boil"), "boil");
+  assert.equal(sentenceCue("Turn the stove up, bring the liquid to a simmer."), "boil");
+});
+
+test("a step's heading holds no time of its own: 'Oven 2 hours covered – bring to a simmer, then 2 hours'", () => {
+  assert.ok(total(["Oven 2 hours covered - Turn stove up, bring liquid to a simmer. Cover, then transfer to the oven for 2 hours."]) > 122, "the simmer comes before the 2 hours");
+});
+
+test("prep and cook times with no total are the total", () => {
+  const steps = ["Mix.", "Stir.", "Roast for 2 hours."];
+  assert.ok(total(steps, { prepTime: "PT20M", cookTime: "PT3H" }) > total(steps) + 30, "the untimed steps share what the 3 hours 20 minutes leave");
+});
+
+test("a whole pie left to cool takes the long end of an ordinary cooling", () => {
+  const pie = total(["Mix.", "Bake the pie for 60 minutes. Leave to cool.", "Cut into wedges."]);
+  const slightly = total(["Mix.", "Bake the pie for 60 minutes. Leave to cool slightly.", "Cut into wedges."]);
+  const cookies = total(["Mix.", "Bake the cookies for 10 minutes. Leave to cool.", "Cut into bars."]);
+  assert.ok(pie >= slightly + 25 && cookies < 30, `${pie}, ${slightly}, ${cookies} min`);
+});
+
+test("a time given for one batch counts once a batch", () => {
+  assert.equal(total(["Sear the lamb shanks in 2 batches until brown all over, about 5 minutes."]), 2 * total(["Sear the lamb shanks until brown all over, about 5 minutes."]));
+  assert.ok(total(["Steam the buns for 8 mins until puffed up (you'll need to do this in batches)."]) >= 16);
+  assert.ok(total(["Working in batches of 2 to 3, boil the bagels for 1 minute."]) < 5, "batches of 2 to 3 is how many at once");
+});
+
+test("a syrup cooked to a temperature takes time to get there; a bake's thermometer doesn't add any", () => {
+  const syrup = total(["Put the water and sugar in a small saucepan. Bring to a boil and cook until the syrup registers 110C. Once the syrup is at 118C pour it into the whites.", "Whisk for 5 minutes."]);
+  assert.ok(syrup >= total(["Put the water and sugar in a small saucepan.", "Whisk for 5 minutes."]) + 8, `${syrup} min`);
+  assert.equal(total(["Bake until a thermometer inserted in the center registers 205°F, 40 minutes."]), 40);
 });
