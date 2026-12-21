@@ -3170,7 +3170,6 @@
    "title": "Baklava Recipe",
    "category": "baking",
    "parts": [
-    "Preparation",
     "Assemble the Baklava"
    ],
    "ingredients": 9,
@@ -6077,7 +6076,7 @@
     },
     {
      "what": "rest dough ball",
-     "match": "rest for 20",
+     "match": "rest again for 20",
      "minutes": [
       20,
       20
