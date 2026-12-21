@@ -301,7 +301,8 @@ release.sh rollout --build 6003003 --percent 10 --paused --yes
 
 The report service needs `COUNTS_BUCKET` and `STATS_TOKEN` (`services/report-intake/deploy.sh` sets both up)
 and the workflow reads `vars.LIMA_REPORT_STATS_URL` (default: the Cloud Run address). The `lima-release` service
-account needs `secretAccessor` on `lima-report-stats-token`.
+account needs `secretAccessor` on `lima-report-stats-token`, which lives in the report service's project
+(`stem-471602`; `vars.LIMA_REPORT_PROJECT` overrides it), not in `lima-build-prod`.
 
 ## The remote switch, cleanup rules and site fixes
 

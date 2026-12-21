@@ -82,7 +82,8 @@ gcloud compute ssh "$VM" --zone="$ZONE" --tunnel-through-iap --command='set -euo
   sudo systemctl restart lima-sync-relay
   sudo systemctl reload caddy || sudo systemctl restart caddy
   rm -f /tmp/relay.py /tmp/lima-sync-relay.service /tmp/Caddyfile
-  curl -fsS http://127.0.0.1:8080/v1/health'
+  # The unit was just restarted: give it a few seconds to listen.
+  for i in 1 2 3 4 5 6 7 8 9 10; do curl -fsS http://127.0.0.1:8080/v1/health && exit 0; sleep 1; done; exit 1'
 
 echo
 echo "The relay runs on $VM ($IP)."
