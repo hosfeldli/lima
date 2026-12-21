@@ -4,28 +4,47 @@
 #
 # Keeps lima-gecko current with Firefox. Shadow mode (the default, and the
 # only mode this draft implements): it rebases onto every new beta and
-# release tag, resolves what it can, runs the gates and opens a pull request
-# with the resolution report and the tier it would have shipped at. It never
-# pushes lima/next or lima/release and never starts a release.
+# release tag (and merges point releases), resolves what it can, runs the
+# gates and opens a pull request with the resolution report and the tier it
+# would have shipped at. It never pushes lima/next or lima/release and never
+# starts a release.
+#
+# The conflict ladder (browser/scripts/engine/upkeep_resolve.py, driven by
+# upkeep_job.sh): 1 git with histogram + zdiff3, 2 rerere from lima/rerere,
+# 3 Mergiraf (pinned binary, checksum-verified), 4 a boxed-in coding agent,
+# then an issue for the owner. Each stop of the rebase goes down the ladder;
+# the rebase continues only when every file at the stop is settled.
+#
+# Trust: `resolve` and `agent` hold no write token (the fork and Firefox are
+# public, so they fetch anonymously) and only upload a git bundle. `publish`
+# is the only job with the App token; it verifies the bundle, forces tier C
+# for anything from `agent`, pushes auto/<tag> and opens the pull request.
+# The agent's fixes are never saved to lima/rerere: a recorded fix replays as
+# rung 2 without review, so that would launder them into tiers A and B.
 #
 # Off unless turned on, because each costs money:
 #   vars.UPKEEP_BUILD == 'on'   dispatch engine.yml (a Spot VM build) for every release
 #                               rebase, for a beta rebase only when it rewrote a Lima
 #                               commit, and once a week for lima/next (betas that
 #                               apply cleanly need no build to prove anything)
-#   vars.UPKEEP_AGENT == 'on'   rung 4, the coding agent (not implemented in this draft)
+#   vars.UPKEEP_AGENT == 'on'   rung 4: Claude Code (claude-opus-5-5, Read and Edit
+#                               only, Edit only on the conflicted files) on what rungs
+#                               1-3 left; at most $5 per stop. Its result is always
+#                               tier C: a pull request for the owner, never shipped
 #
 # Settings this needs (none exist yet): the upkeep GitHub App (ENGINE_UPKEEP_APP_ID,
-# ENGINE_UPKEEP_APP_KEY) installed on lima-gecko with contents + pull requests,
-# limited by a ruleset to auto/* and lima/rerere, and on lima-engine-ci with
-# contents (for repository_dispatch) only.
+# ENGINE_UPKEEP_APP_KEY) installed on lima-gecko with contents, pull requests
+# and issues, limited by a ruleset to auto/* and lima/rerere, and on
+# lima-engine-ci with contents (for repository_dispatch) only.
 #
 # Secrets: ENGINE_UPKEEP_APP_ID and ENGINE_UPKEEP_APP_KEY are secrets of the
-# environment `engine-upkeep` (create it by hand; its deployment branch rule
-# must be main only). Only the jobs under `environment: engine-upkeep` can read
-# them, so a run from any other branch gets nothing. The App token reaches git
-# only through GIT_CONFIG_* variables for one command (never a remote URL,
-# .git/config or argv), and its base64 form is masked.
+# environment `engine-upkeep`; ANTHROPIC_API_KEY (only for rung 4) is the one
+# secret of the environment `engine-upkeep-agent`. Create both by hand with
+# deployment branches main only. The agent's job must not run under
+# engine-upkeep: a job receives every secret of its environment, and the App
+# key mints write tokens. The App token reaches git only through GIT_CONFIG_*
+# variables for one command (never a remote URL, .git/config or argv), and
+# its base64 form is masked.
 name: Upkeep
 
 on:
@@ -62,62 +81,176 @@ jobs:
       tag: ${{ steps.watch.outputs.tag }}
       base: ${{ steps.watch.outputs.base }}
       branch: ${{ steps.watch.outputs.branch }}
+      source: ${{ steps.watch.outputs.source }}
     steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          path: lima
+          persist-credentials: false
+          sparse-checkout: browser/scripts/engine
       - name: Newest beta, release candidate and release against what the fork is on
         id: watch
         env:
           REQUESTED: ${{ inputs.tag }}
           GH_TOKEN: ${{ github.token }}
         run: |
-          tags="$(git ls-remote --tags --refs "$UPSTREAM" 'FIREFOX_*' | sed 's|.*refs/tags/||')"
-          newest() { grep -E "$1" <<<"$tags" | sort -V | tail -1; }
-          beta="$(newest '^FIREFOX_[0-9]+_0b[0-9]+_RELEASE$')"
-          release="$(newest '^FIREFOX_[0-9]+_[0-9]+(_[0-9]+)?_RELEASE$')"
-          candidate="$(newest '^FIREFOX_[0-9]+_0_BUILD[0-9]+$')"
+          git ls-remote --tags --refs "$UPSTREAM" 'FIREFOX_*' | sed 's|.*refs/tags/||' > tags.txt
           # Each branch records the tag it sits on in a Lima-owned file.
           on() { gh api "repos/$FORK/contents/browser/lima/firefox-tag?ref=$1" -H 'Accept: application/vnd.github.raw' 2>/dev/null || true; }
           next_on="$(on lima/next)"; release_on="$(on lima/release)"
-          tag="" base="" branch=""
-          if [[ -n "$REQUESTED" ]]; then
-            [[ "$REQUESTED" =~ ^FIREFOX_[0-9A-Za-z_]+$ ]] || { echo "::error::not a Firefox tag"; exit 1; }
-            tag="$REQUESTED"; branch=lima/release; base="$release_on"
-            [[ "$REQUESTED" == *b[0-9]*_RELEASE ]] && { branch=lima/next; base="$next_on"; }
-          elif [[ -n "$release" && "$release" != "$release_on" ]]; then
-            tag="$release"; branch=lima/release; base="$release_on"
-          elif [[ -n "$candidate" && "${candidate%_BUILD*}_RELEASE" != "$release_on" ]]; then
-            # Build the release candidate as soon as it's tagged: the release
-            # tag lands on the same commit, so its engine is ready on the day.
-            tag="$candidate"; branch=lima/release; base="$release_on"
-          elif [[ -n "$beta" && "$beta" != "$next_on" ]]; then
-            tag="$beta"; branch=lima/next; base="$next_on"
-          fi
-          # Shadow mode never moves lima/next or lima/release, so a tag that
-          # already has its auto/ branch was handled; only a manual run repeats it.
-          retry=""
-          if [[ -n "$tag" && -z "$REQUESTED" ]] && head="$(gh api "repos/$FORK/branches/auto/$tag" --jq .commit.sha 2>/dev/null)"; then
-            echo "auto/$tag exists; nothing new to rebase"
-            # A release rebase always needs its engine. If the dispatch was
-            # lost (a cancelled or dropped run) the engine isn't stored:
-            # ask again. A beta only builds when it rewrote a Lima commit,
-            # which this job can't tell, so the weekly build covers betas.
-            if [[ "$branch" == lima/release && "$head" =~ ^[0-9a-f]{40}$ ]]; then
-              for key in "$head" "$head-webdriver"; do   # upkeep dispatches with webdriver=true
-                [[ -n "$(git ls-remote "https://github.com/$ENGINE_CI" "refs/tags/engine/$key")" ]] || retry="$head"
-              done
+          # Most urgent first: a newer release, a release candidate, a newer beta
+          # (from lima/release until lima/next exists). Python orders the tags:
+          # `sort -V` puts FIREFOX_162_0_RELEASE after FIREFOX_162_0_1_RELEASE.
+          python3 lima/browser/scripts/engine/upkeep_resolve.py plan --tags tags.txt \
+            --next-on "$next_on" --release-on "$release_on" --requested "$REQUESTED" > plan.tsv
+          tag="" base="" branch="" source="" retry=""
+          while IFS=$'\t' read -r t b s src; do
+            # Shadow mode never moves lima/next or lima/release, so a tag that
+            # already has its auto/ branch was handled; only a manual run repeats
+            # it. Look further down the list instead of stopping there.
+            if [[ -z "$REQUESTED" ]] && head="$(gh api "repos/$FORK/branches/auto/$t" --jq .commit.sha 2>/dev/null)"; then
+              echo "auto/$t exists; nothing new to rebase for it"
+              # A release rebase always needs its engine. If the dispatch was
+              # lost (a cancelled or dropped run) the engine isn't stored:
+              # ask again. A beta only builds when it rewrote a Lima commit,
+              # which this job can't tell, so the weekly build covers betas.
+              if [[ "$b" == lima/release && -z "$retry" && "$head" =~ ^[0-9a-f]{40}$ ]]; then
+                for key in "$head" "$head-webdriver"; do   # upkeep dispatches with webdriver=true
+                  [[ -n "$(git ls-remote "https://github.com/$ENGINE_CI" "refs/tags/engine/$key")" ]] || retry="$head"
+                done
+              fi
+              continue
             fi
-            tag=""
-          fi
+            tag="$t" branch="$b" base="$s" source="$src"
+            break
+          done < plan.tsv
           {
-            echo "tag=$tag"; echo "base=$base"; echo "branch=$branch"; echo "retry=$retry"
+            echo "tag=$tag"; echo "base=$base"; echo "branch=$branch"; echo "source=$source"; echo "retry=$retry"
           } >> "$GITHUB_OUTPUT"
-          echo "beta $beta (next on ${next_on:-?}); candidate $candidate; release $release (release on ${release_on:-?}) → ${tag:-nothing to do}"
+          echo "next on ${next_on:-?}, release on ${release_on:-?}; candidates: $(cut -f1 plan.tsv | tr '\n' ' ')→ ${tag:-nothing to do}"
 
-  rebase:
-    name: Rebase, resolve and gate (shadow mode)
+  resolve:
+    name: Rebase, resolve (rungs 1-3) and gate, without a write token
     needs: watch
     if: needs.watch.outputs.tag != '' && needs.watch.outputs.base != ''
     runs-on: ubuntu-24.04
     timeout-minutes: 120
+    permissions:
+      contents: read
+    outputs:
+      conflicts: ${{ steps.resolve.outputs.conflicts }}
+    env:
+      TAG: ${{ needs.watch.outputs.tag }}
+      BASE: ${{ needs.watch.outputs.base }}
+      BRANCH: ${{ needs.watch.outputs.branch }}
+      SOURCE: ${{ needs.watch.outputs.source }}
+      MERGIRAF_VERSION: v0.20.0
+      # mergiraf_x86_64-unknown-linux-musl.tar.gz from
+      # https://codeberg.org/mergiraf/mergiraf/releases/tag/v0.20.0 (Mergiraf
+      # publishes on Codeberg only, without checksums; this is the archive's).
+      MERGIRAF_SHA256: fc77469be936b02ab9021b984a3aebc9250a21ae3d264f2ef2198eb8b31b2a7b
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          path: lima
+          persist-credentials: false
+      - name: Mergiraf (rung 3), pinned and checksum-verified
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/mergiraf.tar.gz" \
+            "https://codeberg.org/mergiraf/mergiraf/releases/download/$MERGIRAF_VERSION/mergiraf_x86_64-unknown-linux-musl.tar.gz"
+          echo "$MERGIRAF_SHA256  $RUNNER_TEMP/mergiraf.tar.gz" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/bin" && tar -xzf "$RUNNER_TEMP/mergiraf.tar.gz" -C "$RUNNER_TEMP/bin" mergiraf
+          "$RUNNER_TEMP/bin/mergiraf" --version
+      - name: Rungs 1-3 (histogram + zdiff3, recorded fixes, Mergiraf) and the gates that need no build
+        id: resolve
+        run: |
+          mkdir -p "$RUNNER_TEMP/upkeep"
+          MERGIRAF="$RUNNER_TEMP/bin/mergiraf" lima/browser/scripts/engine/upkeep_job.sh resolve "$RUNNER_TEMP/upkeep"
+          if [[ -s "$RUNNER_TEMP/upkeep/out/conflicts" ]]; then
+            echo "conflicts=true" >> "$GITHUB_OUTPUT"
+            echo "::warning::$(wc -l < "$RUNNER_TEMP/upkeep/out/conflicts") files still conflict after rungs 1-3"
+          else
+            echo "conflicts=false" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: upkeep-resolve
+          path: ${{ runner.temp }}/upkeep/out/
+          retention-days: 7
+          if-no-files-found: error
+
+  agent:
+    name: Rung 4, the boxed-in coding agent (no write token)
+    needs: [watch, resolve]
+    if: needs.resolve.outputs.conflicts == 'true' && vars.UPKEEP_AGENT == 'on'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    # Holds ANTHROPIC_API_KEY and nothing else: never engine-upkeep, whose App
+    # key would reach this job's runner too.
+    environment: engine-upkeep-agent
+    permissions:
+      contents: read
+    outputs:
+      conflicts: ${{ steps.resolve.outputs.conflicts }}
+    env:
+      TAG: ${{ needs.watch.outputs.tag }}
+      BASE: ${{ needs.watch.outputs.base }}
+      BRANCH: ${{ needs.watch.outputs.branch }}
+      SOURCE: ${{ needs.watch.outputs.source }}
+      MERGIRAF_VERSION: v0.20.0
+      MERGIRAF_SHA256: fc77469be936b02ab9021b984a3aebc9250a21ae3d264f2ef2198eb8b31b2a7b
+      # Claude Code's Linux x64 build (the npm package's whole content is the
+      # one binary). SHA-256 of
+      # https://registry.npmjs.org/@anthropic-ai/claude-code-linux-x64/-/claude-code-linux-x64-2.1.353.tgz
+      CLAUDE_CODE_VERSION: 2.1.353
+      CLAUDE_CODE_SHA256: 5f988c55cc8cd6f5bfaa8158ab31c46cfacb715d1123f068c1eccfb7c79e7e87
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          path: lima
+          persist-credentials: false
+      - name: Mergiraf and Claude Code, pinned and checksum-verified
+        run: |
+          mkdir -p "$RUNNER_TEMP/bin"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/mergiraf.tar.gz" \
+            "https://codeberg.org/mergiraf/mergiraf/releases/download/$MERGIRAF_VERSION/mergiraf_x86_64-unknown-linux-musl.tar.gz"
+          echo "$MERGIRAF_SHA256  $RUNNER_TEMP/mergiraf.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/mergiraf.tar.gz" -C "$RUNNER_TEMP/bin" mergiraf
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/claude.tgz" \
+            "https://registry.npmjs.org/@anthropic-ai/claude-code-linux-x64/-/claude-code-linux-x64-$CLAUDE_CODE_VERSION.tgz"
+          echo "$CLAUDE_CODE_SHA256  $RUNNER_TEMP/claude.tgz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/claude.tgz" -C "$RUNNER_TEMP/bin" --strip-components=1 package/claude
+          "$RUNNER_TEMP/bin/claude" --version
+      - name: Rungs 1-4 and the gates (the result is tier C whatever they say)
+        id: resolve
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          DISABLE_AUTOUPDATER: "1"
+          DISABLE_TELEMETRY: "1"
+        run: |
+          [[ -n "$ANTHROPIC_API_KEY" ]] || { echo "::error::ANTHROPIC_API_KEY isn't set in the engine-upkeep-agent environment"; exit 1; }
+          mkdir -p "$RUNNER_TEMP/upkeep"
+          MERGIRAF="$RUNNER_TEMP/bin/mergiraf" \
+            AGENT_CMD="python3 $GITHUB_WORKSPACE/lima/browser/scripts/engine/upkeep_resolve.py claude-agent --claude $RUNNER_TEMP/bin/claude --model claude-opus-5-5" \
+            lima/browser/scripts/engine/upkeep_job.sh resolve "$RUNNER_TEMP/upkeep"
+          if [[ -s "$RUNNER_TEMP/upkeep/out/conflicts" ]]; then
+            echo "conflicts=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "conflicts=false" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: upkeep-agent
+          path: ${{ runner.temp }}/upkeep/out/
+          retention-days: 7
+          if-no-files-found: error
+
+  publish:
+    name: Push auto/<tag>, open the pull request or the issue (ships nothing)
+    needs: [watch, resolve, agent]
+    if: always() && needs.resolve.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
     environment: engine-upkeep   # main only; holds the App secrets
     permissions:
       contents: read
@@ -125,11 +258,34 @@ jobs:
       TAG: ${{ needs.watch.outputs.tag }}
       BASE: ${{ needs.watch.outputs.base }}
       BRANCH: ${{ needs.watch.outputs.branch }}
+      SOURCE: ${{ needs.watch.outputs.source }}
     steps:
+      - name: Which result ships to review
+        id: pick
+        env:
+          RESOLVED: ${{ needs.resolve.outputs.conflicts }}
+          AGENT_RESULT: ${{ needs.agent.result }}
+          AGENT_LEFT: ${{ needs.agent.outputs.conflicts }}
+        run: |
+          # Decided from the jobs' own results, never from an artifact's
+          # contents, so the agent's job can't claim to be the other one.
+          if [[ "$RESOLVED" == false ]]; then
+            echo "artifact=upkeep-resolve" >> "$GITHUB_OUTPUT"; echo "agent=false" >> "$GITHUB_OUTPUT"
+          elif [[ "$AGENT_RESULT" == success && "$AGENT_LEFT" == false ]]; then
+            echo "artifact=upkeep-agent" >> "$GITHUB_OUTPUT"; echo "agent=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "artifact=upkeep-resolve" >> "$GITHUB_OUTPUT"; echo "agent=false" >> "$GITHUB_OUTPUT"
+            echo "owner=true" >> "$GITHUB_OUTPUT"
+          fi
+          echo "agent job: ${AGENT_RESULT:-skipped}"
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           path: lima
           persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: ${{ steps.pick.outputs.artifact }}
+          path: ${{ runner.temp }}/upkeep/out
       - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         id: app
         with:
@@ -137,11 +293,33 @@ jobs:
           private-key: ${{ secrets.ENGINE_UPKEEP_APP_KEY }}
           owner: hosfeldli
           repositories: lima-gecko
-      - name: Fetch only what the rebase needs
+      - name: Open the issue for what no rung settled
+        if: steps.pick.outputs.owner == 'true'
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
+          AGENT_RESULT: ${{ needs.agent.result }}
+        run: |
+          out="$RUNNER_TEMP/upkeep/out"
+          # The watch retries every hour until a person resolves it; one issue is enough.
+          title="Upkeep: $TAG needs you"
+          if [[ -n "$(gh issue list -R "$FORK" --state open --search "\"$title\" in:title" --json number --jq '.[0].number // empty')" ]]; then exit 0; fi
+          agent="Rung 4 (the agent) is off."
+          [[ "$AGENT_RESULT" != skipped && -n "$AGENT_RESULT" ]] && agent="Rung 4 (the agent) ran ($AGENT_RESULT) and didn't settle them either."
+          body="Moving $BRANCH from $BASE onto $TAG left conflicts that rungs 1-3 couldn't settle. $agent"$'\n\n'"$(sed 's/^/- /' "$out/conflicts")"
+          body+=$'\n\nResolution report (the stop where it ended is last):\n\n```json\n'"$(cat "$out/resolve.json")"$'\n```'
+          gh issue create -R "$FORK" --title "$title" --body "$body"
+      - name: Check the bundle, then push auto/<tag> and the recorded fixes
+        id: push
+        if: steps.pick.outputs.owner != 'true'
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          AGENT: ${{ steps.pick.outputs.agent }}
         run: |
           set +x
+          out="$RUNNER_TEMP/upkeep/out"
+          mkdir -p "$RUNNER_TEMP/push"
+          lima/browser/scripts/engine/upkeep_job.sh fetch "$RUNNER_TEMP/push"
+          cd "$RUNNER_TEMP/push/gecko"
           # The token only ever travels in the environment of one git command.
           fork_git() {
             local auth; auth="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')"
@@ -149,122 +327,65 @@ jobs:
             GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="http.https://github.com/$FORK.extraheader" \
               GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $auth" git "$@"
           }
-          # Blobless and shallow from the old tag: the full Firefox history isn't needed.
-          since="$(gh api "repos/mozilla-firefox/firefox/commits/$BASE" --jq .commit.committer.date)"
-          git init -q gecko && cd gecko
-          git remote add origin "https://github.com/$FORK"
-          git remote add upstream "$UPSTREAM"
-          fork_git fetch -q --filter=blob:none --shallow-since="$since" origin "$BRANCH" lima/rerere
-          git fetch -q --filter=blob:none --shallow-since="$since" upstream "refs/tags/$BASE:refs/tags/$BASE" "refs/tags/$TAG:refs/tags/$TAG"
-          git checkout -q -b "auto/$TAG" "origin/$BRANCH"
-          git rev-parse "origin/$BRANCH" > ../before
-      - name: Resolver rungs 1–3 (histogram + zdiff3, recorded fixes, Mergiraf)
-        id: resolve
-        working-directory: gecko
-        env:
-          MERGIRAF_VERSION: TODO-pin-a-release-and-its-sha256
-        run: |
-          git config user.name "lima-upkeep[bot]"
-          git config user.email "lima-upkeep@users.noreply.github.com"
-          git config diff.algorithm histogram
-          git config merge.conflictStyle zdiff3
-          git config rerere.enabled true
-          git config rerere.autoUpdate true
-          # Recorded fixes live on lima/rerere; restore them before the rebase.
-          git --work-tree="$(git rev-parse --git-dir)" checkout origin/lima/rerere -- rr-cache 2>/dev/null || true
-          if [[ "$MERGIRAF_VERSION" != TODO* ]]; then
-            cargo install --locked mergiraf --version "$MERGIRAF_VERSION"
-            git config merge.mergiraf.name mergiraf
-            git config merge.mergiraf.driver 'mergiraf merge --git %O %A %B -s %S -x %X -y %Y -p %P -l %L'
-            printf '%s merge=mergiraf\n' '*.js' '*.mjs' '*.cpp' '*.h' '*.c' '*.rs' '*.xhtml' >> "$(git rev-parse --git-dir)/info/attributes"
-          else
-            echo "::warning::Mergiraf isn't pinned yet; rung 3 is skipped"
+          git bundle verify -q "$out/upkeep.bundle"
+          heads="$(git bundle list-heads "$out/upkeep.bundle" | awk '{print $2}' | sort | tr '\n' ' ')"
+          case "$heads" in
+            "refs/heads/auto/$TAG " | "refs/heads/auto/$TAG refs/heads/lima/rerere ") ;;
+            *) echo "::error::unexpected refs in the bundle: $heads"; exit 1 ;;
+          esac
+          git fetch -q "$out/upkeep.bundle" "refs/heads/*:refs/heads/*"
+          git merge-base --is-ancestor "$TAG" "auto/$TAG"
+          [[ "$(cat "$out/mode")" != merge ]] || git merge-base --is-ancestor "origin/$SOURCE" "auto/$TAG"
+          [[ "$(git show "auto/$TAG:browser/lima/firefox-tag")" == "$TAG" ]]
+          if git rev-parse -q --verify lima/rerere >/dev/null; then
+            # Only a resolve job without the agent may record fixes, and only
+            # rr-cache and the README, on top of what the fork has.
+            [[ "$AGENT" == false ]]
+            if git ls-tree -r --name-only lima/rerere | grep -Ev '^(README\.md|rr-cache/[0-9a-f]{40,64}/(pre|post|this)image(\.[0-9]+)?)$'; then
+              echo "::error::lima/rerere holds more than recorded fixes"; exit 1
+            fi
+            if git rev-parse -q --verify origin/lima/rerere >/dev/null; then
+              git merge-base --is-ancestor origin/lima/rerere lima/rerere
+            fi
           fi
-          left=0
-          if [[ "$BRANCH" == lima/release && "$TAG" =~ _[0-9]+_[0-9]+_RELEASE$ && "$BASE" =~ ^${TAG%_*_RELEASE}_ ]]; then
-            # A point release descends from its release tag: merge, don't rebase.
-            git merge --no-edit "$TAG" || left=1
-          else
-            git rebase --onto "$TAG" "$BASE" || left=1
-            # Recorded fixes and Mergiraf may settle each stop; continue while they do.
-            while (( left )) && [[ -d "$(git rev-parse --git-path rebase-merge)" ]]; do
-              if git diff --name-only --diff-filter=U | grep -q .; then break; fi
-              git -c core.editor=true rebase --continue && left=0 || left=1
-            done
+          # The fork doesn't carry Firefox's tags, so a plain push would send
+          # every Firefox commit since the fork's own refs. Point a ref at the
+          # tag first: the fork network already holds those objects.
+          commit="$(git rev-parse "$TAG^{commit}")"
+          gh api -X POST "repos/$FORK/git/refs" -f "ref=refs/heads/auto/firefox/$TAG" -f "sha=$commit" >/dev/null \
+            || echo "::notice::couldn't add auto/firefox/$TAG; the push sends Firefox's objects itself"
+          lease="$(git ls-remote "https://github.com/$FORK" "refs/heads/auto/$TAG" | cut -f1)"
+          fork_git push -q --force-with-lease="refs/heads/auto/$TAG:$lease" origin "auto/$TAG"
+          if git rev-parse -q --verify lima/rerere >/dev/null; then
+            fork_git push -q origin lima/rerere   # fast-forward only
           fi
-          if (( left )); then
-            git diff --name-only --diff-filter=U > ../conflicts
-            echo "conflicts=true" >> "$GITHUB_OUTPUT"
-            echo "::warning::$(wc -l < ../conflicts) files still conflict; rung 4 (the agent) is off, so this goes to the owner"
-          else
-            printf '%s\n' "$TAG" > browser/lima/firefox-tag
-            git add browser/lima/firefox-tag
-            git commit -qm "Record Firefox tag $TAG" -m "Intent-Test: browser/lima/tests/browser_firefox_tag.js"
-            echo "conflicts=false" >> "$GITHUB_OUTPUT"
-          fi
-      - name: Gates that need no build
-        if: steps.resolve.outputs.conflicts == 'false'
-        working-directory: gecko
-        run: |
-          # A failed comparison must never read as "nothing rewritten": tier.py
-          # turns --failed into tier C.
-          cmp=()
-          git range-diff "$BASE..$(cat ../before)" "$TAG..HEAD" > ../range-diff.txt || cmp=(--failed)
-          python3 ../lima/browser/scripts/engine/tier.py range-diff ../range-diff.txt "${cmp[@]}" > ../rewritten.json
-          # Files come from NUL-separated name-status (both sides of renames);
-          # the mechanical "Record Firefox tag" commit is set aside in the report.
-          python3 ../lima/browser/scripts/engine/tier.py report ../rewritten.json ../report.json
-          gates=0
-          python3 ../lima/browser/scripts/engine/intent_check.py . "$TAG" HEAD || gates=1
-          python3 ../lima/browser/scripts/engine/patch_budget.py . "$TAG" HEAD || gates=1
-          python3 ../lima/browser/scripts/engine/wrapper_check.py verify . || gates=1
-          if (( gates )); then python3 -c 'import json,sys; r=json.load(open(sys.argv[1])); r["gatesPassed"]=False; json.dump(r, open(sys.argv[1],"w"), indent=2)' ../report.json; fi
-          python3 ../lima/browser/scripts/engine/tier.py decide ../report.json | tee ../tier.json
-      - name: Push auto/<tag> and the recorded fixes
-        working-directory: gecko
+      - name: Open the pull request (ships nothing)
+        if: steps.pick.outputs.owner != 'true'
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
+          AGENT: ${{ steps.pick.outputs.agent }}
         run: |
-          set +x
-          # The token only ever travels in the environment of one git command.
-          fork_git() {
-            local auth; auth="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')"
-            echo "::add-mask::$auth"
-            GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="http.https://github.com/$FORK.extraheader" \
-              GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $auth" git "$@"
-          }
-          if [[ -s ../conflicts ]]; then
-            git rebase --abort 2>/dev/null || git merge --abort 2>/dev/null || true
-            exit 0
+          out="$RUNNER_TEMP/upkeep/out"
+          # Anything from the agent is tier C here, whatever its job wrote.
+          decide=(--agent); [[ "$AGENT" == false ]] && decide=()
+          python3 lima/browser/scripts/engine/tier.py decide "$out/report.json" "${decide[@]}" > "$out/tier.json"
+          base="$BRANCH"
+          note=""
+          if ! gh api "repos/$FORK/branches/$BRANCH" --silent 2>/dev/null; then
+            base="$SOURCE"
+            note=$'\n\n'"$BRANCH doesn't exist yet: create it from auto/$TAG once this is reviewed."
           fi
-          fork_git push -q --force-with-lease origin "auto/$TAG"
-          # Save rr-cache to lima/rerere so the release-day rebase replays beta's fixes.
-          work="$(mktemp -d)"
-          git worktree add -q "$work" origin/lima/rerere
-          rm -rf "$work/rr-cache" && cp -R "$(git rev-parse --git-dir)/rr-cache" "$work/" 2>/dev/null || true
-          (cd "$work" && git add -A rr-cache && git commit -qm "Record conflict fixes for $TAG" && fork_git push -q origin HEAD:lima/rerere) || true
-      - name: Open the pull request or the issue (ships nothing)
-        env:
-          GH_TOKEN: ${{ steps.app.outputs.token }}
-        run: |
-          if [[ -s conflicts ]]; then
-            # The watch retries every hour until a person resolves it; one issue is enough.
-            title="Upkeep: $TAG needs you"
-            if [[ -n "$(gh issue list -R "$FORK" --state open --search "\"$title\" in:title" --json number --jq '.[0].number // empty')" ]]; then exit 0; fi
-            gh issue create -R "$FORK" --title "$title" \
-              --body "Rebasing $BRANCH from $BASE onto $TAG left conflicts the first three rungs couldn't resolve:"$'\n\n'"$(sed 's/^/- /' conflicts)"
-            exit 0
-          fi
-          body="Shadow mode: nothing ships from this pull request."$'\n\n'"Tier it would ship at:"$'\n\n```json\n'"$(cat tier.json)"$'\n```\n\nResolution report:\n\n```json\n'"$(cat report.json)"$'\n```'
-          gh pr create -R "$FORK" --base "$BRANCH" --head "auto/$TAG" --title "Upkeep: $BRANCH onto $TAG" --body "$body" \
+          body="Shadow mode: nothing ships from this pull request.$note"$'\n\nTier it would ship at:\n\n```json\n'"$(cat "$out/tier.json")"$'\n```\n\nRungs used for each conflicted file:\n\n```json\n'"$(cat "$out/resolve.json")"$'\n```\n\nRewritten commits:\n\n```json\n'"$(cat "$out/report.json")"$'\n```'
+          gh pr create -R "$FORK" --base "$base" --head "auto/$TAG" --title "Upkeep: $BRANCH onto $TAG" --body "$body" \
             || gh pr comment -R "$FORK" "auto/$TAG" --body "$body"
+          [[ "$AGENT" == true ]] && gh pr edit -R "$FORK" "auto/$TAG" --add-label agent-resolved 2>/dev/null || true
       - name: Does this rebase need an engine build?
         id: need
-        if: vars.UPKEEP_BUILD == 'on' && steps.resolve.outputs.conflicts == 'false'
+        if: vars.UPKEEP_BUILD == 'on' && steps.pick.outputs.owner != 'true'
         run: |
           # Releases always build; a beta only when a Lima commit was rewritten
           # (the weekly job below builds lima/next regardless).
-          if [[ "$BRANCH" == lima/release ]] || python3 -c 'import json,sys; r=json.load(open(sys.argv[1])); sys.exit(0 if r["rewritten"] or r["comparisonFailed"] else 1)' report.json; then
+          if [[ "$BRANCH" == lima/release ]] || python3 -c 'import json,sys; r=json.load(open(sys.argv[1])); sys.exit(0 if r["rewritten"] or r["comparisonFailed"] else 1)' "$RUNNER_TEMP/upkeep/out/report.json"; then
             echo "build=true" >> "$GITHUB_OUTPUT"
           else
             echo "build=false" >> "$GITHUB_OUTPUT"
@@ -280,14 +401,13 @@ jobs:
           repositories: lima-engine-ci
       - name: Build the rebased engine (costs a Spot VM run)
         if: steps.need.outputs.build == 'true'
-        working-directory: gecko
         env:
           GH_TOKEN: ${{ steps.dispatch.outputs.token }}
         run: |
           # lima/next builds only the WebDriver engine (channel beta); releases build both.
           channel=release; [[ "$BRANCH" == lima/next ]] && channel=beta
           gh api -X POST "repos/$ENGINE_CI/dispatches" -f event_type=build-engine \
-            -f "client_payload[commit]=$(git rev-parse HEAD)" -F "client_payload[webdriver]=true" \
+            -f "client_payload[commit]=$(git -C "$RUNNER_TEMP/push/gecko" rev-parse "auto/$TAG")" -F "client_payload[webdriver]=true" \
             -f "client_payload[channel]=$channel"
 
   weekly-beta:
