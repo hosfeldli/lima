@@ -75,7 +75,22 @@ export function parseIngredient(raw) {
       rest = rest.slice(unit[0].length);
     }
   }
+  // "1 cup plus 2 tablespoons flour": one amount.
+  const plus = out.kind === "volume" && rest.match(new RegExp(`^plus\\s+(${AMOUNT})\\s*(tablespoons?|tbsps?|tbs|T|teaspoons?|tsps?|t|cups?)\\.?\\s+`, "i"));
+  if (plus) {
+    const more = UNIT.get(plus[2]) ?? UNIT.get(plus[2].toLowerCase());
+    const ratio = { cup: 1, tbsp: 1 / 16, tsp: 1 / 48 };
+    if (more && ratio[more.unit] && ratio[out.unit]) {
+      const add = number(plus[1]) * ratio[more.unit] / ratio[out.unit];
+      out.quantity += add;
+      if (out.max != null) out.max += add;
+      rest = rest.slice(plus[0].length);
+    }
+  }
   rest = rest.replace(/^of\s+/i, "");
+  // "1 cup (200 g) sugar": the page's own weight.
+  const grams = rest.match(/\([^()]*?(?<![\d.,])(\d+(?:[.,]\d+)?)\s*(?:g|grams?)\b[^()]*\)/i);
+  if (grams && out.kind === "volume") out.grams = Number(grams[1].replace(",", "."));
   // "(300 g)" alternatives and ", sifted" notes.
   const notes = [];
   rest = rest.replace(/\(([^)]*)\)/g, (_, inner) => { notes.push(inner.trim()); return ""; }).replace(/\s+/g, " ").trim();
@@ -101,16 +116,33 @@ const LEAD = /^(about|around|roughly|at least)?\s*(\d+)\s*(minutes?|mins?|hours?
 // How long it keeps, not how long it takes: "store for up to 2 days", "keeps
 // for 5 days", "the dough can be refrigerated for up to 3 days", "make it a
 // day ahead". Never a timer, never part of the recipe's time.
-const STORAGE = /\b(stored?(?!-)|storing|storage|keeps|will keep|(?<!to )keep (well|covered|refrigerated|chilled|frozen|in|at(?! \d)|for up|airtight)|kept (in|for|covered|refrigerated|frozen|airtight)|lasts (for|up)|leftovers?|make[- ]ahead|do ahead|ahead of time|(day|days|hours?) ahead|in advance|airtight|can be (frozen|refrigerated|chilled|made|kept|stored|held)|freezes well|will hold|holds? (well|up)|best (eaten|served|enjoyed) within|if frozen|from frozen|if (refrigerated|chilled|made ahead|stored)|longer than overnight)\b/i;
+export const STORAGE = /\b(stored?(?!-)|storing|storage|keeps|will keep|(?<!to )keep (well|covered|refrigerated|chilled|frozen|in|at(?! \d)|for up|airtight)|kept (in|for|covered|refrigerated|frozen|airtight)|lasts (for|up)|leftovers?|make[- ]ahead|do ahead|ahead of time|(day|days|hours?) ahead|in advance|airtight|can be (frozen|refrigerated|chilled|made|kept|stored|held)|freezes well|will hold|holds? (well|up)|best (eaten|served|enjoyed) within|if frozen|from frozen|if (refrigerated|chilled|made ahead|stored)|longer than overnight|until ready to (use|serve|bake|assemble|fill)|(we|you can|then|simply) freeze|freeze (them|it|any|leftovers|the rest))\b/i;
 const CLOCK_RANGE = /\b(\d{1,2})(?::(\d{2}))?\s*([ap])\.?\s?m\.?\s*(?:-|–|—|to|until)\s*(\d{1,2})(?::(\d{2}))?\s*([ap])\.?\s?m\b\.?/i;
 // A step that is a storage or make-ahead note as a whole ("Store leftovers…",
 // "Do ahead: …", "Storage information: …"): none of its times are waits.
+const STORAGE_LABEL = /(?<=[.!?)]\s+)(storage|do ahead|make[- ]ahead|to make ahead|to store|freezing|to freeze)\s*:.*$/is;
 const STORAGE_STEP = /^\W*(storage\b|storing\b|to store\b|store(?!-)\b|leftovers?\b|do ahead\b|make[- ]ahead\b|to make ahead\b|(freezing|to freeze|reheating|to reheat|to serve later)\s*:)/i;
 // "…or up to 3 days", "…but no more than 72 hours", "(or longer, up to a couple
 // of hours)": the most a wait may take, joined to the time before it.
 const CEILING = /^[\s,;(]*(?:(?:and|or|but)\s+)?(?:(?:longer|more)\s*,?\s*)?(?:(?:for|preferably|ideally)\s+)?(?:up to|no (?:more|longer) than|not (?:more|longer) than|at most|maximum(?: of)?|max\.?)\s*(?:about|around|roughly|approximately)?\s*$/i;
-const ALTERNATIVE = /^[\s,;]*or\s+(on|in|at|with|using|over|under)\b[^.;]{0,40}?\bfor\s*(about|around)?\s*$/i;
-const OPTIONAL = /\b(you can|you could|you may|if you (like|prefer|want|wish)|if time permits|if you have (the )?time|optional(ly)?|if desired|(will|to) improve|improves|(even|is|are) better|best done|recommended)\b/i;
+// "on low for 8 hours, or on high for 4", "a couple hours at room temperature or about an hour in the fridge".
+const ALTERNATIVE = /^[\s,;]*or\s+(on|in|at|with|using|over|under)\b[^.;]{0,40}?\bfor\s*(about|around)?\s*$|^[\s,]*(at|in|on|over|under|with)\b[^.;,]{0,30}?,?\s+or\s+(about|around|roughly)?\s*$/i;
+/** Whether what leads up to a time makes it optional ("If the dough slumps, rest
+ * it…"); "overnight, if you have time, or an hour" offers the hour instead. */
+function optionalBefore(lead) {
+  const found = [...lead.matchAll(new RegExp(OPTIONAL.source, "gi"))].at(-1);
+  return !!found && !/,\s*or\b/i.test(lead.slice(found.index));
+}
+
+/** Whether a time is the oven's: "Preheat to 450°F for 45 minutes", "Preheat
+ * the oven (some take 30 minutes…". */
+function preheating(lead) {
+  if (/\bpre-?heat[^.;,]{0,60}$/i.test(lead)) return true;
+  const open = lead.lastIndexOf("(");
+  return open > lead.lastIndexOf(")") && /\bpre-?heat/i.test(lead.slice(0, open));
+}
+// "If the dough slumps, rest it 10 minutes", "Should you want to braise it ahead": only sometimes.
+const OPTIONAL = /\b(you can|you could|you may|should you|if (?!using\b)|if you (like|prefer|want|wish)|if time permits|if you have (the )?time|optional(ly)?|if desired|(will|to) improve|improves|(even|is|are) better|best done|recommended)\b/i;
 // "at least 2 hours, preferably overnight": the wait may run longer, but its least counts.
 const PREFERRED = /^[\s,;(]*(?:(?:and|or|but)\s+)?(?:preferably|ideally|better still|or even)\s*$/i;
 
@@ -133,7 +165,9 @@ const unitMinutes = unit => {
  * least time (check then), `max` the most, `passive` when you can walk
  * away. */
 export function stepTimers(text) {
-  const source = String(text ?? "").slice(0, 2000);
+  // "…Let cool on baking sheets. Do Ahead: dough balls can be…": what follows the label is a note.
+  // "[But I chilled mine outside and it took 45 minutes.]": the writer's own story, not the method.
+  const source = String(text ?? "").slice(0, 2000).replace(STORAGE_LABEL, "").replace(/\[[^\[\]]*\b(I|my|mine|me|we|our|us)\b[^\[\]]*\]/g, "");
   if (STORAGE_STEP.test(source)) return [];
   // "About 30 minutes before baking…" says when to start, not how long.
   const lead = source.match(LEAD);
@@ -165,10 +199,17 @@ export function stepTimers(text) {
     // "Cook on low for 8-10 hrs, or on high for 4 hrs": one wait, two ways.
     if (last && ALTERNATIVE.test(between)) {
       const most = Math.max(last.max ?? last.minutes, high ?? low);
-      Object.assign(last, { minutes: Math.min(last.minutes, low), max: most, label: `${last.label}${between}${match[0]}`.replace(/\s+/g, " ") });
+      // The quicker way is the one that counts.
+      Object.assign(last, { minutes: Math.min(last.minutes, low), max: most, upTo: true, label: `${last.label}${between}${match[0]}`.replace(/\s+/g, " ") });
       joined = true;
       continue;
     }
+    // "1½–2 hours (yes: 2 hours!)": the time just given, said again in brackets.
+    const prior = timers.at(-1);
+    if (prior && /^[^.;()]{0,4}\([^()]{0,12}$/.test(between) && [prior.minutes, prior.max].includes(low) && !high) continue;
+    // "(so this is the last of your three 50-minute rests)": the waits counted up, said again.
+    const open = source.lastIndexOf("(", match.index);
+    if (timers.length && open > source.lastIndexOf(")", match.index) && /^\(\s*(so|that'?s|i\.e\.?|making|this is the)\b/i.test(source.slice(open))) continue;
     // "(so 2 1/2 hours in total)": the step's times added up, not another wait.
     // "Add the remaining hour, 30 minutes at a time": a step of a wait already counted.
     if (timers.length && /^\s*(at a time|each time|increments?)\b/i.test(source.slice(previousEnd, previousEnd + 16))) continue;
@@ -204,6 +245,17 @@ export function stepTimers(text) {
     const tail = source.slice(previousEnd).search(/[.;,!?](\s|$)|\sthen\s/);
     if (STORAGE.test(source.slice(from, tail < 0 ? source.length : previousEnd + tail))) continue;
     const after = source.slice(previousEnd, previousEnd + 24);
+    // "It is such a shame to ruin two days of work": how long it all took, not a wait.
+    if (/^\s*(of (hard )?(work|effort|labou?r)|worth of)\b/i.test(after)) continue;
+    // "a few hours earlier or later is fine": when, not how long.
+    if (/^\s*(earlier|later|sooner)\b/i.test(after)) continue;
+    // "an hour per kilo": a rate to work the time out by, not a wait.
+    if (/^\s*(per|a|for each|for every)\s+(kilo|kg|pound|lb|inch|cm|\d)/i.test(after)) continue;
+    // "an hour or two": the same unit, twice the count.
+    const orMore = match[3] && after.match(/^\s+or\s+(two|three|four|2|3|4)\b(?!\s*(\d|[\p{L}-]*\s*(seconds?|minutes?|mins?|hours?|hrs?|days?)))/iu);
+    if (orMore && !high) { high = durationNumber(orMore[1]) * unitMinutes(match[3]); previousEnd += orMore[0].length; }
+    // What the rest of the sentence says about it: "overnight, if you have time, or…", "…, while you make the filling".
+    const rest = source.slice(previousEnd, previousEnd + Math.max(0, source.slice(previousEnd).search(/[.!?;](\s|$)/)) || 120).slice(0, 120);
     const sentenceEnd = source.slice(previousEnd).search(/[.;,!?](\s|$)|\sthen\s/);
     const clause = source.slice(Math.max(0, source.lastIndexOf(".", match.index - 1) + 1), sentenceEnd < 0 ? source.length : previousEnd + sentenceEnd);
     timers.push({
@@ -214,12 +266,19 @@ export function stepTimers(text) {
       passive: /^overnight$/i.test(match[0]) || PASSIVE.test(clause),
       // "You can cover and refrigerate overnight", "will improve with an overnight rest":
       // a wait the cook may skip, so the recipe's time leaves it out.
-      ...(OPTIONAL.test(source.slice(Math.max(0, ...[".", "!", "?"].map(stop => source.lastIndexOf(stop, match.index - 1) + 1)), match.index).replace(/\([^)]*\)/g, "")) ||
-        /^\s*\((optional|recommended)\)/i.test(after) ? { optional: true } : {}),
+      ...(optionalBefore(source.slice(Math.max(0, ...[".", "!", "?"].map(stop => source.lastIndexOf(stop, match.index - 1) + 1)), match.index).replace(/\([^)]*\)/g, "")) ||
+        /^\s*\((optional|recommended)\)/i.test(after) || /^[\s,]*(if (you have|time)|if desired|optional)/i.test(rest) ? { optional: true } : {}),
       // "at least 4 hours": the least is what it takes.
       ...(/\b(at least|a minimum of|minimum( of)?)\s*$/i.test(before) ? { upTo: true } : {}),
       // "after about 40 minutes, cover it", "15 minutes into the baking": a moment within a longer wait.
       ...(/\b(after|for the (last|final|first))\s*(about|around|roughly)?\s*$/i.test(before) || /^\s*into\b/i.test(after) ? { within: true } : {}),
+      // "Preheat the oven (some take 30 minutes, some two hours)": the oven heats while the cook works.
+      // "…for an hour or two, while you prepare the rest of the cake": the cook works on meanwhile.
+      ...(preheating(source.slice(source.lastIndexOf(".", match.index - 1) + 1, match.index)) || /^[\s,]*(while|as) you\b/i.test(rest) ? { alongside: true } : {}),
+      // "…chill an hour or two, while you prepare the rest of the cake": this part goes on beside the others.
+      ...(/^[\s,]*(while|as) you (prepare|make|get on with|work on|do) (the rest|everything else|the remaining|the other)\b/i.test(rest) ? { aside: true } : {}),
+      // "In the summer, expect 2-4 hours", "in a cool kitchen": how long, depending on the kitchen.
+      ...(/^\W*((notes?|tip):\s*)?((for example|for instance|e\.g\.),?\s*)?(in|if it'?s|during) (the )?(summer|winter|spring|autumn|fall|a (warm|warmer|hot|cool|cooler|cold|colder) (kitchen|room|house))\b/i.test(source.slice(source.lastIndexOf(".", match.index - 1) + 1, match.index)) ? { condition: true } : {}),
       at: match.index,
     });
     joined = true;
@@ -252,27 +311,37 @@ export function stepTimers(text) {
  * out by browser/scripts/recipe_typical_times.mjs into
  * recipe-typical-times.sys.mjs. */
 export const TIME_CUES = Object.freeze([
-  ["doubled", /\b(double[sd]?|doubled in (size|bulk)|until (puffy|risen)|rise|rises|proof|prove)\b/i, true],
-  ["overnight-chill", /\b(chill|refrigerate|fridge)\b.*\b(firm|set|cold)\b/i, true],
+  ["doubled", /\b(double[sd]?|doubled in (size|bulk)|until (puffy|risen|puffed)|rise|rises|proof|proofs|prove|proves)\b(?! (properly|evenly|well|in the oven))/i, true],
+  ["overnight-chill", /\b(chill|refrigerate|fridge|freeze)\b[^.;]*\b(firm|set|cold)\b/i, true],
+  ["cool-completely", /\bcool(s|ed|ing)?\b[^.;]{0,30}\b(completely|fully|entirely|thoroughly|to room temperature)\b|\b(completely|fully) cool(ed)?\b|\buntil (completely )?(cold|cool)\b(?!\s+(enough|a bit|slightly|a little|down))|\b(when|once) (it'?s |they'?re |(it|they|the \p{L}+'?s?) (is|are|has|have|have been|has been) )?(completely )?(cold|cool(ed)?)\b(?!\s+(enough|a bit|slightly|a little|down))/iu, true],
   ["cool", /\b(cool|cools|cooled|cooling)\b/i, true],
-  ["rest", /\b(rest|resting|stand|let (it |them )?sit)\b/i, true],
+  ["chill", /\b(chill|chilled|refrigerate)\b/i, true],
+  ["rest", /\b(rest|resting|stand|let (it |them )?sit)\b(?! (of|mixer|seam|cut|upside|right side|on (its|their) side))/i, true],
   ["marinate", /\b(marinate|marinade)\b/i, true],
-  ["boil", /\b(bring|come) (it |them |the \w+ )?to (a |the )?boil\b|\buntil boiling\b/i, false],
-  ["pasta", /\b(al dente|pasta|spaghetti|noodles)\b/i, false],
+  // "Allow the icing to dry slightly", "let dry on a rack": icing, glaze or sugared fruit drying.
+  ["dry", /\b(dry|dried) (completely|to the touch|on (a |the )?(wire )?rack)\b|\buntil (dry|set) to the touch\b|\b(to|let|leave|allow)\b[^,;.]{0,25}\bdry\b(?! (slightly|ingredients|mixture|measuring|bowl|towel|pan|skillet))/i, true],
+  // "Heat the skillet until a drop of water sizzles", "heat the oil until shimmering".
+  ["hot-pan", /\buntil\b[^.;]{0,60}\b(shimmer(s|ing)?|sizzles?)\b|\b(shimmer(s|ing)?|until (very |smoking )?hot|until smoking)\b/i, false],
+  ["preheat", /\b(when|once|after) the oven (is|has) (fully |been )*(pre)?heated\b|\bpre-?heat\b/i, true],
+  // "Bring the gravy to a simmer" is getting there, like a boil; simmering is the time after.
+  ["boil", /\b(bring|come) (it |them |the \w+ )?to (a |the )?boil\b|\buntil boiling\b|\b(bring|return)\b[^,;.]{0,30}\bto (a |the )?(gentle |low |bare |slow )?simmer\b/i, false],
+  ["pasta", /\baccording to (the )?(package|packet|box)( directions| instructions)?\b|\b(al dente|pasta|spaghetti|noodles)\b/i, false],
   ["caramelized", /\b(carameli[sz]ed?|jammy|deep(ly)? brown)\b/i, false],
-  ["translucent", /\b(translucent|soft(ened)? (and|but) not browned|until soft\b|softened|soften)\b/i, false],
+  ["translucent", /\b(translucent|soft(ened)? (and|but) not browned|until soft\b|softened|soften)\b|\b(onions?|shallots?|leeks?)\b[^.;]{0,25}\b(tender|soft)\b/i, false],
   ["fragrant", /\b(fragrant|aromatic|until you can smell)\b/i, false],
   ["wilted", /\b(wilt(ed|s)?)\b/i, false],
   ["melted", /\b(melt(ed|s)?)\b/i, false],
-  ["thickened", /\b(thicken(ed|s)?|coats? the back of a spoon|thick)\b/i, false],
-  ["reduced", /\b(reduce[sd]?|reduced by|syrupy)\b/i, false],
+  ["thickened", /\b(thicken(ed|s)?|coats? the back of a spoon|thick|desired (thickness|consistency))\b(?![-”"″'])/i, false],
+  // ("Reduce the heat" turns it down; it isn't a sauce reducing.)
+  ["reduced", /\b(reduce[sd]?(?! (the )?(heat|oven|temperature|flame))|reduced by|syrupy)\b/i, false],
   ["simmer", /\b(simmer(ing)?)\b/i, false],
   ["cooked-through", /\b(cooked through|no longer pink|juices run clear|internal temperature)\b/i, false],
-  ["seared", /\b(sear(ed)?|brown(ed)? on all sides|crust forms)\b/i, false],
+  ["seared", /\b(sear(ed)?|brown(ed)? on all sides|crust forms)\b|\bbrown (\p{L}+ )?(all over|in batches|aggressively|well on all sides)\b|\bbrown the (meat|beef|lamb|pork|chicken|shanks?|short ribs|sausages?)\b/iu, false],
   ["crisp", /\b(crisp(y)?|crunchy)\b/i, false],
-  ["set", /\b(set|just set|wobble|jiggle)\b/i, false],
+  // ("Allow the icing to dry slightly": a crust forming, like a set.)
+  ["set", /\b(dry|firm up) slightly\b|\b(set|just set|wobble|jiggle)\b(?! (aside|a |an |the |up |out |over|on |in |it |them |your))/i, false],
   ["skewer", /\b(skewer|toothpick|cake tester) comes out clean\b|\bsprings back\b/i, true],
-  ["golden-bake", /\b(bake|baking|oven)\b.*\b(golden|brown(ed)?)\b|\b(golden|brown(ed)?)\b.*\b(bake|baking|oven)\b/i, true],
+  ["golden-bake", /\b(bake|baking|oven)\b(?!-?(proof|safe))[^.;]*\b(golden|brown(ed)?)\b|\b(golden|brown(ed)?)\b[^.;]*\b(bake|baking|oven)\b(?!-?(proof|safe))/i, true],
   ["golden", /\b(golden|browned|lightly brown(ed)?)\b/i, false],
   ["tender", /\b(tender|fork[- ]tender|soft when pierced)\b/i, false],
   ["knead", /\b(knead(ed|ing)?)\b/i, false],
@@ -287,21 +356,151 @@ export function timeCue(text) {
   return TIME_CUES.find(([, pattern]) => pattern.test(source))?.[0] ?? null;
 }
 
+// A sentence waits for its cue when the cue is what it does ("Chill.", "cover
+// and chill", "let rise", "until golden"), not when it only names a state
+// ("add the chilled butter", "brush the cooled cake", "the cake won't rise").
+// ("Keep kneading until smooth": the kneading is what takes the time.)
+const WAITS_FOR = /(^\W*(\p{L}+ly,?\s+)?|^\W*(keep|continue|carry on)\s+|\b(until|till|let|leave|allow)\b[^,;()]{0,30}?|\b(and|to|then|or)\s+|^\W*(when|once)\b[^,;()]{0,30}?\b(is|are)\s+)$/iu;
+// "Until it has doubled", not "the cooled crust".
+const STATE_FOR = /\b(until|till|is|are|be|been|has|have|gets?)\b[^,;()]{0,25}$/i;
+const NOT_DOING = /\b(not|n't|won't|don't|should|will|may|might|can|could|helps?|prevents?|going to|'ll)\b[^,;]{0,25}$/i;
+// "Meanwhile, melt the butter", "If the dough is warm, chill it": done during another wait, or only sometimes.
+// ("While the jam is still warm, brush the buns" is the method itself.)
+const ASIDE = /^\W*(meanwhile|while(?=[^,.;]{0,40}\b(bak|cook|ris|rais|chill|rest|simmer|roast|cool|proof|prov|sit|stand|marinat|in the (oven|fridge))\w*)|in the meantime|during|if|alternatively|optional(ly)?|note|I)\b|\b(while|as) you\b/i;
+
+/** The cue one sentence waits for, or null: a cue it only names doesn't count. */
+export function sentenceCue(text) {
+  // "Brown beef: Heat the oil…", "Scoop off scum: Bring to a boil": a step's own label isn't the method.
+  const source = String(text ?? "").replace(/^\W*[\p{L}][\p{L} ,&'’-]{1,40}:\s+(?=\p{L})/u, "");
+  // "Keep simmering until the sauce is creamy": a simmer lasts until its sign, so the sign is the
+  // wait; "leave to set until thickened" waits on the setting.
+  const until = source.search(/\buntil\b/i);
+  if (until > 0) {
+    const before = cueIn(source.slice(0, until)), after = cueIn(source.slice(until));
+    if (["simmer", "boil"].includes(before) && after) return after;
+    if (before === "set") return before;
+  }
+  return cueIn(source);
+}
+
+function cueIn(source) {
+  for (const [id, pattern] of TIME_CUES) {
+    // Every place the cue appears: "to a cooling rack and let the bars cool completely".
+    for (let at = 0; at < source.length;) {
+      const found = source.slice(at).match(pattern);
+      if (!found) break;
+      const before = source.slice(0, at + found.index);
+      // "…and, when cool, cut each one": waiting for it, named as the moment to go on.
+      if (/^(when|once|according to|until)\b/i.test(found[0]) && !NOT_DOING.test(before)) return id;
+      if (WAITS_FOR.test(before) && !NOT_DOING.test(before) && !(/(ed|en)$/i.test(found[0].split(/\s+/)[0]) && !STATE_FOR.test(before))) return id;
+      at += found.index + Math.max(1, found[0].search(/\s|$/));
+    }
+  }
+  return null;
+}
+
+/** A step's sentences, and their clauses ("Cool 10 minutes in the pan, then
+ * turn out to cool completely" is two waits). */
+export function stepSentences(text) {
+  return String(text ?? "").split(/(?<=[.!?])\s+(?=[\p{Lu}(\[“"])|;\s+|,?\s+(?:and )?then\s+|,?\s+before\s+(?=\p{L}+ing\b)/u).map(part => part.trim()).filter(Boolean);
+}
+
 let typicalTable = TYPICAL_TIMES;
+
+const AFTERWORD = new RegExp(`${STORAGE_STEP.source}|^\\W*(editor'?s note|notes?|tips?|variations?)\\b`, "i");
+// "Cover and refrigerate for up to 3 days": how long it keeps.
+const KEEPS_FOR = /\bup to\s+(about\s+)?(\d+|an?|one|two|three|four|five|six|seven|several|a few)\s+(days?|weeks?|months?)\b/i;
+
+// What a bake cools in: the cake, its pan, a rack.
+const BAKED = /\b(cakes?|cheesecakes?|loaf|loaves|breads?|pies?|tarts?|cookies|bars|brownies|buns|rolls|muffins|scones|pans?|tins?|racks?|oven|baked|sheets?|trays?|crusts?|meringues?|pavlovas?)\b/i;
+
+/** The waits a step's untimed sentences hold: { cue, minutes, passive } each. */
+function untimedWaits(text, { last = false, next = "" } = {}, table = typicalTable) {
+  const out = [];
+  let previous = null;
+  if (STORAGE_STEP.test(String(text ?? ""))) return out;
+  // "(I mean, eat a few, then let the rest cool)": an aside in brackets isn't the method.
+  const sentences = stepSentences(String(text ?? "").replace(STORAGE_LABEL, "").replace(/\([^()]*\)/g, aside => stepTimers(aside).length ? aside : "")).filter(sentence => !STORAGE.test(sentence) && !KEEPS_FOR.test(sentence));
+  // "Invert the pan to cool completely. Let it cool completely, 2 to 3 hours.": the step times that wait itself.
+  // "Next, let the dough rise." then "Let it rise for 2 hours.": the next step times it.
+  const timed = new Set([...sentences, ...stepSentences(next).slice(0, 2)].filter(sentence => stepTimers(sentence).length).map(sentenceCue).filter(Boolean));
+  // "Let it rise until almost doubled." then "Note: the rise takes 2-4 hours…": the note times it.
+  const noted = /^\W*notes?\b/i.test(next ?? "") && stepTimers(next).length > 0;
+  for (const [at, sentence] of sentences.entries()) {
+    // "Let the loaf rise; this should take about 60 minutes": the time that follows is its.
+    const following = sentences[at + 1];
+    if (following && stepTimers(following).length && !sentenceCue(following) && /^\W*(this|it|that|which|about|around|approximately)\b/i.test(following)) continue;
+    // "Bring to a boil, stirring. Boil 4 minutes.": the boil is timed where it starts.
+    if (following && stepTimers(following).length && /\b(boil|simmer)\b/i.test(following) && /\b(boil|simmer)\b/i.test(sentence) && !stepTimers(sentence).length) continue;
+    // "Let cool completely before using": something still waits for it.
+    const tail = last && at >= sentences.length - 2 && !/\bbefore (using|frosting|filling|assembling|glazing|slicing|cutting|spreading|icing|decorating|rolling|brushing|dusting|adding)\b/i.test(String(text ?? ""));
+    const timers = stepTimers(sentence);
+    // "Add the sugars, then set aside to cool completely": a mixture in a bowl cools faster than a
+    // cake, but fully: the long end of an ordinary cooling, up to where a cake's begins.
+    const found = sentenceCue(sentence);
+    const mixture = found === "cool-completely" && !BAKED.test(String(text ?? "")) && table.cool && table[found];
+    const cue = found;
+    const entry = mixture ? { ...table.cool, low: table.cool.high ?? table.cool.minutes, minutes: table[found].low, high: table[found].low } : cue && table[cue];
+    // "Let cool 10 minutes. Once cool, frost it": the same wait, said again.
+    // "Preheat the oven to 350°F." is done alongside; "When the oven is preheated, …" waits for it.
+    const waitsForOven = cue !== "preheat" || /\b(when|once|after) the oven\b/i.test(sentence);
+    if (!timers.length && entry && entry.count >= 3 && waitsForOven && !noted && !ASIDE.test(sentence) && cue !== previous && !(/^cool/.test(previous ?? "") && /\b(when|once)\b/i.test(sentence)) && !timed.has(cue) && !(tail && /^cool/.test(cue))) {
+      // A recipe gives the long waits a time; one it leaves untimed is likely short, so the low end of the typical times.
+      // "Brown the meat in batches", "add 1/3 of the beef … repeat with the rest": done two or three times.
+      const batches = /\bin (two |three |2 |3 )?batches\b|\b(1\/3|a third)\b[^.;]{0,30}|\brepeat with (the )?remaining\b/i.test(String(text ?? "")) && TIME_CUES.find(([id]) => id === cue)?.[2] === false ? 2 : 1;
+      out.push({ cue, minutes: entry.low * batches, middle: entry.minutes * batches, high: (entry.high ?? entry.minutes) * batches, passive: TIME_CUES.find(([id]) => id === cue)?.[2] ?? false });
+    }
+    previous = cue ?? (timers.length ? previous : null);
+  }
+  return out;
+}
+
+/** Minutes of work in a timed step's sentences that give no time and wait for nothing. */
+// "…flute the edges. Editor's Tip: to seal the crust, …": advice, not more to do.
+const TIP_TAIL = /(?<=[.!?)]\s+)(editor'?s |test kitchen |cook'?s |pro )?(tip|hint)s?\s*:.*$/is;
+function untimedWork(text) {
+  const words = stepSentences(String(text ?? "").replace(STORAGE_LABEL, "").replace(TIP_TAIL, ""))
+    .filter(sentence => !STORAGE.test(sentence) && !ASIDE.test(sentence) && !stepTimers(sentence).length && !sentenceCue(sentence))
+    .reduce((sum, sentence) => sum + sentence.split(/\s+/).length, 0);
+  return Math.min(WORK_CAP, Math.round(words / WORK_WORDS));
+}
+// About a minute of work for every ten words a step spends on it, up to ten
+// minutes a step (chosen on the real pages of the sites that teach the typical
+// times; see browser/scripts/recipe_typical_times.mjs).
+const WORK_CAP = 10, WORK_WORDS = 10, GUESS_CAP = 10, GUESS_WORDS = 10;
+
+/** A typical time for a whole step that gives none: its sentences' waits together. */
+function untimedStep(text, options) {
+  const waits = untimedWaits(text, options);
+  if (!waits.length) return null;
+  const minutes = waits.reduce((sum, wait) => sum + wait.minutes, 0);
+  return { minutes, max: null, passive: waits.filter(wait => wait.passive).reduce((sum, wait) => sum + wait.minutes, 0) >= minutes / 2 };
+}
 /** Sets the table of typical times (recipe-typical-times.sys.mjs). */
 export function useTypicalTimes(table) { typicalTable = table && typeof table === "object" ? table : {}; }
 
 /** A typical time for a step that gives none ("Cook the onion until soft"),
  * from the test set: the middle half of the times recipes give for the same
  * cue. Null when the step gives a time itself or has no cue the set knows. */
-export function typicalTimer(text, table = typicalTable) {
+export function typicalTimer(text, table = typicalTable, { next = "" } = {}) {
   if (stepTimers(text).length) return null;
-  const cue = timeCue(text);
-  const entry = cue && table[cue];
-  if (!entry || !(entry.minutes > 0) || entry.count < 3) return null;
-  const low = Math.max(1, Math.round(entry.low ?? entry.minutes)), high = Math.max(low, Math.round(entry.high ?? entry.minutes));
+  // "Let it rise in a warm place." then "Note: in the summer, expect 2-4 hours…": the note says how long.
+  if (/^\W*notes?\b/i.test(next ?? "")) {
+    const noted = stepTimers(next).filter(timer => !timer.optional);
+    const quick = noted.sort((a, b) => a.minutes - b.minutes)[0];
+    if (quick) return { minutes: quick.minutes, max: quick.max, label: `about ${quick.label.replace(/^(about|around|~)\s*/i, "")}`, typical: true, cue: "noted", passive: true, perSide: false };
+  }
+  // What the step's sentences wait for, as the timeline counts them: "Brown the beef. Braise until
+  // tender" waits for tender, not for a cue named anywhere; a storage note waits for nothing.
+  const waits = untimedWaits(text, { next }, table);
+  if (!waits.length) return null;
+  const cue = waits[0].cue;
+  // From the low end (what an untimed wait likely takes, and what the timeline counts) up.
+  const low = Math.max(1, Math.round(waits.reduce((sum, wait) => sum + wait.minutes, 0)));
+  // The middle half of what recipes give for it, as the table holds it.
+  const high = Math.max(low, Math.round(waits.reduce((sum, wait) => sum + Math.max(wait.minutes, wait.high ?? wait.middle ?? wait.minutes), 0)));
   return { minutes: low, max: high > low ? high : null, label: high > low ? `about ${durationText(low)}–${durationText(high)}`.replace(/ min–/, "–") : `about ${durationText(low)}`,
-    typical: true, cue, passive: TIME_CUES.find(([id]) => id === cue)?.[2] ?? false, perSide: false };
+    typical: true, cue, passive: waits.filter(wait => wait.passive).reduce((sum, wait) => sum + wait.minutes, 0) >= low / 2, perSide: false };
 }
 
 /** ISO 8601 durations ("PT1H30M", "P0DT8H0M") or text ("1 hr 15 mins"), in minutes. */
@@ -339,6 +538,8 @@ export function recipeTimeline(recipe) {
   const steps = Array.isArray(recipe?.steps) ? recipe.steps : [];
   const words = text => String(text ?? "").split(/\s+/).length;
   const clocked = scheduleTimes(steps);
+  // The last step that does something (not "Store…" or "Serve…").
+  const lastWork = steps.findLastIndex(step => stepSentences(step.text).some(sentence => !STORAGE.test(sentence) && !/^\W*(serve|enjoy|garnish|to serve|storage|note)\b/i.test(sentence)));
   const base = steps.map((step, index) => {
     const text = String(step.text ?? "");
     const timers = Array.isArray(step.timers) ? step.timers : stepTimers(text);
@@ -351,36 +552,81 @@ export function recipeTimeline(recipe) {
     // "Bake for an hour; after about 40 minutes, cover it": the 40 minutes are part of the hour.
     const longest = Math.max(0, ...timers.filter(timer => !timer.within && !timer.optional).map(length));
     // A schedule's clock times hold everything the step times within them.
-    const counted = timers.some(timer => timer.clock) ? timers.filter(timer => timer.clock) : timers.filter(timer => !timer.optional && (!timer.within || !longest));
+    let counted = timers.some(timer => timer.clock) ? timers.filter(timer => timer.clock) : timers.filter(timer => !timer.optional && !timer.alongside && (!timer.within || !longest));
+    // "In the summer, ~2-4 hours. In the winter, ~10-12 hours.": one wait, by the kitchen it's in; the quicker counts.
+    const seasonal = counted.filter(timer => timer.condition);
+    if (seasonal.length > 1) counted = [...counted.filter(timer => !timer.condition), seasonal.reduce((low, timer) => length(timer) < length(low) ? timer : low)];
+    // A part the recipe calls optional ("Optional step: stretch and fold") adds no time.
+    if (/^optional\b/i.test(String(step.section ?? ""))) counted = [];
     // "(Preheat at 8:30 a.m., bake at 9:30 a.m.)": the hour between comes first.
     const clocks = timers.some(timer => timer.clock) ? [] : [...text.slice(0, 90).matchAll(new RegExp(START_CLOCK.source, "gi"))].map(clockMinutes);
     const waitFirst = clocks.length >= 2 ? (clocks.at(-1) - clocks[0] + 1440) % 1440 : 0;
-    const span = waitFirst + counted.reduce((sum, timer) => sum + length(timer) * (timer.perSide ? 2 : 1), 0);
-    const passiveSpan = waitFirst + counted.filter(timer => timer.passive).reduce((sum, timer) => sum + length(timer), 0);
-    // A step without a time: what recipes typically take for its cue, else a guess from its length.
-    const typical = !span && !lead ? typicalTimer(text) : null;
+    const timed = waitFirst + counted.reduce((sum, timer) => sum + length(timer) * (timer.perSide ? 2 : 1), 0);
+    // "Bake 1 hour. Let the cake cool completely.": each sentence that waits for a cue
+    // without giving a time takes what recipes typically take for it.
+    // Cooling the finished dish for as long as it takes is the cook's to choose:
+    // the last step's isn't counted, unless more work follows it there.
+    const last = index === lastWork;
+    const waits = timed && !timers.some(timer => timer.clock) ? untimedWaits(text, { last, next: steps[index + 1]?.text }) : [];
+    // The work around the times ("Roll out the dough, spread the filling, cut 12 rolls. Let rise 1 hour."): a guess from its length.
+    const work = timed && !timers.some(timer => timer.clock) ? untimedWork(text) : 0;
+    const span = timed + work + waits.reduce((sum, wait) => sum + wait.minutes, 0);
+    const passiveSpan = waitFirst + counted.filter(timer => timer.passive).reduce((sum, timer) => sum + length(timer), 0) + waits.filter(wait => wait.passive).reduce((sum, wait) => sum + wait.minutes, 0);
+    // A step without a time: what recipes typically take for its cues, else a guess from its length.
+    const typical = !span && !lead ? untimedStep(text, { last, next: steps[index + 1]?.text }) : null;
+    // A part made beside the rest ("chill an hour, while you make the rest of the cake. Drain them, roll
+    // in sugar and chill 45 minutes"): only its work before the wait holds up what follows.
+    const aside = timers.findIndex(timer => timer.aside);
+    const asideAt = aside >= 0 ? Math.max(0, text.indexOf(timers[aside].label)) : 0;
+    const asideWork = aside >= 0 ? Math.max(1, untimedWork(text.slice(0, asideAt)) + counted.filter(timer => text.indexOf(timer.label) < asideAt).reduce((sum, timer) => sum + length(timer), 0)) : 0;
     return {
-      index, timers, overlap: index > 0 && OVERLAP.test(text.trim()),
+      aside: asideWork,
+      // "Meanwhile, preheat the oven. Bake 40 minutes.": the oven heats alongside, but the
+      // bake waits for what came before.
+      index, timers, overlap: index > 0 && OVERLAP.test(text.trim()) && !(/\bpre-?heat/i.test(text.split(/(?<=[.!?])\s+/)[0]) && text.split(/(?<=[.!?])\s+/).slice(1).some(sentence => stepTimers(sentence).length)),
       lead: lead ? Number(lead[2]) * unitMinutes(lead[3]) : 0,
       timed: span > 0, duration: span, estimated: !span && !lead,
       passive: span > 0 ? passiveSpan >= span / 2 : !!typical?.passive,
       typical: typical ? (typical.minutes + (typical.max ?? typical.minutes)) / 2 : 0,
-      guess: typical ? Math.round((typical.minutes + (typical.max ?? typical.minutes)) / 2) : Math.max(2, Math.min(10, Math.round(words(text) / 10))),
+      // "Do ahead: …", "Editor's note: …": nothing to do, so no time.
+      guess: /^optional\b/i.test(String(step.section ?? "")) ? 0 : typical ? Math.round((typical.minutes + (typical.max ?? typical.minutes)) / 2) : AFTERWORD.test(text) ? 0 : Math.max(2, Math.min(GUESS_CAP, Math.round(words(text.replace(TIP_TAIL, "")) / GUESS_WORDS))),
     };
   });
+  // A recipe of its own after the method that the method uses ("spread with the Vanilla and Chocolate
+  // Buttercreams", their recipe after it): made from the method's first wait, ready by the step that uses it.
+  const squash = value => String(value ?? "").toLowerCase().replace(/[^\p{L}\d]+/gu, " ").trim();
+  const used = new Map();
+  for (const name of new Set(steps.map(step => step.section).filter(Boolean))) {
+    const first = steps.findIndex(step => step.section === name);
+    const user = steps.findIndex((step, index) => index < first && step.section !== name && squash(step.text).includes(squash(name)));
+    // Only a part that is a recipe of its own: all of it after the method, and named in more than one word.
+    if (user >= 0 && squash(name).includes(" ") && steps.slice(first).every(step => step.section && step.section !== steps[user].section)) used.set(name, user);
+  }
   const schedule = estimate => {
-    let cursor = 0, previous = null;
-    const out = base.map(entry => {
+    let cursor = 0, previous = null, beside = 0;
+    const out = base.map((entry, index) => {
       const duration = entry.lead || (entry.timed ? entry.duration : estimate(entry));
+      if (used.has(steps[index].section)) return { ...entry, start: 0, duration, end: duration, side: true };
       let start = cursor;
       if (entry.lead) start = Math.max(0, cursor - entry.lead);
       else if (entry.overlap && previous) start = previous.start + (previous.passive ? Math.min(2, previous.duration) : 0);
       const item = { ...entry, start, duration, end: start + duration, passive: entry.passive || !!entry.lead };
-      if (!entry.lead) cursor = Math.max(cursor, item.end);
+      if (entry.aside) { beside = Math.max(beside, item.end); cursor = Math.max(cursor, start + Math.min(entry.aside, duration)); }
+      else if (!entry.lead) cursor = Math.max(cursor, item.end);
       if (!entry.lead) previous = item;
       return item;
     });
-    return { entries: out, total: cursor };
+    if (used.size) {
+      const user = Math.min(...used.values());
+      const firstWait = out.find((item, index) => index < user && !item.side && item.passive && item.duration >= 10)?.start ?? out[user].start;
+      let at = firstWait;
+      for (const item of out.filter(item => item.side)) { item.start = at; item.end = at + item.duration; at = item.end; }
+      const delay = Math.max(0, at - out[user].start);
+      for (const item of out.slice(user)) if (!item.side) { item.start += delay; item.end += delay; }
+      cursor += delay;
+      beside = Math.max(beside, at);
+    }
+    return { entries: out, total: Math.max(cursor, beside) };
   };
   let plan = schedule(entry => entry.guess);
   const given = Number(recipe?.totalMinutes) || 0;
@@ -423,6 +669,20 @@ function scheduleTimes(steps) {
   if (count < 3) return [];
   const first = out.find(value => value != null);
   return out.map(value => value == null ? value : value - first);
+}
+
+/** "Overnight retard (Day Two, 1:00 p.m.)" before "Proof (Day Three, 9:00 a.m.)":
+ * a schedule says how long its overnight is, so its timer says so too. */
+export function scheduledOvernights(steps) {
+  const clocked = scheduleTimes(steps);
+  return steps.map((step, index) => {
+    const span = clocked[index] != null && clocked[index + 1] != null ? clocked[index + 1] - clocked[index] : 0;
+    const timers = step.timers ?? [];
+    const night = timers.findIndex(timer => /^overnight$/i.test(timer.label));
+    if (!(span >= 360) || night < 0 || timers.some((timer, at) => at !== night && !timer.optional && (timer.max ?? timer.minutes) >= 120)) return step;
+    const next = timers.map((timer, at) => at === night ? { ...timer, minutes: span, max: null } : timer);
+    return { ...step, timers: next, minutes: step.minutes != null && night === 0 ? span : step.minutes };
+  });
 }
 
 /** How a step reads in Cook along: "short" in large type, "long" smaller
@@ -520,6 +780,13 @@ export function sectionName(raw, title = "") {
   return capital(text);
 }
 
+/** A generic method heading used as one phase among others ("Preparation",
+ * "Prep"), as a part's name; never "Instructions" or "Method". */
+function phaseName(raw) {
+  const text = textOf(raw).replace(/\s+/g, " ").replace(/\s*:\s*$/, "").trim();
+  return /^(preparation|prep|prep work|to prepare|the prep)$/i.test(text) ? capital(text.toLowerCase()) : "";
+}
+
 /** Whether a line in a list of steps or ingredients is a heading for the
  * lines after it ("For the crust:", "FILLING", "— Fruit —", "To bake").
  * Bare words ("Filling") count only among steps: among ingredients they're
@@ -561,7 +828,9 @@ export function recipeParts(recipe) {
     if (!part) parts.push(part = { name, label: name ? partLabel(name) : "Getting started", steps: [], ingredients: [] });
     part.steps.push(index);
   });
-  if (parts.filter(part => part.name).length < 2) return [];
+  // Two named parts, or a recipe and a card of its own after it ("Toffee Glaze", its recipe below the cake's).
+  const card = parts.length === 2 && !parts[0].name && parts[0].steps.length >= 2 && parts[1].steps[0] > parts[0].steps.at(-1);
+  if (parts.filter(part => part.name).length < 2 && !card) return [];
   const groupOf = item => item?.kind === "group" ? null : item?.group ?? "";
   const claimed = new Set();
   for (const part of parts) {
@@ -597,23 +866,28 @@ function stepsFrom(instructions, title = "") {
       if (line.length > 1) steps.push({ text: line, section });
     }
   };
-  const visit = (value, section = "", depth = 0) => {
+  const visit = (value, section = "", depth = 0, siblings = 0) => {
     if (!value || depth > 8 || steps.length > 80) return;
     if (typeof value === "string") { addText(value, section); return; }
-    if (Array.isArray(value)) { for (const item of value) visit(item, section, depth + 1); return; }
+    if (Array.isArray(value)) {
+      const sections = value.filter(item => item && typeof item === "object" && /HowToSection/i.test([].concat(item["@type"] ?? []).join(" "))).length;
+      for (const item of value) visit(item, section, depth + 1, sections);
+      return;
+    }
     const types = [].concat(value["@type"] ?? []).map(String).join(" ");
     if (/HowToTip/i.test(types)) { const tip = textOf(value.text ?? value.name); if (tip) tips.push(tip); return; }
     // A list item wrapping the step ({ "@type": "ListItem", item: { … } }).
     if (/ListItem/i.test(types) && value.item && typeof value.item === "object") { visit(value.item, section, depth + 1); return; }
     if (/HowToSection/i.test(types) || /ItemList/i.test(types) || (value.itemListElement && !value.text)) {
       // A summary of the method ("Abbreviated recipe") repeats it: a note, not more steps.
-      if (/^(abbreviated|summary|quick|short|condensed)( recipe| version| method)?$|^(at a glance|in a nutshell|overview|tl;? ?dr)$/i.test(textOf(value.name ?? "").trim())) {
+      if (/^(abbreviated|summary|quick|short|condensed)( recipe| version| method)?$|^(at a glance|in a nutshell|overview|tl;? ?dr)$/i.test(textOf(value.name ?? "").trim().replace(/\s*[:.]$/, ""))) {
         const summary = textOf(value.itemListElement ?? value.text ?? "", true).replace(/\n+/g, " ");
         if (summary) tips.push(summary);
         return;
       }
       // A section's steps, wherever the site put them; nested sections keep the innermost name.
-      const inner = sectionName(value.name ?? "", title) || section;
+      // "Preparation" beside "Assemble the baklava" names a part; alone, it only means "Method".
+      const inner = sectionName(value.name ?? "", title) || (siblings > 1 ? phaseName(value.name) : "") || section;
       visit(value.itemListElement ?? value.steps ?? value.step ?? value.recipeInstructions ?? value.text ?? value.description, inner, depth + 1);
       return;
     }
@@ -634,6 +908,8 @@ function stepsFrom(instructions, title = "") {
   let heading = null;
   steps.forEach((step, index) => {
     const next = steps[index + 1];
+    // "Do Ahead: the dough keeps 5 days", "Editor's note: first published in…": a note, not a step.
+    if (/^\W*(do ahead|make ahead|editor'?s note)\s*:/i.test(step.text)) { tips.push(step.text); return; }
     if (looksLikeSectionLine(step.text) && next && !looksLikeSectionLine(next.text) && next.section === step.section) {
       const name = sectionName(step.text, title);
       heading = { base: step.section, name };
@@ -739,10 +1015,10 @@ export function recipeFrom(data, url, details = {}) {
     servings, yieldText,
     prepMinutes: minutes(data.prepTime), cookMinutes: minutes(data.cookTime), totalMinutes: minutes(data.totalTime),
     ingredients,
-    steps: steps.slice(0, 60).map(step => {
+    steps: scheduledOvernights(steps.slice(0, 60).map(step => {
       const timers = stepTimers(step.text);
       return { text: step.text, ...(step.section ? { section: step.section } : {}), minutes: timers[0] ? Math.round(timers[0].minutes) || 1 : null, timers };
-    }),
+    })),
   };
   const timeline = recipeTimeline(recipe);
   recipe.difficulty = details.difficulty ? { label: details.difficulty } : { label: difficultyOf(recipe, timeline), estimate: true };
@@ -774,7 +1050,7 @@ export function scaleIngredient(ingredient, factor) {
   // Seasoning and leavening grow more slowly than the rest; taste and adjust.
   const effective = gentle ? factor ** 0.75 : factor;
   const scale = value => value == null ? null : value * effective;
-  return { ...ingredient, quantity: scale(ingredient.quantity), max: scale(ingredient.max), gentle };
+  return { ...ingredient, quantity: scale(ingredient.quantity), max: scale(ingredient.max), ...(ingredient.grams ? { grams: scale(ingredient.grams) } : {}), gentle };
 }
 
 const US_VOLUME = [["gallon", 3785.411784], ["quart", 946.352946], ["cup", 236.5882365], ["tbsp", 14.78676478125], ["tsp", 4.92892159375]];

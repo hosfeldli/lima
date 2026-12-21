@@ -7,7 +7,14 @@ import { parseHTML } from "./mini-dom.mjs";
 
 test("ingredients keep their quantity, unit, measure and notes", () => {
   assert.deepEqual(parseIngredient("2 1/2 cups (300 g) all-purpose flour, sifted"),
-    { text: "2 1/2 cups (300 g) all-purpose flour, sifted", quantity: 2.5, max: null, unit: "cup", kind: "volume", name: "all-purpose flour", note: "300 g; sifted" });
+    { text: "2 1/2 cups (300 g) all-purpose flour, sifted", quantity: 2.5, max: null, unit: "cup", kind: "volume", name: "all-purpose flour", note: "300 g; sifted", grams: 300 });
+  // "1 cup plus 2 tablespoons": one amount; the page's own grams are kept.
+  const plus = parseIngredient("1½ cups plus 1 Tbsp. (200 g) all-purpose flour");
+  assert.equal(plus.quantity, 1.5625);
+  assert.equal(plus.name, "all-purpose flour");
+  assert.equal(plus.grams, 200);
+  assert.equal(parseIngredient("¾ cup (1½ sticks; 169 g) unsalted butter, divided").grams, 169);
+  assert.equal(parseIngredient("2 cups (480ml) milk").grams, undefined, "millilitres aren't grams");
   assert.equal(parseIngredient("200g butter").unit, "g");
   assert.equal(parseIngredient("½ tsp salt").quantity, 0.5);
   assert.equal(parseIngredient("1½ tbsp. olive oil").quantity, 1.5);
@@ -215,11 +222,17 @@ test("Cook along sizes a step by its length, so a long one wraps and scrolls in 
 test("steps without a time get a typical one from the test set of recipe steps", async () => {
   const { typicalTimer, timeCue, recipeTimeline } = await import("../overlay/lima/ui/recipe.sys.mjs");
   const { TYPICAL_TIMES } = await import("../overlay/lima/ui/recipe-typical-times.sys.mjs");
-  const { steps, source } = await import("../scripts/recipe_typical_times.mjs");
+  const { steps, source, realTimes, learnsFrom } = await import("../scripts/recipe_typical_times.mjs");
   const set = steps();
   assert.ok(set.length >= 300, `${set.length} steps in the set`);
   assert.ok(set.every(step => step.source === "lima-written" || step.source.startsWith("fixture:")), "every step says where it came from");
-  assert.equal(readFileSync(new URL("../overlay/lima/ui/recipe-typical-times.sys.mjs", import.meta.url), "utf8"), source(set), "the table is up to date");
+  // The real pages give numbers only, and only from the sites that teach: the others are held out.
+  const real = realTimes();
+  const manifest = JSON.parse(readFileSync(new URL("./fixtures/recipes/real-sites.json", import.meta.url), "utf8"));
+  const site = new Map(manifest.recipes.map(recipe => [recipe.id, recipe.site]));
+  assert.ok(real.length >= 100 && real.every(([id, cue, minutes]) => learnsFrom(site.get(id)) && typeof cue === "string" && minutes > 0), "learned from the teaching sites only");
+  assert.ok(manifest.recipes.some(recipe => !learnsFrom(recipe.site)), "some sites are held out");
+  assert.equal(readFileSync(new URL("../overlay/lima/ui/recipe-typical-times.sys.mjs", import.meta.url), "utf8"), source(set, real), "the table is up to date");
   assert.equal(timeCue("Cook the onion until soft and translucent."), "translucent");
   assert.equal(timeCue("Bake until golden."), "golden-bake");
   const onion = typicalTimer("Cook the onion until soft and translucent.");
@@ -230,7 +243,8 @@ test("steps without a time get a typical one from the test set of recipe steps",
   assert.equal(typicalTimer("Simmer for 20 minutes."), null, "a step that gives a time keeps its own");
   assert.equal(typicalTimer("Serve with lemon wedges."), null, "no cue, no guess");
   const timeline = recipeTimeline({ steps: [{ text: "Cook the onion until soft and translucent." }, { text: "Serve with lemon wedges." }] });
-  assert.equal(timeline.entries[0].duration, Math.round((onion.minutes + (onion.max ?? onion.minutes)) / 2), "the timeline uses the typical time");
+  // A wait a recipe leaves untimed is likely a short one: the timeline takes the low end of the typical times.
+  assert.equal(timeline.entries[0].duration, Math.round(TYPICAL_TIMES.translucent.low), "the timeline uses the typical time");
 });
 
 test("how long a recipe keeps is never a timer or part of its time", () => {

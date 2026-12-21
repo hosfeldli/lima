@@ -256,9 +256,14 @@ export function scanPage(doc, { url = "" } = {}) {
       const heading = name.match(HEADING);
       if (heading) { push("heading", blockText(node), { level: Number(heading[1]), hint }); return; }
       if (name === "li" || name === "tr") {
-        const parent = node.parentNode;
+        let parent = node.parentNode;
+        // A table row is one line, its cells side by side ("115 | g | flour"); a row of header cells heads the rows under it.
+        const cells = name === "tr" ? [...children(node)].filter(cell => ["td", "th"].includes(tag(cell))) : [];
+        if (cells.length && cells.every(cell => tag(cell) === "th") && !YIELD_LINE.test(oneLine(blockText(node)))) { push("heading", cells.map(cell => blockText(cell)).join(" "), { level: 7, hint }); return; }
+        // Rows in a table's head and body are one list.
+        if (name === "tr" && ["thead", "tbody", "tfoot"].includes(tag(parent)) && parent.parentNode) parent = parent.parentNode;
         if (parent && !lists.has(parent)) lists.set(parent, ++listId);
-        push("item", name === "tr" ? [...children(node)].map(cell => blockText(cell)).join(" ") : blockText(node).replace(/\n+/g, " "),
+        push("item", name === "tr" ? cells.map(cell => blockText(cell).replace(/\s+/g, " ").trim()).filter(Boolean).join(" ") : blockText(node).replace(/\n+/g, " "),
           { list: lists.get(parent) ?? ++listId, ordered: tag(parent) === "ol", hint });
         return;
       }
@@ -278,13 +283,35 @@ export function scanPage(doc, { url = "" } = {}) {
         return;
       }
     }
-    for (const child of children(node)) if (isElement(child)) walk(child, hint, skip, depth + 1);
+    // Text set straight in a block beside other blocks ("<div><strong>Prepare:</strong> Heat the
+    // oven…<p>Add the onion…</p></div>") is a paragraph of its own.
+    let loose = [];
+    const flush = () => {
+      if (!skip && loose.length) {
+        const text = loose.map(child => blockText(child)).join("");
+        // A bold line on its own ("<strong>Before you start</strong>") heads what follows.
+        const shown = loose.filter(child => (isElement(child) && tag(child) !== "br") || (!isElement(child) && (child.nodeValue ?? "").trim()));
+        if (shown.length === 1 && ["strong", "b"].includes(tag(shown[0])) && oneLine(text).length <= 40 && oneLine(text).length >= 3) push("heading", text, { level: 7, hint });
+        else if (text.trim().length > 20) push("para", text, { hint, para: ++listId });
+      }
+      loose = [];
+    };
+    for (const child of children(node)) {
+      if (isElement(child) && (BLOCK_TAGS.has(tag(child)) || HEADING.test(tag(child)) || hasBlockChild(child))) { flush(); walk(child, hint, skip, depth + 1); }
+      else if (isElement(child) && ["script", "head", "title", "meta", "style"].includes(tag(child))) walk(child, hint, skip, depth + 1);
+      else if (child.nodeType === 3 || isElement(child)) loose.push(child);
+    }
+    flush();
   };
   if (root) walk(root, "", false, 0);
   return page;
 }
 
 /* ---------- The page's own sections ---------- */
+
+// "Pain naturel time table", "Baking schedule", "Recipe summary".
+const SUMMARY_HEAD = /^[^.]{0,40}\b(time ?table|schedule|summary|at a glance|overview)$/i;
+const YIELD_LINE = /^(makes|serves|yields?|servings?|portions?)\b[^.]{0,30}\d|^\d+\s*(servings|portions|people)$/i;
 
 const looksLikeIngredient = text => text.length <= 160 && (AMOUNT_START.test(text) || UNIT_WORD.test(text.split(/[,(]/)[0])) && !/[.!?]\s+\S+.*[.!?]$/.test(text);
 const looksLikeStep = text => text.length >= 12 && COOKING_VERB.test(text);
@@ -360,7 +387,17 @@ function readSection(blocks, headIndex, kind, title, part = "") {
     }
     if (kind === "ingredients") {
       // An introduction ("You'll need a large pot.") isn't an ingredient.
-      if (block.type === "para" && !looksLikeIngredient(text) && text.length > 60) continue;
+      // "Serves 6-8", "makes 1 loaf": how much it makes, not what goes in.
+      if (YIELD_LINE.test(text)) continue;
+      // The method written straight after the list, with no heading of its own, ends it.
+      if (block.type === "para" && !looksLikeIngredient(text) && text.length > 60) {
+        if (out.length >= 2 && looksLikeStep(text)) {
+          // Its bold first line ("Making the poolish") goes with it.
+          if (blocks[i - 1]?.para != null && blocks[i - 1].para === block.para && out.at(-1)?.text === blocks[i - 1].text) out.pop();
+          break;
+        }
+        continue;
+      }
       out.push({ text, group: name || part });
     } else if (open) open.text = `${open.text} ${text}`.trim();
     else out.push({ text, section: name || part, ...(block.type === "para" ? { para: true } : {}) });
@@ -384,8 +421,10 @@ function paragraphSteps(blocks, start, title) {
   for (let i = start; i < blocks.length && out.length < 60; i++) {
     const block = blocks[i];
     if (block.type === "heading") {
-      if (knownHead(block.text) || block.level <= 1) break;
+      if (knownHead(block.text) || block.level <= 1 || (out.length && SUMMARY_HEAD.test(block.text))) break;
+      // A new part ("Day 3") goes on with the method, whatever came between.
       section = sectionName(block.text, title);
+      misses = 0;
       continue;
     }
     // A short list among the paragraphs ("Fold", "Refrigerate 30 minutes") is a recap, not more steps.
@@ -396,8 +435,12 @@ function paragraphSteps(blocks, start, title) {
     }
     const lines = [block.text];
     while (blocks[i + 1]?.type === "para" && blocks[i + 1].para === block.para) lines.push(blocks[++i].text);
+    // A time table or summary after the method repeats it.
+    if (out.length && SUMMARY_HEAD.test(lines[0])) break;
     if (lines.length > 1 && lines[0].length <= 50 && !/[.!?]$/.test(lines[0]) && !looksLikeStep(lines[0])) section = sectionName(lines.shift(), title);
     const text = lines.join(" ").trim();
+    // "Also see the complete time table at the bottom of the page": a pointer, the method goes on.
+    if (out.length && text.length <= 120 && /^\W*(also )?(see|watch|check out|click|find)\b/i.test(text)) continue;
     if (text.length < 12 || !COOKING_PROSE.test(text)) {
       if (out.length && ++misses >= 2) break;
       continue;

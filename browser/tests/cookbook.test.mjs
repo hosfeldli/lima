@@ -5,7 +5,7 @@ import { CHAPTERS, FIRST_PAGE, chapterOf, contents, cookSequence, cookingNow, dr
   recipeId, recordFromNote, recordFromRecipe, runKey, searchRecipes, spreadOf, spreads } from "../overlay/lima/ui/cookbook.sys.mjs";
 import { DRAWINGS, DRAWING_IDS, drawing } from "../overlay/lima/ui/cookbook-drawings.sys.mjs";
 import { bakingTips, gramsOf, isBaking, stepHints, weighIngredient } from "../overlay/lima/ui/recipe-tips.sys.mjs";
-import { parseIngredient, recipeFrom, recipeMarkdown } from "../overlay/lima/ui/recipe.sys.mjs";
+import { parseIngredient, recipeFrom, recipeMarkdown, scaleIngredient } from "../overlay/lima/ui/recipe.sys.mjs";
 import { detectRecipe } from "../overlay/lima/ui/recipe-detect.sys.mjs";
 import { parseHTML } from "./mini-dom.mjs";
 
@@ -153,13 +153,18 @@ test("weights over cups: a cup of flour reads as grams", () => {
   assert.deepEqual([Math.round(flour.quantity), flour.unit, flour.weighed], [313, "g", true]);
   assert.equal(weighIngredient(parseIngredient("1 tsp baking powder")).unit, "tsp", "a spoonful stays a spoonful");
   assert.equal(weighIngredient(parseIngredient("1 cup milk")).unit, "g", "milk is weighed too");
+  assert.equal(weighIngredient(parseIngredient("1 cup (200 g) packed brown sugar")).quantity, 200, "the page's grams over the table's");
+  assert.equal(scaleIngredient(parseIngredient("1 cup (200 g) sugar"), 2).grams, 400, "scaled with the rest");
 });
 
 test("baking tips sit beside the step they apply to", () => {
   const pie = page("jsonld-heading-steps.html", "sections/");
   assert.ok(isBaking(pie));
   const kinds = index => bakingTips(pie, index).map(tip => tip.kind);
-  assert.deepEqual(kinds(0), ["weigh", "butter"], "the flour step: weigh the cups, keep the butter cold");
+  // The page gives "2 1/2 cups (315 g) flour": no weighing tip, it says so already.
+  assert.deepEqual(kinds(0), ["butter"], "the flour step: keep the butter cold");
+  const cups = { ...pie, ingredients: pie.ingredients.map(item => ({ ...item, grams: undefined })) };
+  assert.equal(bakingTips(cups, 0)[0].kind, "weigh", "cups alone: weigh them");
   assert.ok(kinds(2).includes("rest"), "chilling the dough: why it rests");
   assert.ok(kinds(5).includes("oven"), "the bake: oven notes");
   assert.match(bakingTips(pie, 5).find(tip => tip.kind === "oven").text, /425°F is 220°C; with a fan, set 200°C/);

@@ -62,6 +62,8 @@ export function gramsOf(ingredient) {
 /** In grams when it can be weighed (cups of flour, sticks of butter as
  * volume), else in metric; spoons of a little something stay spoons. */
 export function weighIngredient(ingredient) {
+  // The page's own weight ("1 cup (200 g) sugar") over Lima's table.
+  if (ingredient?.grams > 0) return { ...ingredient, quantity: ingredient.grams, max: null, unit: "g", kind: "weight", weighed: true };
   const weight = gramsOf(ingredient);
   // A teaspoon of baking powder is better measured than weighed at home.
   if (weight && (weight.max ?? weight.grams) >= 15) {
@@ -84,7 +86,10 @@ export function isBaking(recipe) {
 
 /** "350°F" ↔ "175°C", and a fan oven's setting. */
 function ovenTemperature(text) {
-  const match = String(text).match(/(\d{3})\s*(?:°|º|degrees?)\s*([FC])\b|(\d{3})\s*([FC])\b(?=[\s,.;)])/i);
+  // "…a thermometer registers 205°F": the bake's inside, not the oven.
+  const match = [...String(text).matchAll(/(\d{3})\s*(?:°|º|˚|degrees?)\s*([FC])\b|(\d{3})\s*([FC])\b(?=[\s,.;)])/gi)]
+    .find(found => !/\b(registers?|reads?|reaches|internal(ly)?|temperature of|thermometer)\b[^.;]{0,25}$/i.test(String(text).slice(Math.max(0, found.index - 60), found.index))
+      && !/\b(griddle|skillet|frying pan|fryer|deep[- ]fry|oil|waffle iron)\b[^.;]{0,30}$/i.test(String(text).slice(Math.max(0, found.index - 50), found.index)));
   if (!match) return null;
   const value = Number(match[1] ?? match[3]);
   const scale = (match[2] ?? match[4]).toUpperCase();
@@ -99,38 +104,54 @@ function ovenTemperature(text) {
 export function bakingTips(recipe, index) {
   const step = recipe?.steps?.[index];
   const text = String(step?.text ?? "");
-  if (!step || !(isBaking(recipe) || /\b(oven|bake|dough|pastry)\b/i.test(text))) return [];
+  if (!step) return [];
   const ingredients = (recipe.ingredients ?? []).filter(item => item.kind !== "group");
   const tips = [];
   const add = (kind, title, line) => { if (!tips.some(tip => tip.kind === kind)) tips.push({ kind, title, text: line }); };
+  // Weighing helps a syrup's cup of sugar as much as a cake's; the rest is for baking.
+  const baking = isBaking(recipe) || /\b(oven|bake|dough|pastry)\b/i.test(text);
 
   // Weights over cups: the cup measures this step uses.
   for (const item of ingredients) {
     const noun = String(item.name ?? "").toLowerCase().split(/[,(]/)[0].trim().split(/\s+/).at(-1);
-    if (item.unit !== "cup" || !noun || noun.length < 3 || !new RegExp(`\\b${noun.replace(/s$/, "")}`, "i").test(text)) continue;
+    // A page that gives the weight already says it.
+    if (item.unit !== "cup" || item.grams || !noun || noun.length < 3 || !new RegExp(`\\b${noun.replace(/s$/, "")}`, "i").test(text)) continue;
+    // Outside baking, only what a syrup or a sauce is exact about: sugar and flour, not a salad's walnuts.
+    if (!baking && !/\b(sugar|flour)\b/i.test(item.name ?? "")) continue;
     const weight = gramsOf(item);
     if (!weight) continue;
     const grams = Math.round(weight.grams / 5) * 5;
-    add("weigh", "Weigh it", `${formatQuantity(item.quantity)} cup${item.quantity > 1 ? "s" : ""} of ${item.name} is about ${grams} g. A scooped cup can weigh a fifth more, so weighing keeps the bake even.`);
+    add("weigh", "Weigh it", `${formatQuantity(item.quantity)} cup${item.quantity > 1 ? "s" : ""} of ${item.name} is about ${grams} g. A scooped cup can weigh a fifth more, so weighing keeps ${baking ? "the bake" : "it"} even.`);
     break;
   }
-  const oven = ovenTemperature(text);
+  if (!baking) return tips;
+  // An oven heated for a step that is optional ("Optional: crisp under the broiler…") or a griddle's
+  // temperature ("preheat an electric griddle to 350°F") isn't the recipe's oven.
+  const oven = /^\W*optional\b/i.test(text) ? null : ovenTemperature(text);
   if (oven && /\b(preheat|heat|oven|bake)\b/i.test(text)) {
     const other = oven.written === "F" ? `${oven.celsius}°C` : `${oven.fahrenheit}°F`;
     add("oven", "Oven", `${oven.written === "F" ? `${oven.fahrenheit}°F` : `${oven.celsius}°C`} is ${other}; with a fan, set ${oven.fan}°C. Give the oven a full 20 minutes to heat, and bake on the middle shelf.`);
-  } else if (/\b(preheat|heat the oven)\b/i.test(text)) {
+  } else if (/\b(pre-?heat|heat) (the |your )?oven\b|\bpre-?heat\b(?![^.;]{0,50}\b(griddle|skillet|pan|grill|oil|waffle iron|broiler))/i.test(text) && !/^\W*optional\b/i.test(text)) {
     add("oven", "Oven", "Give the oven a full 20 minutes to heat; most ovens say they're ready before the walls are hot.");
   }
-  if (/\b(rise|rises|proof|prove|doubled?)\b/i.test(text) && !/\bsurprise\b/i.test(text)) {
+  // Rising is a yeasted dough's ("until doubled", "puffy", "bulk"); a cake rising in the oven or
+  // eggs doubling in volume isn't proofing.
+  // Sourdough discard beside baking soda flavours cookies; it doesn't raise them.
+  const chemical = ingredients.some(item => /\bbaking (powder|soda)|bicarbonate/i.test(item.text ?? ""));
+  const yeasted = ingredients.some(item => /\b(yeast|sourdough|starter|levain|leaven)\b/i.test(item.text ?? "") && !(chemical && /\bdiscard\b/i.test(item.text ?? "")));
+  if (yeasted && /\b(rise[sn]?|rising|proof(s|ed|ing)?|prove[sd]?|proving|doubled?|puffy|bulk|ferment\w*)\b/i.test(text)) {
     add("proof", "Rising", "Somewhere warm (24–27°C, 75–80°F) speeds it up and a cool kitchen slows it: go by the dough, not the clock. It's ready when a floured finger leaves a dent that fills back slowly.");
   }
-  if (/\b(rest|chill|refrigerate|wrap)\b/i.test(text) && /\b(dough|pastry|crust|discs?)\b/i.test(text)) {
+  // Cooling a bake: before slicing, or on a rack or in its pan ("Let the cake cool completely").
+  if (/\b(cool|cooling)\b/i.test(text) && (/\b(slic|cut|serv|before)\w*/i.test(text) || /\bcool(ing|s)?\b[^.;]{0,40}\b(completely|fully|(wire )?racks?|in the pan|in (the |its )?tin)\b|\b(racks?|pan) to cool\b|\b(cake|loaf|loaves|bread|cheesecake|pie|tart)\b[^.;]{0,30}\bcool\b/i.test(text)) &&
+    // …not a crust cooled for its filling ("Cool on a rack while preparing the filling").
+    !/\bwhile (you )?(prepar|mak)\w*|\bbefore (filling|adding the filling)\b/i.test(text)) {
+    add("cool", "Cooling", "Let it cool fully before slicing: the crumb is still setting, and a warm cut turns gummy.");
+  }
+  if (/\b(rest|chill|refrigerate|wrap|fridge|autolyse)\b/i.test(text) && /\b(dough|pastry|crust|discs?|disks?|galette|tart shell|autolyse)\b/i.test(text)) {
     add("rest", "Resting", "Resting relaxes the gluten and firms the butter, so the dough rolls out without shrinking back.");
   } else if (/\b(rest|stand)\b/i.test(text) && /\bbatter\b/i.test(text)) {
     add("rest", "Resting", "A rested batter lets the flour soak up the liquid: thicker, more even pancakes and crêpes.");
-  }
-  if (/\b(cool|cooling)\b/i.test(text) && /\b(slic|cut|serv|before)\w*/i.test(text)) {
-    add("cool", "Cooling", "Let it cool fully before slicing: the crumb is still setting, and a warm cut turns gummy.");
   }
   if (/\b(skewer|toothpick|cake tester)\b|\bspring(s)? back\b|\buntil golden\b/i.test(text) && /\bbake\b/i.test(text)) {
     add("doneness", "Checking", "Start checking 5 minutes before the shortest time; ovens run hot or cool.");
@@ -146,7 +167,10 @@ export function bakingTips(recipe, index) {
   if (/\b(eggs?)\b/i.test(text) && /\b(beat|whisk|add)\b/i.test(text) && /\b(cake|batter|creamed|butter)\b/i.test(text)) {
     add("eggs", "Eggs", "Room-temperature eggs mix in smoothly; 5 minutes in warm water takes the chill off.");
   }
-  if (/\b(yeast)\b/i.test(text) && /\b(warm|lukewarm|tepid)\b/i.test(text)) {
+  // Yeast into a warm liquid ("Sprinkle the yeast over the warm water"): not yeast mixed into the flour.
+  const yeastSentence = text.split(/(?<=[.!?;])\s+|,?\s+then\s+/).find(sentence => /\byeast\b/i.test(sentence)) ?? "";
+  const warmLiquid = /\b(warm|lukewarm|tepid)\b/i.test(text) || ingredients.some(item => /\b(warm|lukewarm|tepid)\b/i.test(item.text ?? "") && /\b(water|milk)\b/i.test(item.name ?? "") && /\b(water|milk)\b/i.test(text));
+  if (yeastSentence && !/\bflour\b/i.test(yeastSentence) && warmLiquid) {
     add("yeast", "Yeast", "Warm means about 38°C (100°F), comfortable on your wrist. Much hotter and the yeast dies.");
   }
   if (/\b(combine|fold|stir|mix)\b/i.test(text) && /\b(wet|dry)\b/i.test(text) && ingredients.some(item => /\bbaking (powder|soda)|bicarbonate/i.test(item.name ?? ""))) {
@@ -158,6 +182,35 @@ export function bakingTips(recipe, index) {
 /* ---------- Hints at each step ---------- */
 
 const UNTIL = /\buntil\s+([^.;]{3,70})/i;
+// A step that only stores or serves: nothing more to cook.
+const STORE_OR_SERVE = /^\W*(store|storage|serve|to serve|enjoy|leftovers?|refrigerate (leftovers|in an airtight)|keep)\b/i;
+// The next step goes on from the wait: "Remove the dough from the fridge", "Once risen…".
+const CARRIES_ON = /^\W*(\p{L}+:\s*)?(after|once|when|remove|take|turn (it |the \p{L}+ )?out|unwrap|unmold|uncover|roll (it |the \p{L}+ )?out|punch|deflate|drain|transfer the (chilled|risen|rested|baked|cooled))\b|^[^.;]{0,40}\b(cooled|chilled|risen|rested|baked|proofed)\b/iu;
+// "While the cake is baking, make the toffee sauce", "Meanwhile, for the frosting:", "While cioppino simmers, mix…".
+const SIDE_TASK = /^\W*((?:meanwhile|in the meantime|while (?:the |your )?[\p{L} ]{2,30}?(?:is |are )?(?:bak|cool|chill|simmer|rest|ris|rais|prov|proof|roast|set)\w*)[,:]?\s+)((?:make|prepare|start|whisk up|mix up|for) (?:the |your )?[\p{L} -]{3,30}?)(?=[:.,;]|\s+by\b|$)/iu;
+// What a bake or a dough is called, to see one part use another's.
+const PRODUCT = /\b(cakes?|cheesecakes?|cookies?|dough|crusts?|pastry|pies?|tarts?|breads?|loaf|loaves|rolls?|buns?|sponge|base|shells?|layers?|roast|stew|beef|pork|lamb|chicken|meat|custard|meringue|macarons?|croissants?|bagels?|baklava|pavlova|brioche|babka|stollen|ham|poolish|levain|starter|broth)\b/giu;
+// A part that carries on with the same thing ("Shape the dough", "Bake", "Assemble the trifle", "Second rise").
+const PHASE = /^(to |and )?(assembl|bak|shap|proof|prov|ris|rais|scor|finish|serv|divid|lamin|slow|brown|fry|second|final|bulk|roll|cut|decorat|braise|stretch|fold|portion|cook)\w*/i;
+const nounsOf = text => new Set([...String(text ?? "").matchAll(PRODUCT)].map(match => match[1].toLowerCase().replace(/^(loaves)$/, "loaf").replace(/(es|s)$/, "")));
+/** Whether `part` needs `mine` done first: it carries on with it, or its first step uses what `mine` makes
+ * ("Pour the syrup over the cake"), not counting "while the stew simmers" or serving. */
+function needsPart(steps, part, mine) {
+  if (!mine) return false;
+  const name = partLabel(part.name);
+  if (PHASE.test(name) || /\band assembl/i.test(name)) return true;
+  const own = nounsOf(name);
+  const shared = [...nounsOf(partLabel(mine.name))].some(noun => own.has(noun));
+  if (shared) return true;
+  const made = new Set([...nounsOf(`${mine.name} ${mine.steps.map(at => steps[at]?.text ?? "").join(" ")}`)].filter(noun => !own.has(noun)));
+  const first = String(steps[part.steps[0]]?.text ?? "").split(/(?<=[.!?;])\s+/).filter(sentence => !/^\W*(meanwhile|while|as)\b/i.test(sentence) && !/\b(serve|ladle)\b/i.test(sentence));
+  return first.some(sentence => [...nounsOf(sentence)].some(noun => made.has(noun)));
+}
+/** "Chill the dough." then "Roll out the dough": the next step works on what waited. */
+const waitsOn = (next, text) => {
+  const waited = nounsOf(String(text ?? "").split(/(?<=[.!?;])\s+/).filter(sentence => stepTimers(sentence).length || /\b(chill|rest|rise|cool|refrigerate|freeze|bake)\b/i.test(sentence)).join(" "));
+  return [...nounsOf(String(next ?? "").split(/(?<=[.!?;])\s+/)[0])].some(noun => waited.has(noun));
+};
 
 /** Hints for step `index` in Cook along: [{ kind, text }], at most three.
  * `sequence` is the order steps are cooked in (parts can be reordered);
@@ -170,16 +223,35 @@ export function stepHints(recipe, index, { sequence = null, done = [] } = {}) {
   const order = sequence ?? steps.map((_, at) => at);
   const position = order.indexOf(index);
   const hints = [];
-  // Hands-off time: what to start while it waits (another part's first step).
-  const timers = Array.isArray(step.timers) ? step.timers : stepTimers(text);
-  const typical = timers.length ? null : typicalTimer(text);
-  const wait = timers.filter(timer => timer.passive).reduce((sum, timer) => sum + (timer.upTo ? timer.minutes : timer.max ?? timer.minutes), 0) || (typical?.passive ? (typical.max ?? typical.minutes) : 0);
+  // Hands-off time: what to start while it waits (another part's first step). The wait is the
+  // least the step asks for, never an optional one ("rest it overnight if you like"), one done
+  // alongside, or a storage note's ("keeps up to 3 days").
+  const timers = (Array.isArray(step.timers) ? step.timers : stepTimers(text)).filter(timer => !timer.optional && !timer.alongside);
+  const typical = (Array.isArray(step.timers) ? step.timers : stepTimers(text)).length ? null : typicalTimer(text, undefined, { next: steps[index + 1]?.text });
+  const simmers = /\bcover\w*\b[^.;]{0,40}\b(simmer|braise|cook)|\b(simmer|braise)\w*[^.;]{0,20}\bcovered\b/i.test(text);
+  const wait = timers.filter(timer => timer.passive || (simmers && timer.minutes >= 20)).reduce((sum, timer) => sum + timer.minutes, 0) || (typical?.passive ? typical.minutes : 0);
+  const lastWork = order.findLast(at => !STORE_OR_SERVE.test(String(steps[at]?.text ?? "")));
   if (wait >= 10) {
     const parts = recipeParts(recipe);
     const mine = parts.find(part => part.steps.includes(index));
-    const next = parts.find(part => part !== mine && part.name && part.steps.some(at => !done.includes(at) && order.indexOf(at) > position));
+    // Another part only once this one is done with until the wait ends: the waiting step is its last,
+    // or the next of its steps carries on from the wait ("Remove the dough from the fridge…").
+    // (A step of its own that is done "Meanwhile" doesn't count.)
+    const after = mine?.steps.find(at => order.indexOf(at) > position && !/^\W*(meanwhile|in the meantime|while)\b/i.test(String(steps[at]?.text ?? "")));
+    // A wait of half an hour or more leaves time for another part whatever this one has left.
+    const free = after == null || wait >= 30 || CARRIES_ON.test(String(steps[after]?.text ?? "")) || waitsOn(steps[after]?.text, text);
+    // …and never a part this step or one before it already uses ("brush Toffee Glaze all over the cake").
+    const used = part => order.slice(0, position + 1).some(at => new RegExp(`\\b${partLabel(part.name).replace(/[^\p{L}\d ]/gu, "").trim().replace(/\s+/g, "\\s+")}\\b`, "iu").test(String(steps[at]?.text ?? "")));
+    const later = part => part !== mine && part.name && part.steps.some(at => !done.includes(at) && order.indexOf(at) > position) && !needsPart(steps, part, mine) && !used(part);
+    // A part the page itself makes "while the pavlovas are in the oven" goes now, whatever is left of this one.
+    const meant = part => /\bwhile (the |it |they |your )?[\p{L} ]{0,30}?\b(is |are )?(in the oven|bak\w*|chill\w*|cool\w*|ris\w*|rest\w*|simmer\w*|roast\w*|proof\w*)/iu.test(String(steps[part.steps[0]]?.text ?? ""));
+    const next = parts.find(part => later(part) && (free || meant(part)));
+    // A part the page makes later "while the cake bakes" ("While the cake is baking, make the toffee sauce").
+    const side = !next && free && order.slice(position + 1).find(at => SIDE_TASK.test(String(steps[at]?.text ?? "")) && !done.includes(at));
     if (next) hints.push({ kind: "meanwhile", text: `While this waits, you could start the ${partLabel(next.name).toLowerCase()} (step ${order.indexOf(next.steps.find(at => !done.includes(at))) + 1}).` });
-    else hints.push({ kind: "meanwhile", text: "Hands-off: Lima rings when it's time, so you can tidy up or get the next step ready." });
+    else if (side != null && side !== false) hints.push({ kind: "meanwhile", text: `While this waits, you could ${String(steps[side].text).match(SIDE_TASK)[2].toLowerCase()} (step ${order.indexOf(side) + 1}).` });
+    // "Lima rings when it's time": for a wait you'd stay near, not a night in the fridge, and only with more to do after it.
+    else if (wait >= 20 && wait < 360 && !/\bovernight\b/i.test(text) && lastWork != null && order.indexOf(lastWork) > position) hints.push({ kind: "meanwhile", text: "Hands-off: Lima rings when it's time, so you can tidy up or get the next step ready." });
   }
   // What to look for.
   const until = text.match(UNTIL)?.[1]?.replace(/\s*,.*$/, "").trim();
