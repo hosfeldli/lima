@@ -8,21 +8,28 @@ The tier depends on what the resolution changed, not on which rung made it:
   B  commits rewritten outside the protected paths, every gate passes:
      beta feed first, everyone after 48 hours
   C  a rewritten commit touches a protected path or has no intent test, a
-     Lima commit disappeared, the
-     agent changed more than the line limit, or a gate still fails: waits for
-     the owner's approval
+     Lima commit disappeared, the coding agent (rung 4) resolved anything,
+     or a gate still fails: waits for the owner's approval
+
+The one exception to "not which rung": anything the coding agent wrote goes
+to the owner as a pull request, however small, so a report with "agentUsed"
+is always tier C.
 
   tier.py range-diff <file> [--failed]  list the commits a `git range-diff` rewrote
                                 (--failed: the comparison itself failed; tier C)
-  tier.py report <rewritten.json> <report.json>  run in the lima-gecko checkout:
-                                add each commit's files (renames count both
-                                sides) and intent test
-  tier.py decide <report.json>  print the tier and its reasons as JSON
+  tier.py report <rewritten.json> <report.json> [--resolution <resolve.json>]
+                                run in the lima-gecko checkout: add each
+                                commit's files (renames count both sides) and
+                                intent test; with upkeep_resolve.py's report,
+                                also the agent's use and a merge's resolved files
+  tier.py decide <report.json> [--agent]  print the tier and its reasons as JSON
+                                (--agent: the result came from the agent job;
+                                tier C whatever the report says)
 
 The report upkeep.yml writes:
   {"rewritten": [{"commit": "...", "files": ["..."], "intentTest": true}],
-   "dropped": [], "agentChangedLines": 0, "gatesPassed": true,
-   "comparisonFailed": false}
+   "dropped": [], "agentUsed": false, "agentChangedLines": 0,
+   "gatesPassed": true, "comparisonFailed": false}
 A commit may carry "subject"; the mechanical "Record Firefox tag <tag>" commit
 is not a rewrite when it changes exactly browser/lima/firefox-tag.
 """
@@ -69,7 +76,7 @@ def changed_files(commit, cwd=None):
     return parse_name_status(out)
 
 
-def build_report(rewritten, cwd=None):
+def build_report(rewritten, cwd=None, resolution=None):
     commits, mechanical = [], []
     for sha in rewritten.get("rewritten", []):
         body = git(["show", "-s", "--format=%B", sha], cwd)
@@ -77,8 +84,17 @@ def build_report(rewritten, cwd=None):
                  "files": changed_files(sha, cwd),
                  "intentTest": "Intent-Test:" in body or "Zen-Group:" in body}
         (mechanical if is_mechanical(entry) else commits).append(entry)
+    resolution = resolution or {}
+    if resolution.get("mode") == "merge":
+        # range-diff skips merge commits, so a merge's conflict fixes would
+        # otherwise read as "nothing rewritten": count each fixed file.
+        files = sorted({entry["path"] for stop in resolution.get("stops", []) for entry in stop.get("files", [])})
+        if files:
+            commits.append({"commit": "merge-resolution", "subject": f"Merge Firefox {resolution.get('tag', '')}",
+                            "files": files, "intentTest": True})
     return {"rewritten": commits, "mechanical": mechanical, "dropped": rewritten.get("dropped", []),
-            "agentChangedLines": 0, "gatesPassed": True,
+            "agentUsed": bool(resolution.get("agentUsed")),
+            "agentChangedLines": int(resolution.get("agentChangedLines", 0)), "gatesPassed": True,
             "comparisonFailed": bool(rewritten.get("comparisonFailed"))}
 
 
@@ -157,6 +173,8 @@ def decide(report, patterns):
             reasons.append(f"{commit['commit'][:12]} touches protected paths: {', '.join(sorted(hits))}")
         if not commit.get("intentTest", False):
             reasons.append(f"{commit['commit'][:12]} has no intent test")
+    if report.get("agentUsed"):
+        reasons.append("the coding agent (rung 4) resolved conflicts; its work always waits for the owner")
     if report.get("agentChangedLines", 0) > AGENT_LINE_LIMIT:
         reasons.append(f"the agent changed {report['agentChangedLines']} lines (limit {AGENT_LINE_LIMIT})")
     if reasons:
@@ -171,12 +189,21 @@ def decide(report, patterns):
 def main(argv):
     args = argv[1:]
     failed = "--failed" in args
-    args = [a for a in args if a != "--failed"]
+    agent = "--agent" in args
+    resolution = None
+    if "--resolution" in args:
+        at = args.index("--resolution")
+        if at + 1 >= len(args):
+            sys.exit(__doc__)
+        resolution = json.loads(Path(args[at + 1]).read_text())
+        del args[at:at + 2]
+    args = [a for a in args if a not in ("--failed", "--agent")]
     if not args or args[0] not in ("range-diff", "decide", "report") or \
-            len(args) != (3 if args[0] == "report" else 2) or (failed and args[0] != "range-diff"):
+            len(args) != (3 if args[0] == "report" else 2) or (failed and args[0] != "range-diff") or \
+            (agent and args[0] != "decide") or (resolution is not None and args[0] != "report"):
         sys.exit(__doc__)
     if args[0] == "report":
-        report = build_report(json.loads(Path(args[1]).read_text()))
+        report = build_report(json.loads(Path(args[1]).read_text()), resolution=resolution)
         Path(args[2]).write_text(json.dumps(report, indent=2))
         return
     text = Path(args[1]).read_text()
@@ -184,7 +211,10 @@ def main(argv):
         rewritten, dropped = rewritten_by_range_diff("" if failed else text)
         print(json.dumps({"rewritten": rewritten, "dropped": dropped, "comparisonFailed": failed}, indent=2))
         return
-    print(json.dumps(decide(json.loads(text), load_patterns()), indent=2))
+    report = json.loads(text)
+    if agent:
+        report["agentUsed"] = True
+    print(json.dumps(decide(report, load_patterns()), indent=2))
 
 
 if __name__ == "__main__":
