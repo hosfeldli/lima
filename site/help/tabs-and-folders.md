@@ -88,6 +88,9 @@ A row shows at most one small sign at its end, the most important first: a camer
 ## Learned folder suggestions
 With **Learn from how I organize** on, a new tab that looks like ones you usually file shows a small question once its page loads, such as "Move to Development?". Click **Move** to file it; anything else leaves it where it is. Lima never moves a tab by itself, asks about a site at most once a day, and never in a private window.
 
+## Where links open
+With **Learn from how I organize** on, Lima also learns where you read each site: in a Glance you read and close, in Mini Lima, as a full tab, or in one of your folders. When a page from that site opens somewhere else, a chip at the end of the address field asks, such as **Glance?**, **Mini Lima?** or **Recipes?** (point at it to see why, such as "You usually read example.com in Glance"). Click it to move the page there; **Undo** in the notice puts it back. Choosing it, or opening a Glance as a full tab, teaches Lima too. **Not for This Site** stops it asking about that site. It asks only once it's fairly sure, never in a private window, and never moves a page by itself. Containers keep their own chip (see Containers). Forget a habit from Today's **What Lima learned** card.
+
 ## On battery
 On battery or in Low Power Mode, Lima unloads idle background tabs sooner (the heaviest first, never a call or a page playing sound), pauses Browsing Rewind's page pictures, and says so once (the music notes keep going). Turn it off with **On battery or in Low Power Mode, unload idle tabs sooner and pause page pictures** in Settings → Browsing → Advanced.
 
