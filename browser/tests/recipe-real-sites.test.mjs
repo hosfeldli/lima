@@ -158,7 +158,6 @@ test("the real-site manifest: 100 recipes from 20 or more sites, mostly baking",
 /** Pages Lima doesn't read right yet, and what it gets wrong: they run as todo, so a
  * page that starts passing or a new page that fails shows. Remove an id once it passes. */
 const KNOWN_GAPS = {
-  "bbc-macarons": "timeline 112 min, a cook says 140–245: the cook's low end bakes the three sheets one after another (\"may need batches\"), but the page's own Cook: 14 mins is one bake",
 };
 
 const cached = MANIFEST.recipes.filter(recipe => existsSync(pagePath(recipe)));

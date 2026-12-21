@@ -1169,7 +1169,7 @@
    "steps": 17,
    "statedTotal": null,
    "elapsed": [
-    140,
+    105,
     245
    ],
    "waits": [
@@ -1191,7 +1191,7 @@
     }
    ],
    "keeps": [],
-   "notes": "Times line: 'Prep: 35 mins / Cook: 14 mins'; no total. Three baking sheets may need batches. Ganache 'leave to set until thickened' is untimed. Step 17's 'will improve with an overnight rest in the fridge' is optional and must not count as a required overnight. Syrup steps are by temperature (110C/118C), not time.",
+   "notes": "Times line: 'Prep: 35 mins / Cook: 14 mins'; no total. The page bakes its three sheets in one 14-minute bake and never mentions batches, so the low end is one bake: 35 min prep (the page's own), 30 min rest, 14 min bake, a few minutes' cooling, the ganache setting and filling, about 105 min (corrected Dec 21 on re-reading; it first assumed three bakes in turn). Ganache 'leave to set until thickened' is untimed. Step 17's 'will improve with an overnight rest in the fridge' is optional and must not count as a required overnight. Syrup steps are by temperature (110C/118C), not time.",
    "cook": {
     "yeasted": false,
     "oven": true,
