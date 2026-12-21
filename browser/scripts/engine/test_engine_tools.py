@@ -493,7 +493,10 @@ class VerifySourceBundleTests(unittest.TestCase):
 
     def test_the_lock_has_an_engine_block_and_keeps_zen(self):
         lock = json.loads((ROOT / "browser/lima.lock.json").read_text())
-        self.assertEqual(lock["engine"]["firefoxVersion"], lock["zen"]["firefoxVersion"])
+        # The fork follows Zen's Firefox release; upkeep brings point releases
+        # (162.0 → 162.0.1) after Zen ships them, so only the release must match.
+        major = lambda version: version.split(".")[0]
+        self.assertEqual(major(lock["engine"]["firefoxVersion"]), major(lock["zen"]["firefoxVersion"]))
         self.assertEqual(lock["engine"]["target"], "aarch64-apple-darwin")
 
 

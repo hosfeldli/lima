@@ -10,6 +10,7 @@
     {"module": "LimaCallProtection.sys.mjs", "target": "gBrowser.discardBrowser", "owner": "gBrowser", "members": ["discardBrowser"], "source": "browser/components/tabbrowser/Tabbrowser.sys.mjs"},
     {"module": "LimaCallProtection.sys.mjs", "target": "gBrowser.explicitUnloadTabs", "owner": "gBrowser", "members": ["explicitUnloadTabs"], "source": "browser/components/tabbrowser/Tabbrowser.sys.mjs"},
     {"module": "LimaCallProtection.sys.mjs", "target": "prompt.allow", "owner": "PermissionUI.GeolocationPermissionPrompt.prototype", "members": ["allow"], "source": "browser/modules/PermissionUI.sys.mjs"},
+    {"module": "LimaDocuments.sys.mjs", "target": "gBrowser.removeTab", "owner": "gBrowser", "members": ["removeTab"], "source": "browser/components/tabbrowser/Tabbrowser.sys.mjs"},
     {"module": "LimaCensor.sys.mjs", "target": "gBrowser.updateTitlebar", "owner": "gBrowser", "members": ["updateTitlebar"], "source": "browser/components/tabbrowser/Tabbrowser.sys.mjs"},
     {"module": "LimaContainerPolicy.sys.mjs", "target": "proto.sendLoginDataToChild", "owner": "LoginManagerParent.prototype", "members": ["sendLoginDataToChild"], "source": "toolkit/components/passwordmgr/LoginManagerParent.sys.mjs"},
     {"module": "LimaContainerPolicy.sys.mjs", "target": "proto.doAutocompleteSearch", "owner": "LoginManagerParent.prototype", "members": ["doAutocompleteSearch"], "source": "toolkit/components/passwordmgr/LoginManagerParent.sys.mjs"},
