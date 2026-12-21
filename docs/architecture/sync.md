@@ -17,7 +17,7 @@ The Notebook syncs on its own path (`notebook-sync.md`). Everything else that a 
 ## Transport, pairing and sealing
 
 - Transport: Lima's relay (`sync-relay.md`), not iCloud Drive any more. Each Mac appends sealed records to its own log on the `records` channel; Macs paired through iCloud Drive move on their own and read what's left there until every Mac moved.
-- Pairing: one 26-character code per set of Macs (`notes.sync.enable` or `sync.pair`), and only Macs signed in to the same iCloud account (CloudKit's user record ID, hashed, in the sealed pairing record). The code lives in the encrypted store, sealed to the Secure Enclave key; never the Keychain.
+- Pairing: one 26-character code per set of Macs (`notes.sync.enable` or `sync.pair`). The code is all pairing checks (no iCloud account). The code lives in the encrypted store, sealed to the Secure Enclave key; never the Keychain.
 - Key: HKDF-SHA256(code, salt `Lima Sync v1`, info `lima-records`), separate from the Notebook's key and from the relay's ids and token. Each record is a ChaChaPoly box, length-prefixed. The relay sees sealed bytes, sizes and times.
 - A Mac's first log on the relay, and its log past 4 MB, is every record it knows under a new generation; readers start it again, so a Mac that joins later gets the whole state from any one Mac.
 - Pushed: the relay tells connected Macs a log changed; they pull 0.6 s later.
@@ -74,4 +74,4 @@ node --test browser/tests/sync-kinds.test.mjs                # allow-list, list 
 python3 browser/tests/sync_everything.py build/Lima.app      # two profiles, a local relay, every kind
 ```
 
-**Needs a person:** two physical Macs on one Apple Account, with the helper's iCloud profile (`sync-relay.md`).
+**Needs a person:** two physical Macs pairing through the deployed relay (`sync-relay.md`).

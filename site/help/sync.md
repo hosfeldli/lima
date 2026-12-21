@@ -4,7 +4,7 @@ summary: Your folders, the Shelf, pinned tabs, folder rules, settings, learned h
 ---
 Sync keeps what you set up in Lima the same on each Mac you use. It goes through Lima's own sync server, sealed on your Mac with a code only your Macs know, so the server sees only encrypted data. It can't read your notes, tabs or sign-ins, and it can't tell whose they are.
 
-Only Macs signed in to the same iCloud account can sync. Lima checks this when a Mac joins, without sending your Apple ID anywhere.
+A Mac joins with the code alone, so keep it to yourself: anyone with it could join your Macs. You don't need iCloud, and Lima never asks for your Apple Account.
 
 Sync is off until you turn it on. Press ⌘K and choose **Sync…** (or click **Open Sync…** in Settings → Sync) to open the Sync window:
 1. On your first Mac, click **Turn On Sync**. Lima shows a code.

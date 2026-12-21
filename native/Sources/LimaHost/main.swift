@@ -29,9 +29,6 @@ case "unlock-card-preview":
 case "key-store":
     // In the helper app only: the data key and secrets key's keychain item.
     KeyStoreHelper.run()
-case "icloud-account":
-    // In the helper app only: a hash of this Mac's iCloud account, for pairing (SyncRelay.swift).
-    await ICloudAccountHelper.run()
 case "color-pick":
     ColorPicker.run()
 case "shortcut":

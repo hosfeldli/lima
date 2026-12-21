@@ -75,8 +75,7 @@ struct NotebookSyncSettings: Codable, Equatable, Sendable {
     /// a log still in iCloud Drive, its device id) → generation:offset.
     var cursors: [String: String] = [:]
     var lastPull: Double?
-    /// The code's pairing is on Lima's relay and this Mac's iCloud account
-    /// matched it (SyncRelay.swift).
+    /// The code's pairing is on Lima's relay (SyncRelay.swift).
     var relayPaired = false
     /// This Mac's Notebook log on the relay: its generation and size.
     var generation: String?
@@ -104,7 +103,7 @@ struct NotebookSyncSettings: Codable, Equatable, Sendable {
 }
 
 enum NotebookSyncError: Error, CustomStringConvertible, Equatable {
-    case off, noFolder, needsCode, wrongCode, badCode, tooLarge, noAccount, otherAccount, accountUnchecked(String), relay(String)
+    case off, noFolder, needsCode, wrongCode, badCode, tooLarge, relay(String)
     var description: String {
         switch self {
         case .off: "Sync is off."
@@ -113,9 +112,6 @@ enum NotebookSyncError: Error, CustomStringConvertible, Equatable {
         case .wrongCode: "That code doesn't match the one your other Mac uses."
         case .badCode: "That isn't a sync code. It has 26 letters and numbers."
         case .tooLarge: "That change is too large to sync."
-        case .noAccount: "Sign in to iCloud on this Mac (System Settings → Apple Account) to sync. Only Macs on the same iCloud account sync."
-        case .otherAccount: "That Mac is signed in to another iCloud account. Only Macs on the same iCloud account sync."
-        case .accountUnchecked(let why): "Lima can't check this Mac's iCloud account (\(why)), so it can't pair it yet."
         case .relay(let why): why
         }
     }
@@ -276,7 +272,7 @@ actor NotebookSync {
     private var lastMigration: Date?
     private(set) var migrationProblem: String?
 
-    /// Sync no longer needs iCloud Drive; what can stop pairing is the iCloud account.
+    /// Sync no longer needs iCloud Drive or an iCloud account: only the code.
     var available: Bool { true }
 
     /// Whether `code` opens the iCloud Drive pairing Lima 6.4 and earlier made.
@@ -318,9 +314,9 @@ actor NotebookSync {
 
     /// Pairs this Mac with your others (the same code every kind of sync
     /// uses: RecordSync.swift) without turning the Notebook's sync on.
-    /// Returns the code. A new code makes the pairing on the relay with this
-    /// Mac's iCloud account (hashed, sealed); a typed code joins only when
-    /// this Mac is on the same account. A Mac paired through iCloud Drive
+    /// Returns the code. A new code makes the pairing on the relay (sealed
+    /// with a key from the code); a typed code joins when it opens that
+    /// pairing. A Mac paired through iCloud Drive
     /// (Lima 6.4 and earlier) moves its pairing to the relay with its code.
     func pair(code: String?) async throws -> String {
         var settings = try await settings()
@@ -353,8 +349,7 @@ actor NotebookSync {
 
     private func start(_ code: String) async throws {
         let credentials = try RelayCredentials(code: code)
-        let accounts = try await relay.accountHashes(key: credentials.pairingKey)
-        let sealed = try Self.seal(try JSONEncoder().encode(RelayPairing(accounts: accounts, made: Note.now())), credentials.pairingKey)
+        let sealed = try Self.seal(try JSONEncoder().encode(RelayPairing(made: Note.now())), credentials.pairingKey)
         switch try await Self.relayCall({ try await relay.transport.putPairing(credentials, sealed) }) {
         case .made, .same: return
         case .other: try await join(code, mayStart: false)
@@ -363,7 +358,6 @@ actor NotebookSync {
 
     private func join(_ code: String, mayStart: Bool = true) async throws {
         let credentials = try RelayCredentials(code: code)
-        let accounts = try await relay.accountHashes(key: credentials.pairingKey)
         guard let sealed = try await Self.relayCall({ try await relay.transport.pairing(credentials) }) else {
             // No pairing on the relay for this code: only a code that paired
             // Macs through iCloud Drive may make it there.
@@ -372,12 +366,11 @@ actor NotebookSync {
         }
         guard let plain = try? Self.open(sealed, credentials.pairingKey), let record = try? JSONDecoder().decode(RelayPairing.self, from: plain),
               record.check == RelayPairing.check else { throw NotebookSyncError.wrongCode }
-        guard record.accounts.contains(where: { accounts[$0.key] == $0.value }) else { throw NotebookSyncError.otherAccount }
     }
 
     /// The pairing's code when this Mac is paired. A Mac paired through
     /// iCloud Drive moves to the relay here, at most once a minute until it
-    /// can (no network, no iCloud account).
+    /// can (no network).
     func pairedCode() async throws -> String? {
         let settings = try await settings()
         guard let code = settings.code else { return nil }

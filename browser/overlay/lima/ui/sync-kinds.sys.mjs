@@ -254,8 +254,8 @@ export function parseCookieID(id) {
 /** Plain words for Settings → Sync. */
 export function syncStatusText({ paired = false, available = true, otherMacs = 0, lastPull = null, reachable = true, migrating = false, problem = null } = {}, now = Date.now()) {
   if (migrating) return problem ? `Moving sync to Lima's server: ${problem}` : "Moving sync from iCloud Drive to Lima's server…";
-  if (!available) return "Sign in to iCloud on this Mac to sync between your Macs.";
-  if (!paired) return "Sync is off. Turn it on here, then enter the code on your other Mac (signed in to the same iCloud account).";
+  if (!available) return "Sync isn't available on this Mac right now.";
+  if (!paired) return "Sync is off. Turn it on here, then enter the code on your other Mac.";
   if (!reachable) return "Lima can't reach its sync server right now. Changes wait on this Mac and go when it's back.";
   const macs = otherMacs ? `Syncing with ${otherMacs} other ${otherMacs === 1 ? "Mac" : "Macs"}.` : "On. Enter the code below on your other Mac.";
   if (!lastPull) return macs;

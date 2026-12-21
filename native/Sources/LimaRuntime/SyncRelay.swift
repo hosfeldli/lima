@@ -17,10 +17,8 @@ import LimaProtocol
 //   - the pairing record's key. The records keep their own keys
 //     (NotebookSync.key, RecordSync.key) as before.
 //
-// Pairing also checks that both Macs are signed in to the same iCloud
-// account: the pairing record (sealed) holds a keyed hash of this Mac's
-// CloudKit user record ID, and a Mac whose hash differs can't join. The
-// relay never sees the account or the hash.
+// Pairing needs only the code: a Mac that has it can join, and nothing
+// else (no Apple Account, no iCloud) is checked or sent.
 //
 // While a Lima window is open and your Macs are paired, the runtime keeps
 // one server-sent-events connection to the relay, so changes arrive in about
@@ -67,13 +65,7 @@ struct RelayCredentials: Sendable, Equatable {
 struct RelayPairing: Codable, Equatable, Sendable {
     static let check = "Lima sync pairing v1"
     var check: String = RelayPairing.check
-    /// Keyed hashes of the first Mac's iCloud account, by source ("ck").
-    var accounts: [String: String]
     var made: Double
-
-    static func accountHash(_ identity: String, source: String, key: SymmetricKey) -> String {
-        Data(HMAC<SHA256>.authenticationCode(for: Data("\(source)\u{0}\(identity)".utf8), using: key)).base64EncodedString()
-    }
 }
 
 struct RelayCursor: Sendable, Equatable {
@@ -428,85 +420,17 @@ final class MemoryRelay: RelayTransport, @unchecked Sendable {
     }
 }
 
-// MARK: The iCloud account check
-
-/// Which iCloud account this Mac is signed in to, as a hash only Lima's
-/// pairing compares. Never the Apple ID itself.
-enum ICloudIdentity: Sendable, Equatable {
-    /// A hash of the CloudKit user record ID (the same on every Mac signed
-    /// in to one account, for Lima's container), by source.
-    case account(source: String, hash: String)
-    case signedOut
-    /// This build can't ask (no iCloud entitlement yet), with why.
-    case unavailable(String)
-}
-
-protocol ICloudAccountSource: Sendable {
-    func identity() async -> ICloudIdentity
-}
-
-/// A fixed answer: tests, and test profiles (`LIMA_ICLOUD_ACCOUNT`, which
-/// only a profile with its own key file, `LIMA_KEY_FILE`, may set).
-struct FixedICloudAccount: ICloudAccountSource {
-    let answer: ICloudIdentity
-    init(_ account: String) { answer = .account(source: "test", hash: account) }
-    init(answer: ICloudIdentity) { self.answer = answer }
-    func identity() async -> ICloudIdentity { answer }
-}
-
-/// The real check: Lima's helper app asks CloudKit for this Mac's user
-/// record ID (`lima-helper.app … icloud-account`), which needs the iCloud
-/// entitlement in the helper's provisioning profile.
-struct HelperICloudAccount: ICloudAccountSource {
-    var timeout: TimeInterval = 20
-
-    static func standard(environment: [String: String] = ProcessInfo.processInfo.environment) -> ICloudAccountSource {
-        if environment["LIMA_KEY_FILE"] != nil, let account = environment["LIMA_ICLOUD_ACCOUNT"], !account.isEmpty {
-            return FixedICloudAccount(account)
-        }
-        return HelperICloudAccount()
-    }
-
-    func identity() async -> ICloudIdentity {
-        guard let helper = CodeTrust.helperExecutable else { return .unavailable("this build has no helper app") }
-        guard FileManager.default.fileExists(atPath: CodeTrust.helperBundle + "/Contents/embedded.provisionprofile") else {
-            return .unavailable("this build isn't signed with Lima's provisioning profile")
-        }
-        let timeout = timeout
-        return await withCheckedContinuation { continuation in
-            DispatchQueue.global().async {
-                let process = Process()
-                process.executableURL = URL(fileURLWithPath: helper)
-                process.arguments = ["icloud-account"]
-                let output = Pipe()
-                process.standardOutput = output
-                process.standardError = FileHandle.nullDevice
-                do { try process.run() } catch { continuation.resume(returning: .unavailable("Lima's helper app didn't start")); return }
-                let watchdog = DispatchWorkItem { if process.isRunning { process.terminate() } }
-                DispatchQueue.global().asyncAfter(deadline: .now() + timeout, execute: watchdog)
-                let data = output.fileHandleForReading.readDataToEndOfFile()
-                process.waitUntilExit()
-                watchdog.cancel()
-                let line = data.split(separator: UInt8(ascii: "\n")).last.map { Data($0) } ?? Data()
-                continuation.resume(returning: ICloudAccountHelper.parse(line))
-            }
-        }
-    }
-}
-
 // MARK: The coordinator
 
-/// The relay for this runtime: its transport, the account check, and the
-/// one push connection while your Macs are paired and Lima is open.
+/// The relay for this runtime: its transport and the one push connection
+/// while your Macs are paired and Lima is open.
 actor SyncRelay {
     let transport: RelayTransport
-    let account: ICloudAccountSource
     private var emit: @Sendable (String, JSONValue) -> Void
     private var listening: (group: String, task: Task<Void, Never>)?
 
-    init(transport: RelayTransport, account: ICloudAccountSource, emit: @escaping @Sendable (String, JSONValue) -> Void = { _, _ in }) {
+    init(transport: RelayTransport, emit: @escaping @Sendable (String, JSONValue) -> Void = { _, _ in }) {
         self.transport = transport
-        self.account = account
         self.emit = emit
     }
 
@@ -514,21 +438,12 @@ actor SyncRelay {
     static func standard(environment: [String: String] = ProcessInfo.processInfo.environment,
                          emit: @escaping @Sendable (String, JSONValue) -> Void = { _, _ in }) -> SyncRelay {
         let url = environment["LIMA_RELAY_URL"].flatMap(URL.init(string:)) ?? HTTPRelayTransport.defaultURL
-        return SyncRelay(transport: HTTPRelayTransport(base: url), account: HelperICloudAccount.standard(environment: environment), emit: emit)
+        return SyncRelay(transport: HTTPRelayTransport(base: url), emit: emit)
     }
 
     func setEmitter(_ emit: @escaping @Sendable (String, JSONValue) -> Void) { self.emit = emit }
 
     var connected: Bool { listening != nil }
-
-    /// This Mac's account, as the pairing compares it; throws when there is none.
-    func accountHashes(key: SymmetricKey) async throws -> [String: String] {
-        switch await account.identity() {
-        case .account(let source, let hash): return [source: RelayPairing.accountHash(hash, source: source, key: key)]
-        case .signedOut: throw NotebookSyncError.noAccount
-        case .unavailable(let why): throw NotebookSyncError.accountUnchecked(why)
-        }
-    }
 
     /// Keeps one push connection for this pairing, reconnecting after a
     /// break (2 s, doubling to a minute). Events go to the browser as
@@ -620,51 +535,6 @@ actor SyncRelay {
     static func openLive(_ data: Data, _ credentials: RelayCredentials) -> JSONValue? {
         guard let box = try? ChaChaPoly.SealedBox(combined: data), let plain = try? ChaChaPoly.open(box, using: credentials.liveKey) else { return nil }
         return try? JSONDecoder().decode(JSONValue.self, from: plain)
-    }
-}
-
-// MARK: The helper's side of the account check
-
-/// `lima-helper.app/Contents/MacOS/lima-host icloud-account`: asks CloudKit
-/// for this Mac's user record ID in Lima's container and prints only a hash
-/// of it, so the ID itself never leaves the helper. Answers only this
-/// installation's lima-host, like `key-store`.
-public enum ICloudAccountHelper {
-    static let salt = "lima-icloud-account-v1"
-
-    static func parse(_ line: Data) -> ICloudIdentity {
-        guard let value = try? JSONDecoder().decode([String: String].self, from: line) else { return .unavailable("the helper didn't answer") }
-        switch value["status"] {
-        case "ok": return value["hash"].map { .account(source: "ck", hash: $0) } ?? .unavailable("no hash")
-        case "signedOut": return .signedOut
-        default: return .unavailable(value["reason"] ?? "unavailable")
-        }
-    }
-
-    static func hash(recordName: String) -> String {
-        SHA256.hash(data: Data("\(salt)\u{0}\(recordName)".utf8)).map { String(format: "%02x", $0) }.joined()
-    }
-
-    /// The iCloud container Lima's App IDs share.
-    static func containerIdentifier(bundle: String? = Bundle.main.bundleIdentifier) -> String {
-        let main = (bundle ?? "dev.lima.browser").replacingOccurrences(of: ".helper", with: "")
-        return "iCloud.\(main)"
-    }
-
-    public static func run() async -> Never {
-        func answer(_ value: [String: String]) -> Never {
-            if let data = try? JSONEncoder().encode(value) { FileHandle.standardOutput.write(data + Data("\n".utf8)) }
-            exit(0)
-        }
-        guard Bundle.main.bundleIdentifier?.hasSuffix(".helper") == true else { answer(["status": "unavailable", "reason": "not Lima's helper app"]) }
-        guard CodeTrust.parentIsLimaHost() else { answer(["status": "unavailable", "reason": "only Lima's runtime may ask"]) }
-        // Without the entitlement CloudKit stops the process, so look first.
-        guard CloudKitAccount.entitled() else { answer(["status": "unavailable", "reason": "this build has no iCloud entitlement"]) }
-        switch await CloudKitAccount.userRecordName(container: containerIdentifier()) {
-        case .success(let name): answer(["status": "ok", "hash": hash(recordName: name)])
-        case .failure(let error as CloudKitAccount.Failure) where error == .signedOut: answer(["status": "signedOut"])
-        case .failure(let error): answer(["status": "unavailable", "reason": String(describing: error).prefix(200).description])
-        }
     }
 }
 

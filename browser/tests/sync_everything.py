@@ -2,8 +2,7 @@
 """Sync between Macs for folders, Essentials, pinned tabs, folder rules,
 settings, learned habits and the container setup, in packaged Lima.
 
-Two Macs are two profiles and runtimes, signed in to one stand-in iCloud
-account (LIMA_ICLOUD_ACCOUNT), syncing through Lima's relay
+Two Macs are two profiles and runtimes, syncing through Lima's relay
 (services/sync-relay/relay.py, run here on a free local port):
 
   1. Mac A makes a folder with a pinned tab in it and a rule, an Essential,
@@ -90,7 +89,6 @@ def start(root, sync_dir, again=None):
     lima = Lima(APP, root)
     lima.environment["LIMA_SYNC_DIR"] = str(sync_dir)
     lima.environment["LIMA_RELAY_URL"] = RELAY_URL
-    lima.environment["LIMA_ICLOUD_ACCOUNT"] = "fixture-account"
     if again:
         lima.profile = again / "profile"
         lima.environment["LIMA_DATA_DIR"] = str(again / "runtime")

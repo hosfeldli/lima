@@ -5,7 +5,7 @@
   2. A save that crossed a change made elsewhere (an AI app saving the same
      note) merges both instead of asking you to save a copy.
   3. Edits a crash left in the journal are offered back when the note opens.
-  4. Two Macs (two profiles and runtimes on one stand-in iCloud account,
+  4. Two Macs (two profiles and runtimes,
      through Lima's relay run locally): the first turns sync on and gets a
      code; the second joins with it (a wrong code is refused), receives the
      note under the same id, edits it; the first, opening its Notebook, has
@@ -80,7 +80,6 @@ def start(root, sync_dir, same_mac_as=None):
     lima = Lima(APP, root)
     lima.environment["LIMA_SYNC_DIR"] = str(sync_dir)
     lima.environment["LIMA_RELAY_URL"] = RELAY_URL
-    lima.environment["LIMA_ICLOUD_ACCOUNT"] = "fixture-account"
     if same_mac_as:
         lima.environment["LIMA_DATA_DIR"] = str(same_mac_as / "runtime")
         lima.environment["LIMA_KEY_FILE"] = str(same_mac_as / "key")

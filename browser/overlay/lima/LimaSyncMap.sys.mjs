@@ -145,7 +145,7 @@ class SyncWindow {
         this.h("button", { type: "button", class: "sync-now", onclick: () => this.act(() => lazy.LimaSync.syncNow(this.browserWindow()),
           result => `${result?.applied ?? 0} received, ${result?.sent ?? 0} sent.`) }, "Sync Now")) : null);
     const body = !status ? this.h("p", { class: "sync-loading", text: "Loading…" })
-      : !status.available ? this.h("div", { class: "sync-setup" }, this.h("p", { text: "Sign in to iCloud on this Mac to sync between your Macs." }))
+      : !status.available ? this.h("div", { class: "sync-setup" }, this.h("p", { text: "Sync isn't available on this Mac right now." }))
       : !status.paired ? this.setup()
       : this.h("div", { class: "sync-body" }, this.mapView(), this.inspector());
     this.root.replaceChildren(header, body, ...(this.sheet && status?.paired ? [this.whatSyncs()] : []));
@@ -166,7 +166,7 @@ class SyncWindow {
     code.addEventListener("keydown", event => { if (event.key === "Enter") join(); });
     return this.h("div", { class: "sync-setup" },
       this.h("h2", { text: "Sync your Macs" }),
-      this.h("p", { class: "muted", text: "Your Spaces, Shelf, folders, notes and more on every Mac signed in to your iCloud account. Sealed on this Mac first: Lima's server can't read it." }),
+      this.h("p", { class: "muted", text: "Your Spaces, Shelf, folders, notes and more on each of your Macs. Sealed on this Mac first: Lima's server can't read it." }),
       this.h("div", { class: "sync-choices" },
         this.h("section", { class: "sync-choice" },
           this.h("h3", { text: "Start here" }),

@@ -112,16 +112,12 @@ class HelperProfileTests(unittest.TestCase):
         self.assertEqual(lima_codesign.helper_grants_from(named, "dev.lima.browser.helper")["keychain-access-groups"],
                          ["575W282638.dev.lima.keys"])
 
-    def test_an_icloud_profile_lets_the_helper_check_the_account_for_sync(self):
+    def test_an_icloud_capability_on_the_profile_is_never_granted(self):
+        # Sync pairs with its code alone; the helper uses no iCloud service.
         cloud = self.profile(**{"com.apple.developer.icloud-container-identifiers": ["iCloud.dev.lima.browser"],
                                 "com.apple.developer.icloud-services": ["CloudKit", "CloudDocuments"]})
         grants = lima_codesign.helper_grants_from(cloud, "dev.lima.browser.helper")
-        self.assertEqual(grants["com.apple.developer.icloud-container-identifiers"], ["iCloud.dev.lima.browser"])
-        self.assertEqual(grants["com.apple.developer.icloud-services"], ["CloudKit"])
-        self.assertEqual(grants["com.apple.developer.icloud-container-environment"], "Production")
-        other = self.profile(**{"com.apple.developer.icloud-container-identifiers": ["iCloud.other"],
-                                "com.apple.developer.icloud-services": ["CloudKit"]})
-        self.assertNotIn("com.apple.developer.icloud-services", lima_codesign.helper_grants_from(other, "dev.lima.browser.helper"))
+        self.assertFalse([key for key in grants if "icloud" in key])
 
     def test_a_wrong_expired_or_groupless_profile_stops_the_build(self):
         import datetime

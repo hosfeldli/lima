@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The Sync window, in packaged Lima: setting sync up, and drawing links.
 
-Two Macs are two profiles and runtimes on one stand-in iCloud account,
+Two Macs are two profiles and runtimes,
 syncing through Lima's relay (services/sync-relay/relay.py, on a free local
 port), one after the other:
 

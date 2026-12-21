@@ -115,7 +115,7 @@ export function syncSettings() {
   });
   paint();
   return [
-    el("p", { class: "muted", text: "Through Lima's sync server, sealed on your Mac with a code only your Macs know: the server sees only encrypted data. Only Macs signed in to the same iCloud account can pair. Each record keeps the latest change; lists like the Shelf merge. Site data, passwords and security settings never sync; sign-ins only from containers you choose." }),
+    el("p", { class: "muted", text: "Through Lima's sync server, sealed on your Mac with a code only your Macs know: the server sees only encrypted data. Each record keeps the latest change; lists like the Shelf merge. Site data, passwords and security settings never sync; sign-ins only from containers you choose." }),
     status, codeRow, pairRow,
     el("div", { class: "row" }, openSync, el("small", { class: "muted", text: "Set up sync step by step, and draw which Spaces and containers sync with which Mac." })),
     el("h3", { class: "sync-heading", text: "What syncs" }), kinds, confirmRow,

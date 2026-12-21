@@ -2,7 +2,7 @@ import Foundation
 @testable import LimaRuntime
 
 /// One in-memory relay per test's sync folder, so two Macs made on the same
-/// folder share a relay, signed in to the same iCloud account by default.
+/// folder share a relay.
 enum TestRelays {
     nonisolated(unsafe) private static var relays: [String: MemoryRelay] = [:]
     private static let lock = NSLock()
@@ -16,7 +16,7 @@ enum TestRelays {
         }
     }
 
-    static func relay(for folder: URL, account: String = "same-account") -> SyncRelay {
-        SyncRelay(transport: memory(for: folder), account: FixedICloudAccount(account))
+    static func relay(for folder: URL) -> SyncRelay {
+        SyncRelay(transport: memory(for: folder))
     }
 }

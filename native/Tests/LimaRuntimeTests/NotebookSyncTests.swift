@@ -5,11 +5,11 @@ import Testing
 @testable import LimaRuntime
 
 /// Two Macs: their own stores, one shared "iCloud Drive" folder.
-private func mac(_ root: URL, _ name: String, folder: URL, account: String = "same-account") throws -> NotebookSync {
+private func mac(_ root: URL, _ name: String, folder: URL) throws -> NotebookSync {
     let dir = root.appendingPathComponent(name)
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
     let store = try EncryptedStore(directory: dir.appendingPathComponent("store"), keyProvider: FileKeyProvider(url: dir.appendingPathComponent("key")))
-    return NotebookSync(store: store, folder: folder, relay: TestRelays.relay(for: folder, account: account))
+    return NotebookSync(store: store, folder: folder, relay: TestRelays.relay(for: folder))
 }
 
 private func sandbox() throws -> (root: URL, folder: URL) {
@@ -36,32 +36,28 @@ private func record(_ note: String, _ update: String, title: String? = nil) -> S
     #expect(throws: (any Error).self) { try NotebookSync.open(sealed, NotebookSync.key(NotebookSync.newCode())) }
 }
 
-@Test func aSecondMacJoinsOnlyWithTheFirstMacsCodeAndTheSameICloudAccount() async throws {
+@Test func aSecondMacJoinsOnlyWithTheFirstMacsCode() async throws {
     let (root, folder) = try sandbox()
     defer { try? FileManager.default.removeItem(at: root) }
     let first = try mac(root, "first", folder: folder), second = try mac(root, "second", folder: folder)
-    let stranger = try mac(root, "stranger", folder: folder, account: "someone-else")
     let code = try await first.enable(code: nil)
     // Turning it on again keeps the same code.
     #expect(try await first.enable(code: nil) == code)
     await #expect(throws: NotebookSyncError.wrongCode) { _ = try await second.enable(code: NotebookSync.newCode()) }
-    await #expect(throws: NotebookSyncError.otherAccount) { _ = try await stranger.enable(code: code) }
     #expect(try await second.enable(code: code.lowercased()) == code)
-    // The relay holds nothing readable: not the key check, not the account.
+    // The relay holds nothing readable: not the key check.
     let relayed = TestRelays.memory(for: folder).everything
-    #expect(relayed.range(of: Data("Lima sync pairing".utf8)) == nil && relayed.range(of: Data("same-account".utf8)) == nil)
+    #expect(relayed.range(of: Data("Lima sync pairing".utf8)) == nil)
     #expect(!FileManager.default.fileExists(atPath: folder.path), "nothing goes to iCloud Drive")
 }
 
-@Test func withoutAnICloudAccountAMacCantPair() async throws {
+@Test func pairingAsksForNothingButTheCode() async throws {
+    // No iCloud account, Apple Account or entitlement is checked: a Mac with the code pairs.
     let (root, folder) = try sandbox()
     defer { try? FileManager.default.removeItem(at: root) }
-    let store = try EncryptedStore(directory: root.appendingPathComponent("s"), keyProvider: FileKeyProvider(url: root.appendingPathComponent("k")))
-    let signedOut = NotebookSync(store: store, folder: folder, relay: SyncRelay(transport: TestRelays.memory(for: folder), account: FixedICloudAccount(answer: .signedOut)))
-    await #expect(throws: NotebookSyncError.noAccount) { _ = try await signedOut.enable(code: nil) }
-    let unchecked = NotebookSync(store: store, folder: folder, relay: SyncRelay(transport: TestRelays.memory(for: folder),
-                                                                                  account: FixedICloudAccount(answer: .unavailable("no entitlement"))))
-    await #expect(throws: NotebookSyncError.accountUnchecked("no entitlement")) { _ = try await unchecked.enable(code: nil) }
+    let first = try mac(root, "first", folder: folder), other = try mac(root, "other", folder: folder)
+    let code = try await first.enable(code: nil)
+    #expect(try await other.enable(code: code) == code)
 }
 
 @Test func whatOneMacPushesTheOtherPullsOnceAcknowledged() async throws {

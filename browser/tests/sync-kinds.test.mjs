@@ -87,7 +87,7 @@ test("containers travel as names, colours and icons only", () => {
 });
 
 test("Settings → Sync says where things stand", () => {
-  assert.match(syncStatusText({ available: false }), /iCloud/);
+  assert.match(syncStatusText({ available: false }), /isn.t available/);
   assert.match(syncStatusText({ paired: true, reachable: false }), /sync server/);
   assert.match(syncStatusText({ migrating: true }), /iCloud Drive to Lima/);
   assert.match(syncStatusText({ paired: false }), /off/);

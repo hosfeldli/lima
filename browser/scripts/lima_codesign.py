@@ -276,17 +276,8 @@ def helper_grants_from(profile, helper_id, now=None):
         "com.apple.developer.team-identifier": team,
         "keychain-access-groups": [group],
     }
-    # Sync pairing checks that two Macs share an iCloud account through
-    # CloudKit's user record ID (native/Sources/LimaRuntime/SyncRelay.swift,
-    # `lima-helper.app … icloud-account`). Signed in only when the helper's
-    # profile has the iCloud capability with Lima's container; without it
-    # the helper says "unavailable" and Macs can't pair.
-    container = "iCloud." + helper_id.removesuffix(".helper")
-    if container in allowed.get("com.apple.developer.icloud-container-identifiers", []) and \
-            "CloudKit" in allowed.get("com.apple.developer.icloud-services", []):
-        grants["com.apple.developer.icloud-container-identifiers"] = [container]
-        grants["com.apple.developer.icloud-services"] = ["CloudKit"]
-        grants["com.apple.developer.icloud-container-environment"] = "Production"
+    # Nothing else: Lima uses no iCloud service (sync pairs with its code
+    # alone), so an iCloud capability on the profile is never granted.
     return grants
 
 

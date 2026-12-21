@@ -31,18 +31,6 @@ import Testing
     #expect(SyncRelay.openLive(sealed, try RelayCredentials(code: NotebookSync.newCode())) == nil)
 }
 
-@Test func theHelpersAnswerIsReadAndTheAccountIsHashed() {
-    #expect(ICloudAccountHelper.parse(Data(#"{"status":"ok","hash":"abc"}"#.utf8)) == .account(source: "ck", hash: "abc"))
-    #expect(ICloudAccountHelper.parse(Data(#"{"status":"signedOut"}"#.utf8)) == .signedOut)
-    #expect(ICloudAccountHelper.parse(Data("junk".utf8)) == .unavailable("the helper didn't answer"))
-    let hash = ICloudAccountHelper.hash(recordName: "_abc123")
-    #expect(hash.count == 64 && !hash.contains("abc123"))
-    #expect(ICloudAccountHelper.containerIdentifier(bundle: "dev.lima.browser.helper") == "iCloud.dev.lima.browser")
-    // Only a test profile may stand in for the account.
-    #expect(HelperICloudAccount.standard(environment: ["LIMA_ICLOUD_ACCOUNT": "x"]) is HelperICloudAccount)
-    #expect(HelperICloudAccount.standard(environment: ["LIMA_ICLOUD_ACCOUNT": "x", "LIMA_KEY_FILE": "/k"]) is FixedICloudAccount)
-}
-
 /// services/sync-relay/relay.py on a free port, for the HTTPS client's checks.
 private final class LocalRelay: @unchecked Sendable {
     let process = Process()
@@ -78,7 +66,7 @@ private final class LocalRelay: @unchecked Sendable {
     #expect(try await transport.putPairing(credentials, Data("sealed".utf8)) == .same)
     #expect(try await transport.pairing(credentials) == Data("sealed".utf8))
 
-    let relay = SyncRelay(transport: transport, account: FixedICloudAccount("a"))
+    let relay = SyncRelay(transport: transport)
     let frames = [NotebookSync.frame(Data("one".utf8)), NotebookSync.frame(Data("two".utf8))]
     #expect(try await relay.appendFrames(credentials, channel: "records", device: "mac-a", generation: "gen-00001", frames: frames) == 14)
     let streams = try await relay.readAll(credentials, channel: "records", cursors: [:])

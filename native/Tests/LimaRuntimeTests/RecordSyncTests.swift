@@ -241,7 +241,7 @@ private func exchange(_ mac: Mac, learning: LearningEngine? = nil) async throws 
     let a = try mac(root, "a", folder: folder)
     let code = try await a.pairing.pair(code: nil)
     let store = try EncryptedStore(directory: dir.appendingPathComponent("store"), keyProvider: FileKeyProvider(url: dir.appendingPathComponent("key")))
-    let relay = SyncRelay(transport: TestRelays.memory(for: folder), account: FixedICloudAccount("same-account")) { event, data in heard.add(event, data) }
+    let relay = SyncRelay(transport: TestRelays.memory(for: folder)) { event, data in heard.add(event, data) }
     let pairing = NotebookSync(store: store, folder: folder, journal: dir.appendingPathComponent("journal"), relay: relay)
     _ = try await pairing.pair(code: code)
     try await Task.sleep(for: .milliseconds(200))
