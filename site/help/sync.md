@@ -6,7 +6,12 @@ Sync keeps what you set up in Lima the same on each Mac you use. It goes through
 
 Only Macs signed in to the same iCloud account can sync. Lima checks this when a Mac joins, without sending your Apple ID anywhere.
 
-Sync is off until you turn it on. Go to Settings → Sync and click **Turn On Sync**. Lima shows a code. On your other Mac, open Settings → Sync, type the code and click **Join**. The Notebook uses the same code, so if your Notebook already syncs, your Macs are already paired.
+Sync is off until you turn it on. Press ⌘K and choose **Sync…** (or click **Open Sync…** in Settings → Sync) to open the Sync window:
+1. On your first Mac, click **Turn On Sync**. Lima shows a code.
+2. Pick what syncs: **Everything**, **Just the sidebar**, **Just my notes and recipes**, or a switch for each kind.
+3. On your other Mac, open Sync the same way, type the code under **Join** and click **Join**.
+
+Your other Mac then appears in the Sync window beside this one. The Notebook uses the same code, so if your Notebook already syncs, your Macs are already paired.
 
 If your Macs synced through iCloud Drive before, they move to Lima's sync server on their own, with the same code. A Mac that hasn't updated yet catches up when it does.
 
@@ -24,17 +29,21 @@ Each kind has its own switch in Settings → Sync:
 - **Containers you share**: the tabs in the containers you choose below.
 - **Sign-ins in shared containers**: off until you turn it on (see below).
 
-## Containers
-Containers stay on each Mac until you choose. Under **Containers** in Settings → Sync, pick for each one:
-- **Only on this Mac** (the default).
-- **With the same container on your other Macs**: its tabs appear in the container of the same name there.
-- **With another container on your other Macs**: type that container's name, for example your Personal container here and Work there.
-- **With the main Space on your other Macs**: its tabs appear among the main Space's pinned tabs there, and theirs in the container here.
+## The Sync map
+The Sync window shows each of your Macs as a column, with its Spaces and containers, and a line between each pair that syncs. Every Mac shows the same map.
+- **Spaces with the same name sync on their own**, as they always have (a dashed line). Their pinned tabs, folders and folder rules stay the same.
+- **Drag from a Space to a Space on another Mac** to sync two Spaces with different names, like Recipes here and Cooking on your laptop.
+- **Containers stay on each Mac until you link them.** Drag one to a container on another Mac, and their tabs sync, each Mac's in its own container. Or drag it to another Mac's main Space, and its tabs sync with that Space's pinned tabs. When two Macs have a container with the same name, Lima offers **Link Them**.
+- **Click a line** to see what it syncs, let two containers share sign-ins, or **Disconnect**. Disconnecting two Spaces with the same name keeps each on its own Mac.
+- **Click a Space or container** for everything it syncs with, and to link it without dragging. Everything works from the keyboard too.
+- **Remove** takes a Mac you no longer use off the map.
+
+Settings → Sync lists what each Space and container on this Mac syncs with.
 
 A tab another Mac added opens here without loading. A tab closed there closes here only if you never opened it here. The vault never syncs.
 
 ## Sign-ins
-A container you share can also share its sign-ins, so you're signed in to the same sites on each Mac within seconds. It's the most sensitive thing Lima moves, so it takes two steps: turn on **Sign-ins in shared containers** and confirm, then tick **Share sign-ins** for each container you want. Sign-ins from the main Space, the vault and private windows never sync. Turning it off on one Mac doesn't sign your other Macs out.
+A container you share can also share its sign-ins, so you're signed in to the same sites on each Mac within seconds. It's the most sensitive thing Lima moves, so it takes two steps: click the line between two linked containers in the Sync window, tick **Share sign-ins** and confirm. The first time, this also turns on **Sign-ins in shared containers**. Sign-ins from the main Space, the vault and private windows never sync. Turning it off on one Mac doesn't sign your other Macs out.
 
 ## Tabs in use on your other Macs
 With your Macs paired, a tab you have in front on another Mac shows a small lock here. Open it and Lima offers **Take Over**: the page comes here where you left off, scroll position and anything you typed included, and the other Mac's copy rests until you come back to it, when you can take it back the same way. A tab in a call is never taken. You can also press ⌘K and choose **Take Over Tab from Another Mac** for a page you don't have open here. Turn off **Show tabs in use on your other Macs** to keep a Mac's open tabs to itself.

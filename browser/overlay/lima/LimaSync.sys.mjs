@@ -32,6 +32,8 @@
 import { CONTAINER_SYNC_PREF, containerChannel, containerRecords, containersForChannel, containerTabRecords, cookieRecords, folderID,
   folderRecords, isSyncablePref, normalizeContainerChoice, parseCookieID, parseFolderID, planFolders, planList, prefRecord, RECORD_KINDS,
   RUNTIME_KINDS, SYNC_PREFS, tabItems, tabKey } from "resource://lima/ui/sync-kinds.sys.mjs";
+import { aliasChange, buildMap, containerPlan, linkRecord, linksText, macRecord, planConnect, planDisconnect, spaceAliases,
+  spaceKeys } from "resource://lima/ui/sync-map.sys.mjs";
 
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
@@ -56,6 +58,37 @@ const REMOTE_AFTER_MS = 600;
 /** Set once a Mac links a container with the main Space: this Mac's main
  * Space then shares its pinned tabs on the "main" channel too. */
 const MAIN_LINKED_PREF = "lima.sync.mainLinked";
+/** This Mac's Spaces' keys from the Sync Map ({ name: key | null }); a
+ * Space not in it travels under its own name. Never synced. */
+const SPACE_KEYS_PREF = "lima.sync.spaceKeys";
+/** Linked Spaces on other Macs that still send under their own name ({ "mac␁name": key }). */
+const SPACE_ALIASES_PREF = "lima.sync.spaceAliases";
+const SPACE_KINDS = ["folders", "pinned", "folderRules"];
+
+function aliasTable() {
+  try { return JSON.parse(Services.prefs.getStringPref(SPACE_ALIASES_PREF, "{}")) ?? {}; } catch { return {}; }
+}
+
+/** Pulled records with each linked Space's name turned into this Mac's key. */
+function withAliases(kind, changes) {
+  if (!SPACE_KINDS.includes(kind)) return changes;
+  const aliases = aliasTable();
+  if (!Object.keys(aliases).length) return changes;
+  return changes.map(change => aliasChange(kind, change, aliases));
+}
+
+function spaceKeyTable() {
+  try { return JSON.parse(Services.prefs.getStringPref(SPACE_KEYS_PREF, "{}")) ?? {}; } catch { return {}; }
+}
+
+/** The key a Space's pinned tabs, folders and rules travel under, or null
+ * when you cut its links and it stays on this Mac. */
+function keyOfSpace(name, table = spaceKeyTable()) {
+  if (name == null) return null;
+  return Object.hasOwn(table, name) ? table[name] : name;
+}
+
+const spaceKeyOf = (win, id) => keyOfSpace(lazy.LimaZen.spaceName(win, id));
 
 function mainWindow() {
   for (const win of Services.wm.getEnumerator("navigator:browser")) {
@@ -91,16 +124,18 @@ function folders(win) {
 
 function folderByID(win, id) {
   const { space, path } = parseFolderID(id);
-  return folders(win).find(folder => (lazy.LimaZen.spaceName(win, spaceOf(folder)) ?? "") === space
+  return folders(win).find(folder => (spaceKeyOf(win, spaceOf(folder)) ?? "") === space
     && folderPath(folder).join("\u0001") === path.join("\u0001")) ?? null;
 }
 
-function spaceIdByName(win, name) {
-  return lazy.LimaZen.spaces(win).find(space => space.name === name)?.uuid ?? null;
+/** The Space here that a key names (its own name, or the map's key). */
+function spaceIdByKey(win, key) {
+  const table = spaceKeyTable();
+  return lazy.LimaZen.spaces(win).find(space => keyOfSpace(space.name, table) === key)?.uuid ?? null;
 }
 
 const plainTab = (win, tab) => ({ url: lazy.tabURL(tab) ?? "", title: tab.label ?? "", container: containerName(tab),
-  folder: isFolder(tab.group) ? folderID(lazy.LimaZen.spaceName(win, spaceOf(tab.group)) ?? "", folderPath(tab.group)) : null });
+  folder: isFolder(tab.group) ? folderID(spaceKeyOf(win, spaceOf(tab.group)) ?? "", folderPath(tab.group)) : null });
 
 // MARK: Containers you share
 
@@ -149,6 +184,20 @@ function inContainer(tab) {
   } catch { return false; }
 }
 
+// MARK: The Sync Map
+
+/** This Mac's part of the map: its Spaces (in order) and containers. */
+function layout(win, status) {
+  const containers = sharedContainers(win).map(container => {
+    let color = "";
+    try { color = lazy.ContextualIdentityService.getPublicIdentityFromId(container.id)?.color ?? ""; } catch {}
+    return { name: container.name, color };
+  });
+  const spaces = lazy.LimaZen.spaces(win).map(space => ({ name: space.name ?? "",
+    icon: /^[^:/]{1,8}$/.test(space.icon ?? "") ? space.icon : "" }));
+  return { name: status?.macName || "This Mac", spaces, containers };
+}
+
 // MARK: What this Mac has
 
 const collect = {
@@ -157,14 +206,15 @@ const collect = {
     return [{ i: "essentials", v: { items: tabItems(tabs.map(tab => plainTab(win, tab))) }, l: true }];
   },
   pinned(win) {
-    const bySpace = new Map();
-    for (const space of lazy.LimaZen.spaces(win)) bySpace.set(space.name, []);
+    const bySpace = new Map(), table = spaceKeyTable();
+    for (const space of lazy.LimaZen.spaces(win)) { const key = keyOfSpace(space.name, table); if (key) bySpace.set(key, []); }
     for (const tab of lazy.LimaZen.allTabs(win)) {
       if (tab.closing || !tab.pinned || tab.hasAttribute("zen-essential") || tab.hasAttribute("zen-empty-tab") || tab.hasAttribute("zen-glance-tab")) continue;
       // A container's tabs stay out of Space-to-Space sync; a container you share travels as containerTabs.
       if (inContainer(tab)) continue;
       // A tab Zen hasn't tagged yet belongs to the Space it sits in.
-      const name = lazy.LimaZen.spaceName(win, spaceOf(tab) ?? spaceOf(tab.group) ?? lazy.LimaZen.activeSpaceId(win)) ?? "";
+      const name = keyOfSpace(lazy.LimaZen.spaceName(win, spaceOf(tab) ?? spaceOf(tab.group) ?? lazy.LimaZen.activeSpaceId(win)), table);
+      if (!name) continue;
       if (!bySpace.has(name)) bySpace.set(name, []);
       bySpace.get(name).push(plainTab(win, tab));
     }
@@ -175,7 +225,8 @@ const collect = {
     let containers = {};
     try { containers = JSON.parse(Services.prefs.getStringPref(CONTAINERS_PREF, "{}")) ?? {}; } catch {}
     return folderRecords(folders(win).filter(folder => !Object.hasOwn(containers, folder.id) && !folder.hasAttribute("lima-container"))
-      .map(folder => ({ space: lazy.LimaZen.spaceName(win, spaceOf(folder)) ?? "", path: folderPath(folder), collapsed: !!folder.collapsed })));
+      .map(folder => ({ space: spaceKeyOf(win, spaceOf(folder)), path: folderPath(folder), collapsed: !!folder.collapsed }))
+      .filter(folder => folder.space));
   },
   folderRules(win) {
     let rules;
@@ -183,8 +234,9 @@ const collect = {
     const out = [];
     for (const [id, rule] of rules) {
       const folder = win.document.getElementById(id);
-      if (!isFolder(folder)) continue;
-      out.push({ i: folderID(lazy.LimaZen.spaceName(win, spaceOf(folder)) ?? "", folderPath(folder)), v: rule });
+      const key = isFolder(folder) ? spaceKeyOf(win, spaceOf(folder)) : null;
+      if (!key) continue;
+      out.push({ i: folderID(key, folderPath(folder)), v: rule });
     }
     return out;
   },
@@ -208,6 +260,10 @@ const collect = {
       ? mainSpaceTabs(win).map(tab => ({ url: lazy.tabURL(tab) ?? "", title: tab.label ?? "" })) : null;
     return containerTabRecords(shared, main);
   },
+  /** This Mac on the Sync Map: its name, Spaces and containers. Never tabs. */
+  macs(win, status) {
+    return status?.mac ? [macRecord(status.mac, layout(win, status))] : [];
+  },
   cookies(win) {
     const { exportCookies } = ChromeUtils.importESModule("resource://lima/LimaVault.sys.mjs");
     const seen = new Set(), out = [];
@@ -226,7 +282,15 @@ const collect = {
 
 /** Which ids a kind's tombstones may touch: only the channels this Mac
  * shares now, so turning sharing off here deletes nothing elsewhere. */
-function scopeOf(kind, win) {
+function scopeOf(kind, win, status) {
+  // Only this Mac's own record: the others' are theirs.
+  if (kind === "macs") return status?.mac ? [status.mac] : [];
+  // Only Spaces that sync now: cutting a Space's links deletes nothing elsewhere.
+  if (kind === "pinned" || kind === "folders" || kind === "folderRules") {
+    const table = spaceKeyTable();
+    const keys = lazy.LimaZen.spaces(win).map(space => keyOfSpace(space.name, table)).filter(Boolean);
+    return kind === "pinned" ? keys : keys.map(key => `${key}\u0001`);
+  }
   if (kind !== "containerTabs" && kind !== "cookies") return undefined;
   const channels = new Set();
   for (const container of sharedContainers(win)) {
@@ -267,7 +331,7 @@ const apply = {
   pinned(win, changes) {
     const local = new Map(collect.pinned(win).map(record => [record.i, record.v.items]));
     for (const change of changes) {
-      const spaceId = spaceIdByName(win, change.i);
+      const spaceId = spaceIdByKey(win, change.i);
       if (!spaceId || !change.v) continue;
       const { add, remove, move } = planList(local.get(change.i) ?? [], change.v);
       const tabs = [...lazy.LimaZen.allTabs(win)].filter(tab => !tab.closing && tab.pinned && !tab.hasAttribute("zen-essential")
@@ -296,7 +360,7 @@ const apply = {
     const { create, remove } = planFolders(localIDs, changes, empty);
     const { putAt, removeEmptyFolder } = ChromeUtils.importESModule("resource://lima/LimaSidebarPlaces.sys.mjs");
     for (const change of create) {
-      const spaceId = spaceIdByName(win, change.v.space);
+      const spaceId = spaceIdByKey(win, change.v.space);
       if (!spaceId) continue;
       const path = change.v.path;
       const parent = path.length > 1 ? folderByID(win, folderID(change.v.space, path.slice(0, -1))) : null;
@@ -353,9 +417,8 @@ const apply = {
           if (tab && neverOpened(win, tab)) win.gBrowser.removeTab(tab, { animate: false });
         }
       }
-      if (change.i === "main" && !targets.length) {
-        // A Mac linked one of its containers with the main Space: this Mac's main Space takes part.
-        Services.prefs.setBoolPref(MAIN_LINKED_PREF, true);
+      if (change.i === "main" && !targets.length && Services.prefs.getBoolPref(MAIN_LINKED_PREF, false)) {
+        // You linked a container on another Mac with this Mac's main Space (the Sync Map).
         const space = mainSpace(win);
         if (!space) continue;
         const tabs = mainSpaceTabs(win);
@@ -461,6 +524,7 @@ let running = null;
 let applying = false;
 let appliedAt = 0;
 let containersQueue = Promise.resolve();
+let spaceKeysMoved = false;
 
 export const LimaSync = {
   containerSetup: defaultContainerSetup,
@@ -496,6 +560,15 @@ export const LimaSync = {
       win.gBrowser.tabContainer.addEventListener(type, later);
     }
     win.addEventListener("ZenEssentialsChanged", later);
+    // A Space made, renamed or removed: the Sync Map and its keys follow.
+    win.addEventListener("ZenWorkspacesUIUpdate", () => {
+      if (applying) return;
+      const names = lazy.LimaZen.spaces(win).map(space => space.name).join("\u0001");
+      if (names === win.limaSyncSpaceNames) return;
+      win.limaSyncSpaceNames = names;
+      this.refreshMap(win).catch(error => log(`map: ${error}`));
+      later();
+    });
     win.addEventListener("activate", () => {
       if (Date.now() - lastPull > PULL_EVERY_MS) lazy.LimaBackground.request("record-sync");
     });
@@ -568,6 +641,127 @@ export const LimaSync = {
     };
   },
 
+  // MARK: The Sync Map (LimaSyncMap.sys.mjs draws it; ui/sync-map.sys.mjs decides)
+
+  /** Every Mac's record, the links, and this Mac as it is now. */
+  async mapState(win = mainWindow()) {
+    const status = await call("sync.status");
+    if (!status.paired || !win) return { status, macs: [], links: [], mine: null };
+    const [{ records: macs }, { records: links }] = await Promise.all([call("sync.records", { kind: "macs" }), call("sync.records", { kind: "links" })]);
+    return { status, macs, links, mine: macRecord(status.mac, layout(win, status)).v };
+  },
+
+  /** Works out this Mac's Space keys and container channels from the map
+   * (plus `incoming` records not stored yet), and takes in what a key that
+   * changed now brings. */
+  async refreshMap(win = mainWindow(), incoming = []) {
+    const status = await call("sync.status", { quick: true });
+    if (!status.paired || !win || !status.mac) return null;
+    const records = { macs: new Map(), links: new Map() };
+    for (const kind of ["macs", "links"]) {
+      for (const record of (await call("sync.records", { kind })).records ?? []) records[kind].set(record.i, record);
+    }
+    for (const change of incoming) {
+      if (change.v) records[change.k]?.set(change.i, change); else records[change.k]?.delete(change.i);
+    }
+    const map = buildMap([...records.macs.values()], [...records.links.values()], status.mac, macRecord(status.mac, layout(win, status)).v);
+    const table = spaceKeys(map);
+    const keys = JSON.stringify(table), aliases = JSON.stringify(spaceAliases(map, table));
+    const keysChanged = keys !== JSON.stringify(spaceKeyTable()) || aliases !== JSON.stringify(aliasTable());
+    if (keysChanged) {
+      Services.prefs.setStringPref(SPACE_KEYS_PREF, keys);
+      Services.prefs.setStringPref(SPACE_ALIASES_PREF, aliases);
+    }
+    const { choices, mainLinked } = containerPlan(map);
+    const current = containerChoices(), next = {};
+    for (const container of sharedContainers(win)) {
+      const own = current[container.id];
+      // A link on the map decides; a choice made without the map stays until you draw one.
+      if (choices[container.name]) next[container.id] = choices[container.name];
+      else if (own && own.mode !== "map") next[container.id] = own;
+    }
+    if (JSON.stringify(next) !== JSON.stringify(current)) Services.prefs.setStringPref(CONTAINER_SYNC_PREF, JSON.stringify(next));
+    if (mainLinked !== Services.prefs.getBoolPref(MAIN_LINKED_PREF, false)) Services.prefs.setBoolPref(MAIN_LINKED_PREF, mainLinked);
+    if (keysChanged && !applying) await this.takeInSpaces(win);
+    else if (keysChanged) spaceKeysMoved = true;
+    return map;
+  },
+
+  /** A Space's key changed: what your other Macs keep under it comes in. */
+  async takeInSpaces(win) {
+    const status = await call("sync.status", { quick: true });
+    applying = true;
+    try {
+      for (const kind of SPACE_KINDS) {
+        if (!status.kinds?.[kind]) continue;
+        const { records } = await call("sync.records", { kind });
+        if (records?.length) await apply[kind](win, withAliases(kind, records));
+      }
+    } finally {
+      applying = false;
+      appliedAt = Date.now();
+    }
+    this.publishSoon();
+  },
+
+  async editLinks(win, plan) {
+    if (!plan.put.length && !plan.remove.length) return this.refreshMap(win);
+    const { records } = await call("sync.records", { kind: "links" });
+    const byId = new Map((records ?? []).map(record => [record.i, record.v]));
+    for (const id of plan.remove) byId.delete(id);
+    for (const record of plan.put) byId.set(record.i, record.v);
+    await call("sync.publish", { kind: "links", items: [...byId].map(([i, v]) => ({ i, v })) });
+    const map = await this.refreshMap(win);
+    this.syncNow(win).catch(error => log(`after a link: ${error}`));
+    return map;
+  },
+
+  async currentMap(win) {
+    const { status, macs, links, mine } = await this.mapState(win);
+    if (!status.paired) throw new Error("Turn on sync first.");
+    return buildMap(macs, links, status.mac, mine);
+  },
+
+  /** Settings → Sync: what each of this Mac's Spaces and containers syncs with, in words. */
+  async mapSummary(win = mainWindow()) {
+    const { status, macs, links, mine } = await this.mapState(win);
+    if (!status.paired || !mine) return { paired: !!status.paired, macs: 0, items: [] };
+    const map = buildMap(macs, links, status.mac, mine);
+    const me = map.macs.find(mac => mac.me);
+    return { paired: true, macs: map.macs.length - 1, items: [...me.spaces, ...me.containers].map(node => ({
+      name: node.name, type: node.type, main: !!node.main, text: linksText(map, node.id) })) };
+  },
+
+  /** Links two Spaces or containers on different Macs. */
+  async connect(win = mainWindow(), a, b, { cookies = false } = {}) {
+    return this.editLinks(win, planConnect(await this.currentMap(win), a, b, { cookies }));
+  },
+
+  /** Unlinks them: a link you drew goes; a same-name link is cut. */
+  async disconnect(win = mainWindow(), edgeId) {
+    return this.editLinks(win, planDisconnect(await this.currentMap(win), edgeId));
+  },
+
+  /** Whether two linked containers share sign-ins (the Sign-ins kind must be on). */
+  async setSignIns(win = mainWindow(), edgeId, on) {
+    const map = await this.currentMap(win);
+    const edge = map.edges.find(item => item.id === edgeId);
+    if (!edge || edge.by !== "drawn" || map.nodes.get(edge.a)?.type !== "container" || map.nodes.get(edge.b)?.type !== "container") {
+      throw new Error("Only two linked containers share sign-ins.");
+    }
+    return this.editLinks(win, { put: [linkRecord(edge.a, edge.b, { cookies: !!on })], remove: [] });
+  },
+
+  /** Takes a Mac you no longer use off the map, with its links. Not this one. */
+  async forgetMac(win = mainWindow(), id) {
+    const map = await this.currentMap(win);
+    if (!id || id === map.me) throw new Error("This Mac stays on its own map.");
+    await call("sync.publish", { kind: "macs", items: [], scope: [id] });
+    const remove = map.edges.filter(edge => edge.by === "drawn" && (map.nodes.get(edge.a)?.mac === id || map.nodes.get(edge.b)?.mac === id)).map(edge => edge.id);
+    const cuts = [...map.cut].filter(link => link.split("\u0003").some(node => node.startsWith(`${id}\u0001`)));
+    return this.editLinks(win, { put: [], remove: [...remove, ...cuts] });
+  },
+
   /** Sends what changed here, for each kind that's on (or only `kinds`). */
   async publish(win = mainWindow(), kinds = RECORD_KINDS) {
     const status = await call("sync.status", { quick: true });
@@ -575,9 +769,11 @@ export const LimaSync = {
     let sent = 0;
     for (const kind of kinds) {
       if (!status.kinds?.[kind]) continue;
+      // Links change only when you draw them (LimaSync.connect and the rest).
+      if (kind === "links") continue;
       try {
-        const items = RUNTIME_KINDS.includes(kind) ? [] : await collect[kind](win);
-        const scope = scopeOf(kind, win);
+        const items = RUNTIME_KINDS.includes(kind) ? [] : await collect[kind](win, status);
+        const scope = scopeOf(kind, win, status);
         sent += (await call("sync.publish", { kind, items, ...(scope ? { scope } : {}) })).sent ?? 0;
       } catch (error) {
         log(`${kind}: ${error.message ?? error}`);
@@ -603,10 +799,12 @@ export const LimaSync = {
         applying = true;
         let applied = 0;
         try {
+          // The map first, with what just came, so Spaces and containers know their keys.
+          try { await this.refreshMap(win, changes.filter(change => change.k === "macs" || change.k === "links")); } catch (error) { log(`map: ${error.message ?? error}`); }
           // Folders first, so pinned tabs and rules find theirs.
           for (const kind of ["folders", "containers", "essentials", "pinned", "folderRules", "settings", "containerTabs", "cookies"]) {
-            const list = byKind.get(kind);
-            if (!list?.length) continue;
+            const list = withAliases(kind, byKind.get(kind) ?? []);
+            if (!list.length) continue;
             try { await apply[kind](win, list); applied += list.length; } catch (error) { log(`apply ${kind}: ${error.message ?? error}`); }
           }
         } finally {
@@ -614,6 +812,8 @@ export const LimaSync = {
           appliedAt = Date.now();
         }
         const { learned } = await call("sync.ack", { token });
+        // A link that came in gave a Space a new key: take in what's under it.
+        if (spaceKeysMoved) { spaceKeysMoved = false; await this.takeInSpaces(win); }
         const sent = await this.publish(win);
         return { paired: true, applied, learned, sent };
       } finally {

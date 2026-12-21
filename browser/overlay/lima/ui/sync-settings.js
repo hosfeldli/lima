@@ -1,11 +1,12 @@
 /* Settings → Sync: pairing your Macs and what syncs, a switch per kind
- * (LimaSync, RecordSync.swift; the Notebook through LimaNotebookSync), each
- * container's choice and whether it shares sign-ins, and tabs in use on
- * your other Macs (LimaTabHandoff). Through Lima's relay, sealed.
+ * (LimaSync, RecordSync.swift; the Notebook through LimaNotebookSync), what
+ * each Space and container syncs with (changed in the Sync window,
+ * LimaSyncMap), and tabs in use on your other Macs (LimaTabHandoff).
+ * Through Lima's relay, sealed.
  * Settings → Data → Storage cleanup: automatic cleanup and Clean Up Now
  * (LimaAutoCleanup, AutoCleanup.swift). */
 import { bridge, call, el, errorText } from "./lib.js";
-import { CONTAINER_SYNC_MODES, OFF_BY_DEFAULT, SYNC_KINDS, syncStatusText } from "./sync-kinds.sys.mjs";
+import { OFF_BY_DEFAULT, SYNC_KINDS, syncStatusText } from "./sync-kinds.sys.mjs";
 import { storageBytesLabel, storageCleanupLines, storageCleanupSummary } from "./auto-cleanup.sys.mjs";
 
 export function syncSettings() {
@@ -17,7 +18,8 @@ export function syncSettings() {
   const pairRow = el("div", { class: "row sync-pair-row" }, pairButton, join, joinButton);
   const syncNow = el("button", { type: "button", class: "ghost sync-now", hidden: true }, "Sync Now");
   const kinds = el("div", { class: "sync-kinds", role: "group", "aria-label": "What syncs" });
-  const containers = el("div", { class: "sync-containers", role: "group", "aria-label": "Containers you share" });
+  const containers = el("div", { class: "sync-containers", role: "group", "aria-label": "What your Spaces and containers sync with" });
+  const openSync = el("button", { type: "button", class: "primary sync-open-map" }, "Open Sync…");
   const confirmRow = el("div", { class: "row sync-confirm", hidden: true });
   const liveTabs = el("input", { type: "checkbox", class: "sync-live-tabs", "aria-describedby": "sync-live-detail" });
   let state = null;
@@ -49,28 +51,14 @@ export function syncSettings() {
     }
   }
 
-  /** Each container: only here, with the same or another container, or with
-   * the main Space; and, when sign-ins are on, whether it shares them. */
+  /** What each Space and container here syncs with; changed in the Sync window. */
   async function paintContainers(records) {
-    const { containers: list, liveTabs: live } = await bridge.browser("syncContainers", { action: "list" });
+    const [{ liveTabs: live }, summary] = await Promise.all([bridge.browser("syncContainers", { action: "list" }), bridge.browser("syncSummary", {})]);
     liveTabs.checked = !!live;
     liveTabs.disabled = !records.paired;
-    const cookiesOn = !!records.kinds?.cookies;
-    containers.replaceChildren(...(list.length ? list.map(container => {
-      const mode = el("select", { "aria-label": `How ${container.name} syncs`, disabled: !records.paired, "data-container": String(container.id) },
-        ...CONTAINER_SYNC_MODES.map(item => el("option", { value: item.id, selected: item.id === container.choice.mode }, item.title)));
-      const target = el("input", { type: "text", placeholder: "The other container's name", value: container.choice.target ?? "",
-        "aria-label": `Container on your other Macs for ${container.name}`, hidden: container.choice.mode !== "other", spellcheck: "false" });
-      const cookies = el("input", { type: "checkbox", checked: !!container.choice.cookies,
-        disabled: !records.paired || !cookiesOn || !["same", "other"].includes(container.choice.mode), "data-cookies": String(container.id) });
-      const save = () => bridge.browser("syncContainers", { action: "set", id: container.id,
-        choice: { mode: mode.value, target: target.value.trim(), cookies: cookies.checked } }).then(() => paint()).catch(error => { status.textContent = errorText(error); });
-      mode.addEventListener("change", () => { target.hidden = mode.value !== "other"; if (mode.value !== "other" || target.value.trim()) save(); });
-      target.addEventListener("change", save);
-      cookies.addEventListener("change", save);
-      return el("div", { class: "row sync-container" }, el("strong", { text: container.name }), mode, target,
-        el("label", { class: "appearance-checkbox setting-check" }, cookies, el("small", { class: "muted", text: "Share sign-ins" })));
-    }) : [el("p", { class: "muted", text: "No containers on this Mac yet." })]));
+    if (!records.paired) { containers.replaceChildren(); return; }
+    containers.replaceChildren(el("ul", { class: "list sync-summary" }, ...summary.items.map(item => el("li", { class: "row" },
+      el("strong", { text: item.name }), el("small", { class: "muted", text: `${item.main ? "Main Space" : item.type === "space" ? "Space" : "Container"}: ${item.text}` })))));
   }
 
   async function setKind(kind, input) {
@@ -113,6 +101,7 @@ export function syncSettings() {
   }
 
   liveTabs.addEventListener("change", () => bridge.browser("syncContainers", { action: "liveTabs", on: liveTabs.checked }).catch(error => { status.textContent = errorText(error); }));
+  openSync.addEventListener("click", () => bridge.browser("openSync", {}).catch(error => { status.textContent = errorText(error); }));
   pairButton.addEventListener("click", () => pair());
   joinButton.addEventListener("click", () => pair(join.value));
   syncNow.addEventListener("click", async () => {
@@ -128,9 +117,10 @@ export function syncSettings() {
   return [
     el("p", { class: "muted", text: "Through Lima's sync server, sealed on your Mac with a code only your Macs know: the server sees only encrypted data. Only Macs signed in to the same iCloud account can pair. Each record keeps the latest change; lists like the Shelf merge. Site data, passwords and security settings never sync; sign-ins only from containers you choose." }),
     status, codeRow, pairRow,
+    el("div", { class: "row" }, openSync, el("small", { class: "muted", text: "Set up sync step by step, and draw which Spaces and containers sync with which Mac." })),
     el("h3", { class: "sync-heading", text: "What syncs" }), kinds, confirmRow,
-    el("h3", { class: "sync-heading", text: "Containers" }),
-    el("p", { class: "muted", text: "Containers stay on this Mac until you choose. A shared container's tabs open on your other Macs in the container you pick, or in the main Space. The vault never syncs." }),
+    el("h3", { class: "sync-heading", text: "Spaces and containers" }),
+    el("p", { class: "muted", text: "Spaces with the same name sync on their own. Containers stay on this Mac until you link them in the Sync window. The vault never syncs." }),
     containers,
     el("label", { class: "row appearance-checkbox setting-check" }, liveTabs, el("span", {}, el("strong", { text: "Show tabs in use on your other Macs" }),
       el("small", { id: "sync-live-detail", class: "muted", text: "A tab open in front on another Mac shows a small lock here; open it to Take Over where you left off. Your Macs see which pages are open, sealed." }))),

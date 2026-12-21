@@ -9,7 +9,7 @@ import { containerChannel, containerRecords, containersForChannel, containerTabR
 test("every kind has a switch, and the record kinds are the runtime's", () => {
   assert.deepEqual(SYNC_KINDS.map(kind => kind.id), ["notebook", "folders", "essentials", "pinned", "folderRules", "settings", "learning", "containers", "cookbook", "containerTabs", "cookies"]);
   // The same list as RecordSync.kinds in native/Sources/LimaRuntime/RecordSync.swift.
-  assert.deepEqual(RECORD_KINDS, ["folders", "essentials", "pinned", "folderRules", "settings", "learning", "containers", "cookbook", "containerTabs", "cookies"]);
+  assert.deepEqual(RECORD_KINDS, ["folders", "essentials", "pinned", "folderRules", "settings", "learning", "containers", "cookbook", "containerTabs", "cookies", "macs", "links"]);
   assert.deepEqual(OFF_BY_DEFAULT, ["cookies"]);
   for (const kind of SYNC_KINDS) assert.ok(kind.title && kind.detail, kind.id);
   assert.match(SYNC_KINDS.find(kind => kind.id === "containers").detail, /never their cookies/i);

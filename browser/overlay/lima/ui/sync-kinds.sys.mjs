@@ -15,6 +15,9 @@
  * privacy (locks, Censor Mode, blocked sites, ad blocking's allow list,
  * Google sign-in, connected apps). */
 
+/** The Sync Map's kinds (sync-map.sys.mjs): always on while paired, no switch. */
+export const MAP_KINDS = Object.freeze(["macs", "links"]);
+
 export const SYNC_KINDS = Object.freeze([
   { id: "notebook", title: "Notebook", detail: "Notes and their history. Locked notes stay on each Mac." },
   { id: "folders", title: "Folders", detail: "Each Space's folders, their names and order." },
@@ -25,7 +28,7 @@ export const SYNC_KINDS = Object.freeze([
   { id: "learning", title: "Learned habits", detail: "What on-device learning learned, when it's on on both Macs." },
   { id: "containers", title: "Container setup", detail: "Containers' names and colours. Never their cookies, site data or sign-ins." },
   { id: "cookbook", title: "Cookbook", detail: "Your saved recipes, their chapters, drawings, notes and photos." },
-  { id: "containerTabs", title: "Containers you share", detail: "The tabs in each container you choose below. Containers stay out of sync until you choose." },
+  { id: "containerTabs", title: "Containers you share", detail: "The tabs in containers you link in Sync. Containers stay on their Mac until you link them." },
   { id: "cookies", title: "Sign-ins in shared containers", detail: "Cookies of the containers you let share sign-ins, sealed, within seconds. Off until you turn it on. Never the vault or private windows." },
 ]);
 
@@ -36,7 +39,7 @@ export const OFF_BY_DEFAULT = Object.freeze(["cookies"]);
 export const RUNTIME_KINDS = Object.freeze(["learning", "cookbook"]);
 
 /** The record kinds (the Notebook syncs on its own path). */
-export const RECORD_KINDS = Object.freeze(SYNC_KINDS.filter(kind => kind.id !== "notebook").map(kind => kind.id));
+export const RECORD_KINDS = Object.freeze([...SYNC_KINDS.filter(kind => kind.id !== "notebook").map(kind => kind.id), ...MAP_KINDS]);
 
 /** Lima settings that sync: an explicit list, nothing else. */
 export const SYNC_PREFS = Object.freeze([
@@ -170,6 +173,12 @@ export const CONTAINER_SYNC_MODES = Object.freeze([
 export const CONTAINER_SYNC_PREF = "lima.sync.containers";
 
 export function normalizeContainerChoice(choice) {
+  // From the Sync Map (sync-map.sys.mjs containerPlan): the channel its links make.
+  if (choice?.mode === "map") {
+    const channel = String(choice.channel ?? "").slice(0, 400);
+    if (channel !== "main" && !channel.startsWith("c:")) return { mode: "off", target: "", cookies: false };
+    return { mode: "map", target: "", channel, cookies: channel !== "main" && choice.cookies === true };
+  }
   const mode = CONTAINER_SYNC_MODES.some(item => item.id === choice?.mode) ? choice.mode : "off";
   const target = mode === "other" ? String(choice?.target ?? "").trim().slice(0, 60) : "";
   return { mode: mode === "other" && !target ? "off" : mode, target, cookies: mode !== "off" && mode !== "main" && choice?.cookies === true };
@@ -179,7 +188,8 @@ export function normalizeContainerChoice(choice) {
  * by name, another container by its name, or the main Space. Two Macs whose
  * containers name one channel share its tabs. */
 export function containerChannel(name, choice) {
-  const { mode, target } = normalizeContainerChoice(choice);
+  const { mode, target, channel } = normalizeContainerChoice(choice);
+  if (mode === "map") return channel;
   const own = String(name ?? "").trim();
   if (mode === "same" && own) return `c:${own.toLowerCase()}`;
   if (mode === "other") return `c:${target.toLowerCase()}`;

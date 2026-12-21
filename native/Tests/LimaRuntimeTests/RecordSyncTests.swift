@@ -159,6 +159,21 @@ private func exchange(_ mac: Mac, learning: LearningEngine? = nil) async throws 
     await #expect(throws: BridgeError.self) { try await lone.sync.setKind("passwords", on: true) }
 }
 
+@Test func theSyncMapsKindsAreAlwaysOnAndNamedForThisMac() async throws {
+    let (root, folder) = try sandbox()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let lone = try mac(root, "lone", folder: folder)
+    _ = try await lone.pairing.pair(code: nil)
+    let status = try await lone.sync.status()
+    #expect(status["kinds"]?["macs"] == .bool(true))
+    #expect(status["kinds"]?["links"] == .bool(true))
+    #expect(status["mac"] == .string(try await lone.pairing.deviceID()))
+    #expect(status["macName"]?.stringValue?.isEmpty == false)
+    // There's no switch for them: they hold no browsing, only what connects to what.
+    await #expect(throws: BridgeError.self) { try await lone.sync.setKind("links", on: false) }
+    #expect(try await lone.sync.isOn("macs"))
+}
+
 @Test func learnedHabitsTravelAndFolderPlacementsFindTheFolderByName() async throws {
     let (root, a, b) = try await paired()
     defer { try? FileManager.default.removeItem(at: root) }

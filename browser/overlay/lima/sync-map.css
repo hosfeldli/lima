@@ -1,0 +1,148 @@
+/* Sync (LimaSyncMap): setting up, What syncs, and the map of which Space or
+   container syncs with which. Colours are theme.css tokens. */
+:root[lima-sync] {
+  background: var(--lima-bg); color: var(--lima-fg); overflow: hidden;
+  font: 400 var(--lima-text-label)/1.4 var(--lima-font);
+}
+#lima-sync-root { position: fixed; inset: 0; display: flex; flex-direction: column; min-height: 0; }
+#lima-sync-root[busy] { cursor: progress; }
+#lima-sync-root h1, #lima-sync-root h2, #lima-sync-root h3, #lima-sync-root p { margin: 0; }
+#lima-sync-root h1 { font-size: 20px; font-weight: 650; }
+#lima-sync-root h2 { font-size: 15px; font-weight: 600; }
+#lima-sync-root h3 { font-size: var(--lima-text-section); font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--lima-muted); }
+#lima-sync-root .muted, #lima-sync-root small { color: var(--lima-muted); }
+#lima-sync-root small { display: block; font-size: var(--lima-text-meta); }
+#lima-sync-root button {
+  appearance: none; height: 28px; padding: 0 12px; border: 1px solid var(--lima-border); border-radius: var(--lima-radius);
+  background: var(--lima-surface); color: var(--lima-fg); font: 500 var(--lima-text-label)/26px var(--lima-font);
+}
+#lima-sync-root button:hover:not(:disabled) { background: var(--lima-state-hover); }
+#lima-sync-root button:disabled { opacity: .45; }
+#lima-sync-root button.primary { background: var(--lima-accent); border-color: var(--lima-accent); color: var(--lima-accent-contrast); }
+#lima-sync-root button.primary:hover { background: var(--lima-accent-hover); }
+#lima-sync-root button.link { height: auto; padding: 0; border: 0; background: none; text-align: start; line-height: 1.4; }
+#lima-sync-root button.link:hover { text-decoration: underline; background: none; }
+#lima-sync-root :focus-visible { outline: 2px solid var(--lima-focus); outline-offset: 2px; }
+#lima-sync-root input[type="text"] {
+  height: 28px; padding: 0 10px; border: 1px solid var(--lima-border); border-radius: var(--lima-radius);
+  background: var(--lima-bg); color: var(--lima-fg); font: inherit;
+}
+
+.sync-header { display: flex; align-items: center; gap: 16px; padding: 20px 24px 14px; border-bottom: 1px solid var(--lima-hairline); }
+.sync-title { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.sync-status { color: var(--lima-secondary); }
+.sync-actions { display: flex; gap: 8px; }
+.sync-loading { padding: 24px; color: var(--lima-muted); }
+
+/* Setting up */
+.sync-setup { margin: auto; max-width: 640px; padding: 32px 24px; display: grid; gap: 14px; text-align: center; }
+.sync-choices { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 8px; text-align: start; }
+.sync-choice {
+  display: grid; gap: 8px; align-content: start; padding: 18px; border: 1px solid var(--lima-border);
+  border-radius: var(--lima-radius-sheet); background: var(--lima-surface);
+}
+#lima-sync-root .sync-choice h3 { text-transform: none; letter-spacing: 0; font-size: 14px; color: var(--lima-fg); }
+.sync-choice > button { justify-self: start; }
+.sync-join-row { display: flex; gap: 8px; }
+.sync-join-row input { flex: 1; min-width: 0; }
+
+/* What syncs */
+.sync-scrim { position: fixed; inset: 0; z-index: 10; display: grid; place-items: center; padding: 24px; background: var(--lima-scrim); }
+.sync-sheet {
+  display: grid; gap: 12px; width: min(760px, 100%); max-height: calc(100vh - 48px); overflow: auto; padding: 20px 24px;
+  border: 1px solid var(--lima-border); border-radius: var(--lima-panel-radius); background: var(--lima-bg); box-shadow: var(--lima-overlay-shadow);
+}
+.sync-presets { display: flex; flex-wrap: wrap; gap: 8px; align-items: stretch; }
+#lima-sync-root .sync-preset { height: auto; padding: 8px 12px; text-align: start; line-height: 1.35; max-width: 240px; }
+#lima-sync-root .sync-preset[aria-checked="true"] { border-color: var(--lima-accent); background: var(--lima-state-selected); color: var(--lima-state-selected-ink); }
+.sync-preset-custom { align-self: center; color: var(--lima-muted); }
+.sync-kinds { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 8px 20px; }
+.sync-kind { display: flex; gap: 8px; align-items: flex-start; }
+.sync-kind input { margin-top: 3px; }
+.sync-sheet-end, .sync-panel-end { display: flex; justify-content: flex-end; }
+.sync-confirm {
+  display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px 12px; border-radius: var(--lima-radius);
+  background: color-mix(in srgb, var(--lima-warning) 12%, transparent);
+}
+.sync-confirm p { flex: 1 1 100%; }
+
+/* The map */
+.sync-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 280px; }
+.sync-map { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.sync-tip {
+  display: flex; gap: 12px; align-items: center; margin: 14px 24px 0; padding: 8px 12px; border-radius: var(--lima-radius);
+  background: var(--lima-signal-fill); color: var(--lima-signal-ink);
+}
+.sync-tip span { flex: 1; }
+.sync-scroller { flex: 1; min-height: 0; overflow: auto; padding: 20px 24px; }
+.sync-board {
+  position: relative; display: grid; grid-template-columns: repeat(var(--columns), minmax(190px, 240px));
+  column-gap: 120px; align-items: start; justify-content: center; min-width: min-content;
+}
+.sync-lines { position: absolute; inset: 0 auto auto 0; overflow: visible; pointer-events: none; z-index: 0; }
+.sync-mac { position: relative; z-index: 1; display: grid; gap: 14px; padding: 14px; border-radius: var(--lima-radius-sheet); background: var(--lima-sidebar); }
+.sync-mac > header { display: flex; align-items: center; gap: 8px; }
+.sync-mac > header h2 { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sync-tag { font-size: var(--lima-text-meta); color: var(--lima-signal-ink); background: var(--lima-signal-fill); padding: 1px 6px; border-radius: 6px; }
+#lima-sync-root .sync-forget { height: 22px; padding: 0 8px; font-size: var(--lima-text-meta); line-height: 20px; background: transparent; border-color: transparent; color: var(--lima-muted); }
+.sync-mac-waiting { background: none; border: 1.5px dashed var(--lima-border); align-content: start; }
+.sync-code { display: grid; gap: 8px; justify-items: start; }
+.sync-code code {
+  font: 600 15px/1.35 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .04em; user-select: all; overflow-wrap: anywhere;
+  padding: 6px 8px; border-radius: var(--lima-radius); background: var(--lima-surface);
+}
+.sync-group { display: grid; gap: 4px; }
+.sync-group h3 { margin-bottom: 2px; }
+#lima-sync-root .sync-node {
+  display: flex; align-items: center; gap: 8px; height: var(--lima-row); padding: 0 10px; text-align: start;
+  background: var(--lima-bg); border-color: var(--lima-hairline); border-radius: var(--lima-radius-row); cursor: grab; touch-action: none;
+}
+#lima-sync-root .sync-node[data-linked="true"] { border-color: color-mix(in srgb, var(--lima-signal) 45%, var(--lima-border)); }
+#lima-sync-root .sync-node[aria-pressed="true"] { background: var(--lima-state-selected); color: var(--lima-state-selected-ink); border-color: var(--lima-accent); }
+.sync-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sync-icon { width: 16px; text-align: center; color: var(--lima-muted); }
+.sync-icon:empty::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 2px; background: var(--lima-muted); opacity: .5; }
+.sync-main { font-size: var(--lima-text-meta); color: var(--lima-muted); }
+.sync-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--lima-folder-grey); }
+.sync-dot[data-color="red"] { background: var(--lima-folder-red); }
+.sync-dot[data-color="orange"] { background: var(--lima-folder-orange); }
+.sync-dot[data-color="yellow"] { background: var(--lima-folder-yellow); }
+.sync-dot[data-color="green"] { background: var(--lima-folder-green); }
+.sync-dot[data-color="turquoise"] { background: var(--lima-folder-turquoise); }
+.sync-dot[data-color="blue"] { background: var(--lima-folder-blue); }
+.sync-dot[data-color="purple"] { background: var(--lima-folder-purple); }
+.sync-dot[data-color="pink"] { background: var(--lima-folder-pink); }
+
+/* Dragging a link: where it can go */
+#lima-sync-root[dragging] { cursor: grabbing; user-select: none; }
+#lima-sync-root[dragging] .sync-node { cursor: grabbing; }
+#lima-sync-root .sync-node[data-drop="ok"] { border-color: var(--lima-signal); box-shadow: 0 0 0 2px var(--lima-signal-fill); }
+#lima-sync-root .sync-node[data-drop="blocked"] { opacity: .4; }
+#lima-sync-root .sync-node[data-drop="linked"] { opacity: .7; }
+
+.sync-line { pointer-events: auto; cursor: pointer; }
+.sync-line .hit { fill: none; stroke: transparent; stroke-width: 14px; }
+.sync-line .stroke { fill: none; stroke: var(--lima-signal); stroke-width: 2px; }
+.sync-line.by-name .stroke { stroke: var(--lima-signal-rest); stroke-dasharray: 5 4; }
+.sync-line:hover .stroke, .sync-line.selected .stroke { stroke-width: 3.5px; stroke: var(--lima-signal-ink); }
+.sync-line .badge { fill: var(--lima-bg); stroke: var(--lima-signal-ink); stroke-width: 2px; }
+.sync-drag-line { fill: none; stroke: var(--lima-focus); stroke-width: 2px; stroke-dasharray: 4 4; }
+.sync-hint { padding: 0 24px 14px; }
+
+/* The panel */
+.sync-inspector { display: grid; gap: 10px; align-content: start; padding: 20px; border-left: 1px solid var(--lima-hairline); overflow: auto; background: var(--lima-surface); }
+.sync-links { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.sync-link { display: grid; grid-template-columns: 1fr auto; gap: 0 8px; align-items: center; }
+.sync-link > button.link { grid-column: 1; }
+.sync-link > small { grid-column: 1; }
+#lima-sync-root .sync-link > .sync-disconnect { grid-column: 2; grid-row: 1 / span 2; height: 24px; padding: 0 8px; line-height: 22px; }
+.sync-targets { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.sync-targets > small { flex: 1 1 100%; }
+#lima-sync-root .sync-target { height: 24px; padding: 0 8px; line-height: 22px; }
+
+@media (max-width: 760px) {
+  .sync-body { grid-template-columns: 1fr; grid-template-rows: minmax(0, 1fr) auto; }
+  .sync-inspector { border-left: 0; border-top: 1px solid var(--lima-hairline); max-height: 40vh; }
+  .sync-choices { grid-template-columns: 1fr; }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }

@@ -72,7 +72,11 @@ struct RecordSyncSettings: Codable, Equatable, Sendable {
 }
 
 actor RecordSync {
-    static let kinds = ["folders", "essentials", "pinned", "folderRules", "settings", "learning", "containers", "cookbook", "containerTabs", "cookies"]
+    static let kinds = ["folders", "essentials", "pinned", "folderRules", "settings", "learning", "containers", "cookbook", "containerTabs", "cookies", "macs", "links"]
+    /// The Sync Map's own kinds: each Mac's Spaces and containers, and the
+    /// links you draw between them. Always on while your Macs are paired:
+    /// they decide what the other kinds connect, and hold no browsing.
+    static let mapKinds: Set<String> = ["macs", "links"]
     /// Kinds that stay off until you turn them on: sign-ins are the most
     /// sensitive thing Lima moves.
     static let offByDefault: Set<String> = ["cookies"]
@@ -119,7 +123,7 @@ actor RecordSync {
     }
 
     func setKind(_ kind: String, on: Bool) async throws {
-        guard Self.kinds.contains(kind) else { throw BridgeError(.badRequest, "Lima doesn't sync that.") }
+        guard Self.kinds.contains(kind), !Self.mapKinds.contains(kind) else { throw BridgeError(.badRequest, "Lima doesn't sync that.") }
         var settings = try await settings()
         settings.kinds[kind] = on
         try await save(settings)
@@ -127,7 +131,10 @@ actor RecordSync {
 
     /// Kinds are on by default once your Macs are paired; each has a switch.
     /// Kinds are on by default once your Macs are paired (sign-ins aren't); each has a switch.
-    func isOn(_ kind: String) async throws -> Bool { try await settings().kinds[kind] ?? !Self.offByDefault.contains(kind) }
+    func isOn(_ kind: String) async throws -> Bool {
+        if Self.mapKinds.contains(kind) { return true }
+        return try await settings().kinds[kind] ?? !Self.offByDefault.contains(kind)
+    }
 
     private func active() async throws -> (device: String, key: SymmetricKey, credentials: RelayCredentials) {
         guard let code = try await pairing.pairedCode() else { throw NotebookSyncError.off }
@@ -156,15 +163,24 @@ actor RecordSync {
             } catch { reachable = false }
         }
         var kinds: [String: JSONValue] = [:]
-        for kind in Self.kinds { kinds[kind] = .bool(settings.kinds[kind] ?? !Self.offByDefault.contains(kind)) }
+        for kind in Self.kinds { kinds[kind] = .bool(Self.mapKinds.contains(kind) || (settings.kinds[kind] ?? !Self.offByDefault.contains(kind))) }
         let notebook = try await pairing.settings()
         return .object(["paired": .bool(code != nil), "available": .bool(true), "reachable": .bool(reachable), "code": code.map { .string($0) } ?? .null,
                         "kinds": .object(kinds), "otherMacs": .number(Double(others)), "relay": .bool(true),
+                        "mac": .string(device), "macName": .string(Self.macName()),
                         "connected": .bool(await pairing.relay.connected),
                         "migrating": .bool(notebook.code != nil && !notebook.relayPaired),
                         "problem": await pairing.migrationProblem.map { .string($0) } ?? .null,
                         "lastPull": settings.lastPull.map { .number($0) } ?? .null, "lastPush": settings.lastPush.map { .number($0) } ?? .null])
     }
+
+    /// This Mac's name as you set it in System Settings → General → Sharing,
+    /// for the Sync Map (sealed like every record).
+    nonisolated static func macName() -> String { cachedMacName }
+    private nonisolated static let cachedMacName: String = {
+        let name = Host.current().localizedName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return name.isEmpty ? "Mac" : String(name.prefix(60))
+    }()
 
     // MARK: The table
 
@@ -497,7 +513,7 @@ extension Runtime {
         register("sync.records") { params, context in
             try userOnly(context)
             let kind = try params.string("kind"), prefix = params.optionalString("prefix") ?? ""
-            guard ["containerTabs", "cookies"].contains(kind) else { throw BridgeError(.badRequest, "Lima doesn't list that.") }
+            guard ["containerTabs", "cookies", "macs", "links", "pinned", "folders", "folderRules"].contains(kind) else { throw BridgeError(.badRequest, "Lima doesn't list that.") }
             let items = try await sync.table(kind: kind).values.filter { $0.i.hasPrefix(prefix) && $0.v != nil }.sorted { $0.i < $1.i }
             return .object(["records": encode(items)])
         }
