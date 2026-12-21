@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Tests for the source-build gates: python3 -m unittest browser/scripts/engine/test_engine_tools.py"""
 import json
+import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -16,6 +18,7 @@ import intent_check  # noqa: E402
 import patch_budget  # noqa: E402
 import safebrowsing_check  # noqa: E402
 import tier  # noqa: E402
+import upkeep_resolve  # noqa: E402
 import verify_source_bundle  # noqa: E402
 import wrapper_check  # noqa: E402
 import zen_trim  # noqa: E402
@@ -171,6 +174,12 @@ class TierTests(unittest.TestCase):
         rewritten, dropped = tier.rewritten_by_range_diff(RANGE_DIFF)
         self.assertEqual(rewritten, ["fffffff", "1234567"])
         self.assertEqual(dropped, ["9999999"])
+
+    def test_range_diff_pairs_a_heavily_rewritten_commit_by_its_subject(self):
+        text = (" 55:  9d92ff819 <   -:  --------- Zen: tab-context-menu-js.patch\n"
+                "  -:  --------- >  55:  a8c4fd053 Zen: tab-context-menu-js.patch\n"
+                " 56:  1111111 <   -:  --------- Lima: really gone\n")
+        self.assertEqual(tier.rewritten_by_range_diff(text), (["a8c4fd053"], ["1111111"]))
 
     def test_tiers(self):
         clean = {"rewritten": [], "gatesPassed": True}
@@ -376,6 +385,15 @@ class IntentCheckTests(unittest.TestCase):
         self.assertIn("no Zen-Group trailer", found[2])
         self.assertIn("Lima: no Intent-Test trailer", found[3])
 
+    def test_upkeeps_tag_commit_needs_no_test_only_when_it_changes_just_the_tag(self):
+        entries = [("a" * 40, "Record Firefox tag FIREFOX_162_0_1_RELEASE", "Record Firefox tag FIREFOX_162_0_1_RELEASE"),
+                   ("b" * 40, "Record Firefox tag FIREFOX_163_0b6_RELEASE", "Record Firefox tag FIREFOX_163_0b6_RELEASE")]
+        files = {"a" * 40: ["browser/lima/firefox-tag"], "b" * 40: ["browser/lima/firefox-tag", "browser/base/x.js"]}
+        found = intent_check.problems(".", "base", "head", entries=entries, manifest={"groups": []},
+                                      exists_fn=lambda repo, head, path: True, files_fn=files.get)
+        self.assertEqual(len(found), 1)
+        self.assertIn("FIREFOX_163_0b6_RELEASE: no Intent-Test trailer", found[0])
+
     def test_zen_groups_without_zen_tests_vouch_through_lima_checks(self):
         manifest = {"groups": [{"name": "build", "intentTests": [], "limaTests": ["browser/scripts/source_smoke.py"]},
                                {"name": "gone", "intentTests": [], "limaTests": ["browser/tests/not_there.py"]}]}
@@ -477,6 +495,228 @@ class VerifySourceBundleTests(unittest.TestCase):
         lock = json.loads((ROOT / "browser/lima.lock.json").read_text())
         self.assertEqual(lock["engine"]["firefoxVersion"], lock["zen"]["firefoxVersion"])
         self.assertEqual(lock["engine"]["target"], "aarch64-apple-darwin")
+
+
+UNION_AGENT = """\
+import os
+for path in os.environ["UPKEEP_FILES"].split("\\n"):
+    out, state = [], None
+    for line in open(path).read().splitlines(keepends=True):
+        mark = line[:7]
+        if mark == "<" * 7: state = "ours"; continue
+        if state and mark == "|" * 7: state = "base"; continue
+        if state and mark == "=" * 7: state = "theirs"; continue
+        if state and mark == ">" * 7: state = None; continue
+        if state != "base": out.append(line)
+    open(path, "w").write("".join(out))
+"""
+
+# A stand-in for Mergiraf: settles .mjs files by keeping every line of both sides.
+FAKE_MERGIRAF = """\
+import sys
+args = sys.argv[1:]
+assert args[0] == "merge"
+base, ours, theirs = args[1:4]
+out = args[args.index("-o") + 1]
+path = args[args.index("-p") + 1]
+if not path.endswith(".mjs"):
+    sys.exit(1)
+lines = open(ours).read().splitlines(keepends=True)
+for line in open(theirs).read().splitlines(keepends=True):
+    if line not in lines:
+        lines.insert(len(lines) - 1, line)
+open(out, "w").write("".join(lines))
+"""
+
+PREFS = "const PREFS = {\n  one: 1,\n  two: 2,\n%s};\n"
+
+
+class UpkeepResolveRepo:
+    """A tiny lima-gecko: BASE, Firefox's TAG on top, and three Lima commits on BASE."""
+
+    def __init__(self, folder):
+        self.repo = Path(folder) / "gecko"
+        self.repo.mkdir()
+        self.tools = Path(folder) / "tools"
+        self.tools.mkdir()
+        self.git("init", "-q", "-b", "main")
+        self.git("config", "user.email", "test@example.invalid")
+        self.git("config", "user.name", "Test")
+        self.commit("Firefox", {"a.txt": "1\n2\n3\n4\n5\n", "b.mjs": PREFS % "", "c.txt": "c\n"})
+        self.git("tag", "BASE")
+        self.commit("Firefox update", {"a.txt": "1\n2\nupstream\n4\n5\n", "b.mjs": PREFS % "  three: 3,\n"})
+        self.git("tag", "TAG")
+        self.git("checkout", "-q", "-b", "release", "BASE")
+        self.commit("Lima one\n\nIntent-Test: c.txt", {"a.txt": "1\n2\nlima\n4\n5\n"})
+        self.commit("Lima two\n\nIntent-Test: c.txt", {"b.mjs": PREFS % "  zen: true,\n"})
+        self.commit("Lima three\n\nIntent-Test: c.txt", {"c.txt": "lima c\n"})
+        self.lima = self.git("rev-parse", "HEAD").strip()
+
+    def git(self, *args):
+        return subprocess.run(["git", "-C", str(self.repo), *args], check=True, capture_output=True, text=True).stdout
+
+    def commit(self, message, files):
+        for path, text in files.items():
+            write(self.repo / path, text)
+        self.git("add", "-A")
+        self.git("commit", "-qm", message)
+
+    def tool(self, name, text):
+        return f"{sys.executable} {write(self.tools / name, text)}"
+
+    def run(self, mode="rebase", mergiraf="", agent=""):
+        args = argparse_namespace(repo=str(self.repo), tag="TAG", base="BASE", mode=mode, mergiraf=mergiraf,
+                                  agent_cmd=agent, report=None)
+        return upkeep_resolve.run(args, log=lambda message: None)
+
+
+def argparse_namespace(**values):
+    import argparse
+    return argparse.Namespace(**values)
+
+
+def rungs(report):
+    return [(entry["path"], entry["rung"]) for stop in report["stops"] for entry in stop["files"]]
+
+
+class UpkeepResolveTests(unittest.TestCase):
+    def setUp(self):
+        self.folder = tempfile.TemporaryDirectory()
+        self.addCleanup(self.folder.cleanup)
+        self.r = UpkeepResolveRepo(self.folder.name)
+        fake = write(self.r.tools / "mergiraf", "#!" + sys.executable + "\n" + FAKE_MERGIRAF)
+        fake.chmod(0o755)
+        self.mergiraf = str(fake)
+
+    def test_left_over_conflict_stops_for_the_owner(self):
+        report = self.r.run()
+        self.assertEqual(report["left"], ["a.txt"])
+        self.assertEqual(rungs(report), [("a.txt", None)])
+        self.assertEqual(upkeep_resolve.in_progress(self.r.repo), "rebase")
+        self.assertFalse(report["agentUsed"])
+
+    def test_every_rung_and_then_a_recorded_replay_over_successive_stops(self):
+        report = self.r.run(mergiraf=self.mergiraf, agent=self.r.tool("agent.py", UNION_AGENT))
+        self.assertEqual(report["left"], [])
+        self.assertEqual(rungs(report), [("a.txt", 4), ("b.mjs", 3)])
+        self.assertTrue(report["agentUsed"])
+        self.assertEqual(report["agentChangedLines"], 2)
+        self.assertIsNone(upkeep_resolve.in_progress(self.r.repo))
+        self.assertEqual(self.r.git("show", "HEAD:a.txt"), "1\n2\nupstream\nlima\n4\n5\n")
+        self.assertEqual(self.r.git("log", "--format=%s", "TAG..HEAD").split("\n")[:3], ["Lima three", "Lima two", "Lima one"])
+        # Save the fixes to lima/rerere, forget them, and start again from the old branch.
+        upkeep_resolve.rerere_save(self.r.repo, "origin/lima/rerere", "lima/rerere", "Record fixes")
+        self.assertIn("README.md", self.r.git("ls-tree", "--name-only", "lima/rerere"))
+        shutil.rmtree(upkeep_resolve.git_dir(self.r.repo) / "rr-cache")
+        self.r.git("reset", "-q", "--hard", self.r.lima)
+        self.assertGreater(upkeep_resolve.rerere_load(self.r.repo, "lima/rerere"), 0)
+        replay = self.r.run()
+        self.assertEqual(replay["left"], [])
+        self.assertEqual(rungs(replay), [("a.txt", 2), ("b.mjs", 2)])
+        self.assertFalse(replay["agentUsed"])
+        self.assertEqual(self.r.git("show", "HEAD:a.txt"), "1\n2\nupstream\nlima\n4\n5\n")
+
+    def test_mergiraf_alone_settles_its_stop_and_leaves_the_other(self):
+        self.r.git("reset", "-q", "--hard", "BASE")
+        self.r.git("cherry-pick", self.r.lima + "~1")  # only "Lima two"  # only "Lima two"
+        report = self.r.run(mergiraf=self.mergiraf)
+        self.assertEqual(rungs(report), [("b.mjs", 3)])
+        self.assertIn("zen: true", self.r.git("show", "HEAD:b.mjs"))
+
+    def test_an_agent_reaching_outside_the_conflict_is_thrown_out(self):
+        edits_outside = UNION_AGENT + "open('a.txt', 'a').write('extra\\n')\n"
+        report = self.r.run(agent=self.r.tool("outside.py", edits_outside))
+        self.assertEqual(report["left"], ["a.txt"])
+        self.assertIn("<<<<<<<", (self.r.repo / "a.txt").read_text())
+        self.r.git("rebase", "--abort")
+        other_file = UNION_AGENT + "open('c.txt', 'w').write('changed\\n')\nopen('new.txt', 'w').write('x')\n"
+        report = self.r.run(agent=self.r.tool("other.py", other_file))
+        self.assertEqual(report["left"], ["a.txt"])
+        self.assertIn("<<<<<<<", (self.r.repo / "a.txt").read_text())
+        self.assertEqual((self.r.repo / "c.txt").read_text(), "c\n")
+        self.assertFalse((self.r.repo / "new.txt").exists())
+        self.assertTrue(report["agentUsed"])
+
+    def test_merge_mode_concludes_the_merge_and_counts_its_fixed_files(self):
+        report = self.r.run(mode="merge", mergiraf=self.mergiraf, agent=self.r.tool("agent.py", UNION_AGENT))
+        self.assertEqual(report["left"], [])
+        self.assertEqual(sorted(rungs(report)), [("a.txt", 4), ("b.mjs", 3)])
+        self.assertIsNone(upkeep_resolve.in_progress(self.r.repo))
+        self.assertEqual(self.r.git("rev-list", "--parents", "-n1", "HEAD").count(" "), 2)
+        built = tier.build_report({"rewritten": [], "dropped": []}, cwd=self.r.repo, resolution=report)
+        self.assertEqual(built["rewritten"][0]["files"], ["a.txt", "b.mjs"])
+        self.assertEqual(tier.decide(built, tier.load_patterns())["tier"], "C")
+        built["agentUsed"] = False
+        self.assertEqual(tier.decide(built, tier.load_patterns())["tier"], "B")
+
+    @unittest.skipUnless(shutil.which("mergiraf") or os.environ.get("MERGIRAF"), "Mergiraf isn't installed")
+    def test_the_real_mergiraf_settles_two_new_object_members(self):
+        self.r.git("reset", "-q", "--hard", "BASE")
+        self.r.git("cherry-pick", self.r.lima + "~1")  # only "Lima two"
+        report = self.r.run(mergiraf=os.environ.get("MERGIRAF") or shutil.which("mergiraf"))
+        self.assertEqual(rungs(report), [("b.mjs", 3)])
+        self.assertEqual(self.r.git("show", "HEAD:b.mjs"), PREFS % "  three: 3,\n  zen: true,\n")
+
+    def test_rerere_bootstrap_creates_the_branch_only_when_missing(self):
+        commit = upkeep_resolve.rerere_bootstrap(self.r.repo, "origin/lima/rerere", "lima/rerere")
+        self.assertTrue(commit)
+        self.assertEqual(self.r.git("ls-tree", "--name-only", "lima/rerere").split(), ["README.md"])
+        self.assertEqual(self.r.git("rev-list", "--count", "lima/rerere").strip(), "1")
+        self.assertIsNone(upkeep_resolve.rerere_bootstrap(self.r.repo, "lima/rerere", "lima/rerere"))
+        self.assertEqual(upkeep_resolve.rerere_load(self.r.repo, "origin/lima/rerere"), 0)
+
+    def test_mode_merges_only_point_releases_of_lima_release(self):
+        mode = upkeep_resolve.mode_for
+        self.assertEqual(mode("lima/release", "FIREFOX_162_0_RELEASE", "FIREFOX_162_0_1_RELEASE"), "merge")
+        self.assertEqual(mode("lima/release", "FIREFOX_162_0_1_RELEASE", "FIREFOX_162_0_2_RELEASE"), "merge")
+        self.assertEqual(mode("lima/release", "FIREFOX_162_0_1_RELEASE", "FIREFOX_163_0_RELEASE"), "rebase")
+        self.assertEqual(mode("lima/release", "FIREFOX_162_0_RELEASE", "FIREFOX_163_0_BUILD1"), "rebase")
+        self.assertEqual(mode("lima/next", "FIREFOX_163_0b5_RELEASE", "FIREFOX_163_0b6_RELEASE"), "rebase")
+        self.assertEqual(mode("lima/release", "FIREFOX_161_0_RELEASE", "FIREFOX_162_0_1_RELEASE"), "rebase")
+
+    def test_plan_picks_point_releases_candidates_and_betas_in_order(self):
+        tags = ["FIREFOX_161_0_2_RELEASE", "FIREFOX_162_0_RELEASE", "FIREFOX_162_0_1_RELEASE", "FIREFOX_162_0_BUILD1",
+                "FIREFOX_162_0_2_BUILD1", "FIREFOX_163_0b5_RELEASE", "FIREFOX_163_0b6_RELEASE", "FIREFOX_99_0_RELEASE"]
+        plan = upkeep_resolve.plan
+        self.assertEqual(plan(tags, "", "FIREFOX_162_0_RELEASE"), [
+            ("FIREFOX_162_0_1_RELEASE", "lima/release", "FIREFOX_162_0_RELEASE", "lima/release"),
+            ("FIREFOX_163_0b6_RELEASE", "lima/next", "FIREFOX_162_0_RELEASE", "lima/release")])
+        # Already on the point release: no going back to its candidate or release tag.
+        self.assertEqual(plan(tags, "FIREFOX_163_0b5_RELEASE", "FIREFOX_162_0_1_RELEASE"), [
+            ("FIREFOX_163_0b6_RELEASE", "lima/next", "FIREFOX_163_0b5_RELEASE", "lima/next")])
+        self.assertEqual(plan(tags, "FIREFOX_163_0b6_RELEASE", "FIREFOX_162_0_1_RELEASE"), [])
+        # A release candidate before its release tag, then the release tag itself.
+        rc = tags + ["FIREFOX_163_0_BUILD1"]
+        self.assertEqual(plan(rc, "FIREFOX_163_0b6_RELEASE", "FIREFOX_162_0_1_RELEASE")[0][0], "FIREFOX_163_0_BUILD1")
+        released = rc + ["FIREFOX_163_0_RELEASE"]
+        self.assertEqual([row[0] for row in plan(released, "FIREFOX_163_0b6_RELEASE", "FIREFOX_163_0_BUILD1")],
+                         ["FIREFOX_163_0_RELEASE"])
+        self.assertEqual(plan(tags, "", ""), [])
+        self.assertEqual(upkeep_resolve.requested("FIREFOX_163_0b6_RELEASE", "", "FIREFOX_162_0_RELEASE"),
+                         ("FIREFOX_163_0b6_RELEASE", "lima/next", "FIREFOX_162_0_RELEASE", "lima/release"))
+
+    def test_agent_edits_must_stay_inside_the_conflict_blocks(self):
+        before = "a\n<<<<<<< ours\nx\n||||||| base\nb\n=======\ny\n>>>>>>> theirs\nmid\n<<<<<<< ours\np\n=======\nq\n>>>>>>> theirs\nz\n"
+        problem = upkeep_resolve.agent_edit_problem
+        self.assertIsNone(problem(before, "a\nx\ny\nmid\npq\nz\n"))
+        self.assertIsNone(problem(before, "a\nmid\nz\n"))
+        self.assertEqual(upkeep_resolve.changed_lines(before, "a\nx\ny\nmid\npq\nz\n"), 3)
+        self.assertIn("markers", problem(before, "a\n<<<<<<< ours\nx\nmid\nz\n"))
+        for after in ("A\nx\nmid\nz\n", "a\nx\nMID\nz\n", "a\nx\nmid\nz\nmore\n", "a\nz\n"):
+            self.assertIn("outside", problem(before, after), after)
+        self.assertIn("no conflict", problem("plain\n", "plain\n"))
+        self.assertIn("isn't plain", problem("a\n=======\nb\n", "a\n"))
+
+    def test_claude_is_boxed_in_to_the_conflicted_files(self):
+        args = upkeep_resolve.claude_args("claude", ["a.txt", "dir/b.mjs"], "/tmp/ctx/context.md", "claude-opus-5-5")
+        self.assertEqual(args[args.index("--model") + 1], "claude-opus-5-5")
+        self.assertEqual(args[args.index("--tools") + 1], "Read,Edit")
+        self.assertEqual(args[args.index("--permission-mode") + 1], "dontAsk")
+        allowed = args[args.index("--allowedTools") + 1]
+        self.assertEqual(allowed, "Read(./**),Read(//tmp/ctx/**),Edit(./a.txt),Edit(./dir/b.mjs)")
+        self.assertEqual(args[args.index("--permission-prompts") + 1], "none")
+        self.assertIn("--bare", args)
+        self.assertNotIn("Bash", " ".join(args))
 
 
 if __name__ == "__main__":

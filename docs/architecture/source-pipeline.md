@@ -1,9 +1,10 @@
 # Lima source-build pipeline
 
-Status (2026-12-11): planned. Lima still ships the Zen repack
-(`docs/architecture/build.md`). This file records the plan for building on
-Firefox and what exists in this repository so far. Priorities after
-correctness: cost first, then security.
+Status (2026-12-20): phases 1 and 2 done, `engine.yml` wired but never run,
+upkeep drafted and dry-run locally (see "Upkeep" below) but not active. Lima
+still ships the Zen repack (`docs/architecture/build.md`). This file records
+the plan for building on Firefox and what exists in this repository so far.
+Priorities after correctness: cost first, then security.
 
 ## Shape
 
@@ -29,8 +30,8 @@ correctness: cost first, then security.
 - **Upkeep.** `upkeep.yml` rebases onto each beta and release tag and merges
   point releases. Conflicts go down a ladder (clean apply with histogram and
   zdiff3, `git rerere`, Mergiraf, a boxed-in coding agent, then you). Every
-  rung faces the same gates. Shadow mode first: it opens pull requests and
-  ships nothing.
+  rung faces the same gates, and anything the agent wrote is tier C. Shadow
+  mode first: it opens pull requests and ships nothing. Details below.
 - **Tiers.** A: no Lima commit rewritten, all gates pass, ships with the normal
   rollout. B: commits rewritten outside protected paths, all gates pass, beta
   feed first, everyone after 48 hours. C: a protected path, more than 50
@@ -50,12 +51,110 @@ correctness: cost first, then security.
   | Beta engines: one weekly build, plus one for any beta rebase that rewrote a Lima commit | ~5 × $0.30 |
   | On-demand fallback when Spot has no capacity | ~$0.35 a build, rare |
   | Bucket (the last few engines, about 100 MB each), network, VPC, workload identity | < $0.10 |
-  | Coding agent (rung 4) | off |
+  | Coding agent (rung 4) | off; when on, at most $5 a conflicted stop (17 stops on 163.0b6, so a bad beta could reach ~$85, then nothing until the next one) |
 
   Not yet measured: PGO (a profile run on a Mac, then a profile-use build)
   and a warm cache. Neither looks worth the complexity at these prices. A
   $40/month budget on `lima-build-prod` emails at 50, 90 and 100%. The
   quota allows 64 C4 vCPUs in us-east1 (raised from 24; free).
+
+## Upkeep
+
+`upkeep.yml` runs hourly. The watch lists Firefox's tags and picks, most
+urgent first, a newer release (a point release is merged, anything else
+rebased), a release candidate whose release isn't tagged yet, then a newer
+beta; until `lima/next` exists a beta starts from `lima/release`. A tag whose
+`auto/<tag>` branch exists is skipped and the next one is considered.
+
+Three jobs do the work, and only the last holds a write token:
+
+1. **resolve** (no secrets; the fork and Firefox are public) runs
+   `upkeep_job.sh resolve`: a blobless, shallow fetch from the old tag, a
+   sparse checkout (`browser/lima` and the wrapper check's folders; conflicted
+   files are written out wherever they are), `lima/rerere`'s fixes into
+   `.git/rr-cache`, then `upkeep_resolve.py run`. At each stop of the rebase
+   or merge every unmerged file goes down the ladder: rung 2 if rerere
+   replayed a recorded fix (both sides staged, no markers left), else rung 3
+   if Mergiraf, run on the three index stages, leaves no conflict at all.
+   Settled files are staged; when a stop has nothing left the rebase
+   continues and the next stop starts again. Then it records the tag, runs
+   `intent_check`, `patch_budget`, `wrapper_check verify` and `tier.py`, saves
+   the new rerere fixes as a local `lima/rerere` commit and uploads a bundle.
+2. **agent** (only with `vars.UPKEEP_AGENT == 'on'` and files left; environment
+   `engine-upkeep-agent`, which holds only `ANTHROPIC_API_KEY`) repeats the
+   same run with rung 4: Claude Code 2.1.353 (checksum-pinned binary,
+   `claude-opus-5-5`, `--bare`, tools Read and Edit only, Edit allowed only on
+   the conflicted files, Read only in the work tree and the stop's context
+   file, nothing else allowed, $5 budget a stop). The resolver then throws
+   away any file whose text outside its conflict blocks changed, and
+   everything if the agent touched another file. Its fixes are never saved
+   to `lima/rerere`: a recorded fix replays as rung 2 without review.
+3. **publish** (environment `engine-upkeep`, the App token) takes the bundle
+   from whichever job finished without conflicts, decided by the jobs'
+   results rather than the artifact. It checks the bundle (only `auto/<tag>`
+   and `lima/rerere`, descending from the tag, `lima/rerere` holding only
+   `rr-cache/` and its README and only fast-forwarding), re-decides the tier
+   with `--agent` for the agent's result, pushes, and opens the pull request
+   (or, when files are still left, one issue listing them with the report).
+
+Tiers still depend on what changed, with one exception: anything from rung 4
+is tier C, a pull request for you. A merge's conflict fixes count as
+rewritten (range-diff skips merge commits).
+
+### Dry run (2026-12-20, local, nothing pushed)
+
+`lima/release` (9d1349f, 211 commits on FIREFOX_162_0_RELEASE), fetched as
+upkeep does (38 MB of commits and trees), with Mergiraf 0.20.0. Rung 4 was a
+stand-in that keeps both sides of each block, not the agent, so later stops
+saw a plausible but unreviewed resolution.
+
+- **FIREFOX_163_0b6_RELEASE (rebase):** 17 of 211 commits stopped, 18 files.
+  Rung 1 applied the other 194. Mergiraf (rung 3) settled 6:
+  `SessionStartup.sys.mjs`, `TabState.sys.mjs`, `tab-context-menu.mjs`,
+  `UrlbarProviderHeuristicFallback.sys.mjs` and Servo's `media_features.rs`
+  and `queries/feature.rs`. 12 needed rung 4 or you: `CustomKeys.sys.mjs`,
+  `appmenu-viewcache.inc.xhtml` and `browser.ftl` (one commit),
+  `Tabbrowser.sys.mjs`, `tab.mjs`, `tabs.mjs`, `tabs.css`,
+  `URILoadingHelper.sys.mjs`, `BrowserProfiles.sys.mjs`, `browser.js`,
+  `browser-sets.inc.xhtml`, `browser.xhtml`. Every one is a Zen patch.
+  Run again from the same branch with the recorded fixes, rung 2 settled all
+  18 across the 17 stops, with no Mergiraf or agent, and produced the same tree.
+  End to end through `upkeep_job.sh`: without rung 4 it stops at the first
+  of those files and lists it for the issue; with the stand-in it finishes,
+  every gate passes, 13 Lima commits count as rewritten (the other conflicts
+  only moved context), and the tier is C (the agent), B without it. The
+  bundle is 26 MB, mostly the rebased commits' new Firefox-sized trees.
+- **FIREFOX_162_0_1_RELEASE (merge):** run end to end with
+  `upkeep_job.sh`: 47 Firefox commits merged with no conflict (rung 1), the
+  gates passed once the tag commit stopped naming a missing test, tier A,
+  and a 4.7 KB bundle (the merge, the tag commit and a first `lima/rerere`).
+  Patch budget: 4,705 of 4,825 lines.
+
+What the old draft got wrong, and the fixes: the tag commit's
+`Intent-Test: browser/lima/tests/browser_firefox_tag.js` doesn't exist in the
+fork, so every result failed `intent_check` and landed in tier C (the
+commit now carries no trailer and both gates accept it only while it changes
+exactly `browser/lima/firefox-tag`); the fetch failed outright
+because `lima/rerere` doesn't exist; restoring `rr-cache` with
+`git --work-tree=.git checkout` staged it in the index, so the rebase
+refused to start; a merge that rerere or Mergiraf settled was never
+committed, and any stop with no unmerged files left an empty conflict list
+that pushed an unrebased `auto/<tag>` (after which the watch thought the tag
+was done); `mergiraf solve` refuses zdiff3 conflicts; `sort -V` orders
+`FIREFOX_162_0_RELEASE` after `FIREFOX_162_0_1_RELEASE`, so no point release
+was ever picked; an old release candidate came back after a point release;
+once a release had its `auto/` branch, betas were never looked at, and with
+no `lima/next` they had no base anyway; range-diff skips merge commits, so a
+merge's fixes read as tier A; each lazy blob fetch started a background
+repack; range-diff can't pair a commit whose patch changed a lot, so two
+rewritten Zen commits read as "disappeared" (tier.py now pairs them by
+subject); and the fork has no Firefox tags, so pushing `auto/<tag>` would
+also send up to the 557 beta commits since 162.0, whose blobs
+a blobless runner would first have to download. With the tag's commit
+already on the fork, the same push needs 2,709 objects, all present locally,
+so publish first points `auto/firefox/<tag>` at the tag through the API (the
+fork network holds those objects; untested until upkeep runs, and a plain
+push still works if it fails, only slower).
 
 ## What stays out of the engine
 
@@ -77,6 +176,7 @@ the overlay; the wrapper check catches a renamed or removed target.
 | Gates | `browser/scripts/engine/`: `wrapper_check.py`, `patch_budget.py`, `tier.py`, `safebrowsing_check.py`, `intent_check.py` |
 | Protected paths | `browser/source/protected-paths.txt` |
 | Draft workflows | `browser/engine-ci/engine.yml`, `browser/engine-ci/upkeep.yml` (not active; `engine.yml` moves to `hosfeldli/lima-engine-ci`, `upkeep.yml` to `.github/workflows` here) |
+| Upkeep's conflict ladder | `browser/scripts/engine/upkeep_resolve.py` (rungs 2–4, the watch's tag order, `lima/rerere`), `browser/scripts/engine/upkeep_job.sh` (one resolution without a token; also the local dry run) |
 
 Tests: `python3 -m unittest browser/scripts/engine/test_engine_tools.py`.
 
@@ -154,15 +254,14 @@ Created by `engine_infra.sh` in `lima-build-prod` (us-east1): the bucket
 `lima-engine-reader` (read only); the network `lima-engine` with no firewall
 rules; the workload identity providers `lima-engine-reader` (hosfeldli/lima,
 main) and `lima-engine-ci` (hosfeldli/lima-engine-ci, main, environment
-`engine-build`); and a $40 budget. A request to raise CPUS_ALL_REGIONS to 64 is
-pending.
+`engine-build`); and a $40 budget. CPUS_ALL_REGIONS is 64.
 
 On GitHub: `hosfeldli/lima-gecko` (fork, default branch `lima/release`,
 Actions off) and `hosfeldli/lima-engine-ci` (public, SHA-pinned actions only,
 approval for outside contributors' pull requests, environment
 `engine-build` limited to main).
 
-Owner steps still to do:
+Owner steps (1 and 2 done by 2026-12-20; 3–7 are upkeep's):
 
 1. **Engine runner App.** github.com → Settings → Developer settings → GitHub
    Apps → New GitHub App. Name "Lima engine runner", homepage
@@ -177,13 +276,34 @@ Owner steps still to do:
    environment `release-assemble` (deployment branches: main), add secret
    `LIMA_SAFEBROWSING_KEY` from the "Lima Safe Browsing" key in
    `lima-build-prod`.
-3. Later, for upkeep: a second App with Contents, Pull requests and Issues
-   (read and write) on lima-gecko and Contents (read and write) on
-   lima-engine-ci.
-   Put its credentials (`ENGINE_UPKEEP_APP_ID`, `ENGINE_UPKEEP_APP_KEY`) in an
-   environment `engine-upkeep` whose deployment branches are main only, not in
-   repository secrets. Every upkeep job that uses them runs under it, and git
-   gets the token through one command's environment, never a remote URL.
+3. **Upkeep App.** A second App, "Lima upkeep", made like the first (no
+   webhook, only this account) with repository permissions Contents, Pull
+   requests and Issues (read and write). Install it on `lima-gecko` and
+   `lima-engine-ci` only. On `lima-gecko`, add a branch ruleset that lets the
+   App create and update only `auto/**` and `lima/rerere` (`lima/release`,
+   `lima/next` and `main` stay yours), and optionally a label `agent-resolved`.
+4. **Environments in hosfeldli/lima** (Settings → Environments), both with
+   deployment branches "main" only:
+   - `engine-upkeep`: secrets `ENGINE_UPKEEP_APP_ID` and
+     `ENGINE_UPKEEP_APP_KEY` (the .pem; delete the download afterwards).
+   - `engine-upkeep-agent`: secret `ANTHROPIC_API_KEY` and nothing else, only
+     if you want rung 4. It is a separate environment on purpose: a job gets
+     every secret of its environment, and the agent's job must not hold the
+     App key. Use a key from a workspace with a monthly spend limit.
+5. **Variables** (Settings → Secrets and variables → Actions → Variables):
+   leave `UPKEEP_AGENT` and `UPKEEP_BUILD` unset (off) for shadow mode; set
+   `UPKEEP_AGENT` to `on` to try rung 4, `UPKEEP_BUILD` to `on` once builds
+   should follow rebases.
+6. **lima/rerere.** Upkeep creates it with its first recorded fix, so nothing
+   is required. To create it by hand first: in a lima-gecko clone with
+   `origin` fetched, `python3 browser/scripts/engine/upkeep_resolve.py
+   rerere-bootstrap .` then `git push origin lima/rerere`.
+7. **Turn it on.** Move `browser/engine-ci/upkeep.yml` to
+   `.github/workflows/upkeep.yml` on main (keep both forks public: resolve
+   and agent fetch without a token). Its first hourly run picks
+   FIREFOX_162_0_1_RELEASE, the next one 163's newest beta from
+   `lima/release`; create `lima/next` from that pull request's branch once
+   reviewed.
 
 ## Rollout
 
@@ -196,6 +316,7 @@ Owner steps still to do:
 4. Source mode in `release.yml`; a test-signed build notarizes.
 5. Parity gates from `source-migration.md`, then switch and retire the repack.
 6. Upkeep in shadow mode for two Firefox versions, then tier A, then tier B.
+   Drafted and dry-run (2026-12-20); waits for owner steps 3–7.
 
 The full plan, with options compared, costs and risks, is the owner's
 "Lima source build: recommended pipeline" document (2026-12-11).
