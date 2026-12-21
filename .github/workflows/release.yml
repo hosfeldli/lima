@@ -94,7 +94,7 @@ jobs:
       - name: Regression tests on the release-shaped app
         run: |
           failed=()
-          for test in zen_adapter cleanup_actions command_palette clear_restart notes_editor tab_icons browser_features crash_recovery consolidation perf_budgets action_replay safe_start; do
+          for test in zen_adapter cleanup_actions command_palette clear_restart notes_editor tab_icons browser_features crash_recovery consolidation perf_budgets action_replay safe_start recipe_import cookbook; do
             python3 "browser/tests/$test.py" build/release/Lima.app || failed+=("$test")
           done
           if (( ${#failed[@]} )); then echo "::error::Failed: ${failed[*]}"; exit 1; fi

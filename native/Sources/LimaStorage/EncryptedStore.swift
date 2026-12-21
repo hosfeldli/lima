@@ -45,6 +45,9 @@ public actor EncryptedStore {
         }
         db = handle
         chmod(path, 0o600)
+        // Another connection (a runtime still closing, or the helper) may briefly hold the
+        // write lock; wait for it rather than failing with "database is locked".
+        sqlite3_busy_timeout(handle, 5_000)
         try Self.exec(handle, """
             PRAGMA journal_mode=WAL;
             PRAGMA synchronous=FULL;
