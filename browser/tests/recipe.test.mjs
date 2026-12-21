@@ -7,7 +7,14 @@ import { parseHTML } from "./mini-dom.mjs";
 
 test("ingredients keep their quantity, unit, measure and notes", () => {
   assert.deepEqual(parseIngredient("2 1/2 cups (300 g) all-purpose flour, sifted"),
-    { text: "2 1/2 cups (300 g) all-purpose flour, sifted", quantity: 2.5, max: null, unit: "cup", kind: "volume", name: "all-purpose flour", note: "300 g; sifted" });
+    { text: "2 1/2 cups (300 g) all-purpose flour, sifted", quantity: 2.5, max: null, unit: "cup", kind: "volume", name: "all-purpose flour", note: "300 g; sifted", grams: 300 });
+  // "1 cup plus 2 tablespoons": one amount; the page's own grams are kept.
+  const plus = parseIngredient("1½ cups plus 1 Tbsp. (200 g) all-purpose flour");
+  assert.equal(plus.quantity, 1.5625);
+  assert.equal(plus.name, "all-purpose flour");
+  assert.equal(plus.grams, 200);
+  assert.equal(parseIngredient("¾ cup (1½ sticks; 169 g) unsalted butter, divided").grams, 169);
+  assert.equal(parseIngredient("2 cups (480ml) milk").grams, undefined, "millilitres aren't grams");
   assert.equal(parseIngredient("200g butter").unit, "g");
   assert.equal(parseIngredient("½ tsp salt").quantity, 0.5);
   assert.equal(parseIngredient("1½ tbsp. olive oil").quantity, 1.5);
@@ -215,11 +222,17 @@ test("Cook along sizes a step by its length, so a long one wraps and scrolls in 
 test("steps without a time get a typical one from the test set of recipe steps", async () => {
   const { typicalTimer, timeCue, recipeTimeline } = await import("../overlay/lima/ui/recipe.sys.mjs");
   const { TYPICAL_TIMES } = await import("../overlay/lima/ui/recipe-typical-times.sys.mjs");
-  const { steps, source } = await import("../scripts/recipe_typical_times.mjs");
+  const { steps, source, realTimes, learnsFrom } = await import("../scripts/recipe_typical_times.mjs");
   const set = steps();
   assert.ok(set.length >= 300, `${set.length} steps in the set`);
   assert.ok(set.every(step => step.source === "lima-written" || step.source.startsWith("fixture:")), "every step says where it came from");
-  assert.equal(readFileSync(new URL("../overlay/lima/ui/recipe-typical-times.sys.mjs", import.meta.url), "utf8"), source(set), "the table is up to date");
+  // The real pages give numbers only, and only from the sites that teach: the others are held out.
+  const real = realTimes();
+  const manifest = JSON.parse(readFileSync(new URL("./fixtures/recipes/real-sites.json", import.meta.url), "utf8"));
+  const site = new Map(manifest.recipes.map(recipe => [recipe.id, recipe.site]));
+  assert.ok(real.length >= 100 && real.every(([id, cue, minutes]) => learnsFrom(site.get(id)) && typeof cue === "string" && minutes > 0), "learned from the teaching sites only");
+  assert.ok(manifest.recipes.some(recipe => !learnsFrom(recipe.site)), "some sites are held out");
+  assert.equal(readFileSync(new URL("../overlay/lima/ui/recipe-typical-times.sys.mjs", import.meta.url), "utf8"), source(set, real), "the table is up to date");
   assert.equal(timeCue("Cook the onion until soft and translucent."), "translucent");
   assert.equal(timeCue("Bake until golden."), "golden-bake");
   const onion = typicalTimer("Cook the onion until soft and translucent.");
@@ -230,7 +243,8 @@ test("steps without a time get a typical one from the test set of recipe steps",
   assert.equal(typicalTimer("Simmer for 20 minutes."), null, "a step that gives a time keeps its own");
   assert.equal(typicalTimer("Serve with lemon wedges."), null, "no cue, no guess");
   const timeline = recipeTimeline({ steps: [{ text: "Cook the onion until soft and translucent." }, { text: "Serve with lemon wedges." }] });
-  assert.equal(timeline.entries[0].duration, Math.round((onion.minutes + (onion.max ?? onion.minutes)) / 2), "the timeline uses the typical time");
+  // A wait a recipe leaves untimed is likely a short one: the timeline takes the low end of the typical times.
+  assert.equal(timeline.entries[0].duration, Math.round(TYPICAL_TIMES.translucent.low), "the timeline uses the typical time");
 });
 
 test("how long a recipe keeps is never a timer or part of its time", () => {
@@ -254,4 +268,76 @@ test("an optional ceiling counts as the least time: at least 4 hours or up to 2 
   assert.equal(recipeTimeline({ steps: [{ text: "Refrigerate for at least 4 hours or up to 2 days." }] }).total, 240);
   // A plain range still counts as its middle.
   assert.equal(recipeTimeline({ steps: [{ text: "Let rise 1 to 2 hours, until doubled." }] }).total, 90);
+});
+
+// What 100 real recipe pages taught (browser/tests/recipe-real-sites.test.mjs); each snippet is hand-written.
+const leastOf = text => stepTimers(text).map(timer => timer.minutes);
+const totalOf = (...texts) => recipeTimeline({ steps: texts.map(text => ({ text })) }).total;
+
+test("a step about storing or making ahead has no timers", () => {
+  for (const text of ["Storage: wrap the cake and keep it for up to 3 days.", "Leftovers: chill for up to 4 days.", "Make ahead: shape the rolls and refrigerate for up to 18 hours.",
+    "To freeze: wrap tightly and freeze for up to 2 months.", "Do ahead: the sauce keeps for 1 week.", "Let soften before using if refrigerated longer than overnight."])
+    assert.deepEqual(stepTimers(text), [], text);
+  assert.deepEqual(leastOf("Cover and keep at 75°F for 5 to 6 hours."), [300], "a warm spot to keep it at is a wait, not storage");
+});
+
+test("a wait's ceiling, preference or restatement joins it", () => {
+  assert.equal(totalOf("Chill for at least 2 hours, or for up to about 5 days."), 120);
+  assert.equal(totalOf("Rest 1 hour, but no more than 3 hours."), 60);
+  assert.equal(totalOf("Chill at least 2 hours, preferably overnight."), 120);
+  assert.equal(totalOf("Marinate overnight in the fridge (minimum 12 hours, maximum 24 hours)."), 720);
+  assert.deepEqual(leastOf("Cover and chill. The dough keeps up to 3 days."), [], "a lone 'up to' days is how long it keeps");
+  assert.equal(totalOf("Chill at least 1 hour or up to 3 days. If you chill it for 3 days, let it warm a bit."), 60, "a ceiling said again is not a wait");
+});
+
+test("times that look back on a wait are not more waiting", () => {
+  assert.deepEqual(leastOf("Bake 45 minutes. During the 45-minute bake, make the glaze."), [45]);
+  assert.equal(totalOf("Bake for 2 hours, then another 1 hour. It's rare to need the full 3 hours."), 180);
+  assert.equal(totalOf("Roast 2 hours, then 30 minutes uncovered (so 2 1/2 hours in total)."), 150);
+  assert.equal(totalOf("Braise 2 hours. Add more time, 30 minutes at a time, if needed."), 120);
+  assert.equal(totalOf("Bake for an hour; after about 40 minutes, cover with foil."), 60, "a checkpoint inside the bake");
+  assert.equal(totalOf("Bake 1 hour. Rotate the pan 20 minutes into baking."), 60);
+});
+
+test("two ways to cook the same thing count once", () => {
+  const [slow] = stepTimers("Cover and cook on low for 8-10 hours, or on high for 4 hours.");
+  assert.equal(slow.minutes, 240);
+  assert.equal(slow.max, 600);
+  assert.equal(stepTimers("Cover and cook on low for 8-10 hours, or on high for 4 hours.").length, 1);
+});
+
+test("a wait the cook may skip leaves the recipe's time", () => {
+  assert.ok(totalOf("Sandwich the shells. They will improve with an overnight rest in the fridge.") < 60);
+  assert.ok(totalOf("Pour the syrup over. Let rest 30 minutes. You can cover and refrigerate overnight.") <= 31);
+  assert.equal(totalOf("Cool for 3 hours or overnight, around 10 hours."), 390, "the overnight end of a range, said in hours");
+});
+
+test("word numbers: one and a quarter hours, another hour", () => {
+  const [boil] = stepTimers("Simmer for one and a quarter to one and a half hours.");
+  assert.equal(boil.minutes, 75);
+  assert.equal(boil.max, 90);
+  assert.deepEqual(leastOf("Let the shaped dough proof for another hour."), [60]);
+});
+
+test("a schedule's clock times give the waits between them", () => {
+  const [night] = stepTimers("Retard 9 p.m. to 7 a.m.: refrigerate the shaped loaves.");
+  assert.equal(night.minutes, 600);
+  const steps = ["Levain (8:00 a.m.): mix and leave.", "Mix (12:00 p.m.): add the water.", "Bulk (1:00 p.m.): fold and rest.", "Shape (5:00 p.m.): shape and chill.", "Bake (Day Two, 9:00 a.m.): bake 45 minutes."];
+  const timeline = recipeTimeline({ steps: steps.map(text => ({ text })) });
+  assert.equal(timeline.entries[3].duration, 960, "5 p.m. to 9 a.m. the next day");
+  assert.ok(timeline.total >= 1500 && timeline.total <= 1560, `${timeline.total}`);
+});
+
+test("a step's name leads its text, and its time is not counted twice", () => {
+  const recipe = recipeFrom({ "@type": "Recipe", name: "Loaf", recipeIngredient: ["500 g flour"], recipeInstructions: [{ "@type": "HowToStep", name: "Final proof (2 hours)", text: "Cover and proof 2 hours, until puffy." }] });
+  assert.match(recipe.steps[0].text, /^Final proof \(2 hours\): Cover/);
+  assert.deepEqual(recipe.steps[0].timers.map(timer => timer.minutes), [120]);
+});
+
+test("a summary of the method is a note, not more steps", () => {
+  const recipe = recipeFrom({ "@type": "Recipe", name: "Meringues", recipeIngredient: ["4 egg whites"], recipeInstructions: [
+    { "@type": "HowToSection", name: "Abbreviated recipe", itemListElement: [{ "@type": "HowToStep", text: "Whip, pipe, bake 1 1/2 hours, cool 3 hours." }] },
+    { "@type": "HowToSection", name: "Meringue", itemListElement: [{ "@type": "HowToStep", text: "Whip the whites." }, { "@type": "HowToStep", text: "Bake for 1 1/2 hours." }] }] });
+  assert.equal(recipe.steps.length, 2);
+  assert.ok(recipeTimeline(recipe).total < 120);
 });

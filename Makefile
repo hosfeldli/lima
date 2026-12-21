@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help bootstrap native test browser browser-source source-prepare run lint release-check release-rehearsal visual visual-update ui-test mini-fullscreen clean
+.PHONY: help bootstrap native test browser browser-source source-prepare run lint release-check release-rehearsal visual visual-update ui-test recipe-sites mini-fullscreen clean
 
 help:
 	@echo "make bootstrap  init submodules (Zen pinned in browser/lima.lock.json)"
@@ -11,6 +11,7 @@ help:
 	@echo "make run        build and launch Lima with a disposable dev profile"
 	@echo "make lint       lint workflows and release scripts"
 	@echo "make ui-test    JavaScript unit tests and packaged browser regression tests"
+	@echo "make recipe-sites  fetch 100 real recipe pages (once, into browser/.cache) and test Lima reads them"
 	@echo "make visual     compare Lima's screens (light and dark) with the saved images; visual-update saves new ones"
 	@echo "make release-rehearsal  signed local release build + updater integration tests (no upload)"
 	@echo "Releases: browser/scripts/release/release.sh help, docs/RELEASING.md"
@@ -157,6 +158,12 @@ ui-test: browser
 	python3 browser/tests/instant_restore.py build/Lima.app
 	python3 browser/tests/tab_crash.py build/Lima.app
 	python3 browser/tests/lima_pages.py build/Lima.app
+
+# Real recipe pages: downloaded politely once into browser/.cache/recipe-corpus
+# (gitignored, never committed), then read and checked against what a cook wrote.
+recipe-sites:
+	browser/scripts/recipe_corpus_fetch.sh
+	node --test browser/tests/recipe-real-sites.test.mjs
 
 # Mini Lima over a real full-screen app (needs a window server, not headless).
 mini-fullscreen: browser
