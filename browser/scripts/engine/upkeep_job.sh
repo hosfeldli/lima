@@ -80,7 +80,10 @@ fi
 
 printf '%s\n' "$TAG" > browser/lima/firefox-tag
 git add browser/lima/firefox-tag
-git commit -qm "Record Firefox tag $TAG" -m "Intent-Test: browser/lima/tests/browser_firefox_tag.js"
+# No Intent-Test: intent_check.py and tier.py accept this commit only while it
+# changes exactly browser/lima/firefox-tag (the draft named a test the fork
+# doesn't have, so every result failed the gates).
+git commit -qm "Record Firefox tag $TAG"
 
 # Gates that need no build. A failed comparison must never read as "nothing
 # rewritten": tier.py turns --failed into tier C.

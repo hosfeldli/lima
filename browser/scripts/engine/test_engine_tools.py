@@ -175,6 +175,12 @@ class TierTests(unittest.TestCase):
         self.assertEqual(rewritten, ["fffffff", "1234567"])
         self.assertEqual(dropped, ["9999999"])
 
+    def test_range_diff_pairs_a_heavily_rewritten_commit_by_its_subject(self):
+        text = (" 55:  9d92ff819 <   -:  --------- Zen: tab-context-menu-js.patch\n"
+                "  -:  --------- >  55:  a8c4fd053 Zen: tab-context-menu-js.patch\n"
+                " 56:  1111111 <   -:  --------- Lima: really gone\n")
+        self.assertEqual(tier.rewritten_by_range_diff(text), (["a8c4fd053"], ["1111111"]))
+
     def test_tiers(self):
         clean = {"rewritten": [], "gatesPassed": True}
         self.assertEqual(tier.decide(clean, self.patterns)["tier"], "A")
@@ -378,6 +384,15 @@ class IntentCheckTests(unittest.TestCase):
         self.assertIn("Zen-Group nope isn't in zen-trim.json", found[1])
         self.assertIn("no Zen-Group trailer", found[2])
         self.assertIn("Lima: no Intent-Test trailer", found[3])
+
+    def test_upkeeps_tag_commit_needs_no_test_only_when_it_changes_just_the_tag(self):
+        entries = [("a" * 40, "Record Firefox tag FIREFOX_162_0_1_RELEASE", "Record Firefox tag FIREFOX_162_0_1_RELEASE"),
+                   ("b" * 40, "Record Firefox tag FIREFOX_163_0b6_RELEASE", "Record Firefox tag FIREFOX_163_0b6_RELEASE")]
+        files = {"a" * 40: ["browser/lima/firefox-tag"], "b" * 40: ["browser/lima/firefox-tag", "browser/base/x.js"]}
+        found = intent_check.problems(".", "base", "head", entries=entries, manifest={"groups": []},
+                                      exists_fn=lambda repo, head, path: True, files_fn=files.get)
+        self.assertEqual(len(found), 1)
+        self.assertIn("FIREFOX_163_0b6_RELEASE: no Intent-Test trailer", found[0])
 
     def test_zen_groups_without_zen_tests_vouch_through_lima_checks(self):
         manifest = {"groups": [{"name": "build", "intentTests": [], "limaTests": ["browser/scripts/source_smoke.py"]},

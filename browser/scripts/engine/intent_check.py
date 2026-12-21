@@ -9,6 +9,9 @@ name after "::":
   Intent-Test: browser/lima/tests/browser_startup.js
   Intent-Test: zen/tests/glance/browser_glance_basic.js::test_open
 
+Upkeep's own "Record Firefox tag <tag>" commit needs no test when it changes
+exactly browser/lima/firefox-tag (the same rule as tier.py's).
+
 Commits imported from Zen carry "Zen-Patch: <path in zen-trim.json>" and
 "Zen-Group: <group>" instead (the bulk copy of Zen's own folders carries
 "Zen-Source: src/zen" and "Zen-Group: <group>"). Those need no Intent-Test of
@@ -24,6 +27,8 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+
+import tier
 
 MANIFEST = Path(__file__).resolve().parents[3] / "browser/source/zen-trim.json"
 TRAILER = re.compile(r"^Intent-Test:\s*(\S+)\s*$", re.M | re.I)
@@ -88,10 +93,14 @@ def zen_problem(repo, head, body, groups, exists_fn, lima_exists=lambda path: (L
     return None
 
 
-def problems(repo, base, head, entries=None, exists_fn=exists, manifest=None):
+def problems(repo, base, head, entries=None, exists_fn=exists, manifest=None, files_fn=None):
     found = []
     groups = None
+    if files_fn is None:
+        files_fn = lambda sha: tier.changed_files(sha, repo)  # noqa: E731
     for sha, subject, body in entries if entries is not None else commits(repo, base, head):
+        if tier.TAG_SUBJECT.match(subject) and tier.is_mechanical({"subject": subject, "files": files_fn(sha)}):
+            continue
         if ZEN_ORIGIN.search(body):
             if groups is None:
                 groups = zen_groups(manifest)

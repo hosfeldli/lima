@@ -128,34 +128,47 @@ def protected(path, patterns):
     return any(glob_regex(pattern).match(path) for pattern in patterns)
 
 
-HEADER = re.compile(r"^\s*(?:\d+|-):\s+([0-9a-f]+|-+)\s+([=!<>])\s+(?:\d+|-):\s+([0-9a-f]+|-+)\s")
+HEADER = re.compile(r"^\s*(?:\d+|-):\s+([0-9a-f]+|-+)\s+([=!<>])\s+(?:\d+|-):\s+([0-9a-f]+|-+)\s+(.*)$")
 
 
 def rewritten_by_range_diff(text):
     """(rewritten, dropped): new commits whose own lines changed, old commits that vanished.
+
+    An unpaired old commit counts as dropped only when no added commit has
+    its subject.
 
     In `git range-diff` output each "!" pair is followed by a diff of the two
     patches, indented four spaces. A line whose outer and inner markers are
     both + or - means the commit's own change differs; a change to a context
     line or a hunk header only means the code around it moved.
     """
-    rewritten, dropped, current = [], [], None
+    rewritten, dropped, added, current = [], [], [], None
     for line in text.splitlines():
         header = HEADER.match(line)
         if header:
-            old, status, new = header.groups()
+            old, status, new, subject = header.groups()
             current = None
             if status == "!":
                 current = new
             elif status == ">":
                 rewritten.append(new)
+                added.append(subject.strip())
             elif status == "<":
-                dropped.append(old)
+                dropped.append((old, subject.strip()))
             continue
         if current and re.match(r"^    [-+][-+]", line):
             rewritten.append(current)
             current = None
-    return rewritten, dropped
+    # range-diff can't pair a commit whose patch changed a lot (a big conflict
+    # fix): it lists the old one as gone and the new one as added. With the
+    # same subject it is that commit rewritten (already counted), not lost.
+    gone = []
+    for old, subject in dropped:
+        if subject in added:
+            added.remove(subject)
+        else:
+            gone.append(old)
+    return rewritten, gone
 
 
 def decide(report, patterns):
