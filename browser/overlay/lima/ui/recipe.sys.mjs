@@ -89,8 +89,8 @@ export function parseIngredient(raw) {
 /* ---------- Times ---------- */
 
 const WORD_NUMBER = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12,
-  fifteen: 15, twenty: 20, thirty: 30, forty: 40, "forty-five": 45, "forty five": 45, sixty: 60, "a couple": 2, "a couple of": 2, "a few": 3, "half a": 0.5, "half an": 0.5 };
-const DURATION_NUMBER = String.raw`(?:\d+\s+\d\/\d|\d\/\d|\d+(?:[.,]\d+)?\s*[½⅓⅔¼¾]?|[½⅓⅔¼¾]|an?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty|forty(?:[- ]five)?|sixty|a couple(?: of)?|a few|half an?)`;
+  fifteen: 15, twenty: 20, thirty: 30, forty: 40, "forty-five": 45, "forty five": 45, sixty: 60, "a couple": 2, "a couple of": 2, "a few": 3, "half a": 0.5, "half an": 0.5, another: 1 };
+const DURATION_NUMBER = String.raw`(?:\d+\s+\d\/\d|\d\/\d|\d+(?:[.,]\d+)?\s*[½⅓⅔¼¾]?|[½⅓⅔¼¾]|an?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty|forty(?:[- ]five)?|sixty|a couple(?: of)?|a few|half an?|another(?=\s+(?:hour|minute|day)s?\b))(?: and a (?:half|quarter))?`;
 const DURATION_UNIT = String.raw`(?:seconds?|secs?|minutes?|mins?|hours?|hrs?|hr|days?|h(?=\s|$|[.,;)]))`;
 const DURATION = new RegExp(String.raw`(?<![\p{L}\d/])(${DURATION_NUMBER})(?:\s*(?:-|–|—|to|or)\s*(${DURATION_NUMBER}))?[\s-]*(${DURATION_UNIT})(?:\s*(?:and\s*)?(?:(a half|½)|(\d+)\s*(?:minutes?|mins?)\b))?|\bovernight\b`, "giu");
 // Time you can walk away from: the oven, the fridge, the dough rising.
@@ -101,11 +101,25 @@ const LEAD = /^(about|around|roughly|at least)?\s*(\d+)\s*(minutes?|mins?|hours?
 // How long it keeps, not how long it takes: "store for up to 2 days", "keeps
 // for 5 days", "the dough can be refrigerated for up to 3 days", "make it a
 // day ahead". Never a timer, never part of the recipe's time.
-const STORAGE = /\b(stored?(?!-)|storing|storage|keeps|will keep|(?<!to )keep (well|covered|refrigerated|chilled|frozen|in|at|for up|airtight)|kept (in|for|covered|refrigerated|frozen|airtight)|lasts (for|up)|leftovers?|make[- ]ahead|ahead of time|(day|days|hours?) ahead|in advance|airtight|can be (frozen|refrigerated|chilled|made|kept|stored|held)|freezes well|will hold|holds? (well|up)|best (eaten|served|enjoyed) within)\b/i;
+const STORAGE = /\b(stored?(?!-)|storing|storage|keeps|will keep|(?<!to )keep (well|covered|refrigerated|chilled|frozen|in|at(?! \d)|for up|airtight)|kept (in|for|covered|refrigerated|frozen|airtight)|lasts (for|up)|leftovers?|make[- ]ahead|do ahead|ahead of time|(day|days|hours?) ahead|in advance|airtight|can be (frozen|refrigerated|chilled|made|kept|stored|held)|freezes well|will hold|holds? (well|up)|best (eaten|served|enjoyed) within|if frozen|from frozen|if (refrigerated|chilled|made ahead|stored)|longer than overnight)\b/i;
+const CLOCK_RANGE = /\b(\d{1,2})(?::(\d{2}))?\s*([ap])\.?\s?m\.?\s*(?:-|–|—|to|until)\s*(\d{1,2})(?::(\d{2}))?\s*([ap])\.?\s?m\b\.?/i;
+// A step that is a storage or make-ahead note as a whole ("Store leftovers…",
+// "Do ahead: …", "Storage information: …"): none of its times are waits.
+const STORAGE_STEP = /^\W*(storage\b|storing\b|to store\b|store(?!-)\b|leftovers?\b|do ahead\b|make[- ]ahead\b|to make ahead\b|(freezing|to freeze|reheating|to reheat|to serve later)\s*:)/i;
+// "…or up to 3 days", "…but no more than 72 hours", "(or longer, up to a couple
+// of hours)": the most a wait may take, joined to the time before it.
+const CEILING = /^[\s,;(]*(?:(?:and|or|but)\s+)?(?:(?:longer|more)\s*,?\s*)?(?:(?:for|preferably|ideally)\s+)?(?:up to|no (?:more|longer) than|not (?:more|longer) than|at most|maximum(?: of)?|max\.?)\s*(?:about|around|roughly|approximately)?\s*$/i;
+const ALTERNATIVE = /^[\s,;]*or\s+(on|in|at|with|using|over|under)\b[^.;]{0,40}?\bfor\s*(about|around)?\s*$/i;
+const OPTIONAL = /\b(you can|you could|you may|if you (like|prefer|want|wish)|if time permits|if you have (the )?time|optional(ly)?|if desired|(will|to) improve|improves|(even|is|are) better|best done|recommended)\b/i;
+// "at least 2 hours, preferably overnight": the wait may run longer, but its least counts.
+const PREFERRED = /^[\s,;(]*(?:(?:and|or|but)\s+)?(?:preferably|ideally|better still|or even)\s*$/i;
 
 function durationNumber(text) {
   const clean = String(text ?? "").trim().toLowerCase();
   if (clean in WORD_NUMBER) return WORD_NUMBER[clean];
+  // "one and a quarter (hours)", "two and a half".
+  const and = clean.match(/^(.+?) and a (half|quarter)$/);
+  if (and) return durationNumber(and[1]) + (and[2] === "half" ? 0.5 : 0.25);
   return number(clean.replace(/\s+(?=[½⅓⅔¼¾])/, ""));
 }
 
@@ -120,14 +134,23 @@ const unitMinutes = unit => {
  * away. */
 export function stepTimers(text) {
   const source = String(text ?? "").slice(0, 2000);
+  if (STORAGE_STEP.test(source)) return [];
   // "About 30 minutes before baking…" says when to start, not how long.
   const lead = source.match(LEAD);
   const timers = [];
-  let previousEnd = 0;
+  let previousEnd = 0, joined = false;
   for (const match of source.matchAll(DURATION)) {
     if (lead && match.index === source.indexOf(lead[2])) continue;
     const between = source.slice(previousEnd, match.index);
     previousEnd = match.index + match[0].length;
+    // Only the time just before can be joined to this one.
+    const last = joined ? timers.at(-1) : null;
+    joined = false;
+    const before = source.slice(Math.max(0, match.index - 24), match.index);
+    // "during the 12-hour rise": a wait already counted, named again.
+    if (/\d\s*-\s*\p{L}/u.test(match[0]) && /\b(the|this|that|its|their|your)\s+$/i.test(before)) continue;
+    // "it's rare to need the full 4 hours": the step's times, looked back on.
+    if (timers.length && /\bthe (full|whole|entire)\s+$/i.test(before)) continue;
     let low, high;
     if (/^overnight$/i.test(match[0])) { low = 480; high = 720; }
     else {
@@ -137,20 +160,44 @@ export function stepTimers(text) {
       high = match[2] ? durationNumber(match[2]) * unit + extra : null;
       if (!Number.isFinite(low) || low <= 0) continue;
     }
-    // "at least 8 hours and up to 24", "2 hours, or overnight": one range.
-    const last = timers.at(-1);
-    if (last && /^[\s,]*(and |or )?(up to|or|to)\s*$/i.test(between)) {
+    // "at least 8 hours and up to 24", "2 hours, or overnight", "at least 2
+    // hours, or for up to about 7 days": one range.
+    // "Cook on low for 8-10 hrs, or on high for 4 hrs": one wait, two ways.
+    if (last && ALTERNATIVE.test(between)) {
+      const most = Math.max(last.max ?? last.minutes, high ?? low);
+      Object.assign(last, { minutes: Math.min(last.minutes, low), max: most, label: `${last.label}${between}${match[0]}`.replace(/\s+/g, " ") });
+      joined = true;
+      continue;
+    }
+    // "(so 2 1/2 hours in total)": the step's times added up, not another wait.
+    // "Add the remaining hour, 30 minutes at a time": a step of a wait already counted.
+    if (timers.length && /^\s*(at a time|each time|increments?)\b/i.test(source.slice(previousEnd, previousEnd + 16))) continue;
+    if (timers.length && (/^\s*(in total|total|altogether|in all)\b/i.test(source.slice(previousEnd, previousEnd + 16)) || /\b(a total of|in total)\s*$/i.test(before))) continue;
+    const ceiling = last && (CEILING.test(between) || PREFERRED.test(between));
+    if (last && (ceiling || /^[\s,]*(and |or )?(or|to)\s*$/i.test(between))) {
       last.max = Math.max(last.max ?? last.minutes, high ?? low);
       // "or up to 2 days": the most it may take, not what it takes.
-      if (/up to/i.test(between)) last.upTo = true;
+      if (ceiling) last.upTo = true;
       last.label = `${last.label}${between}${match[0]}`.replace(/\s+/g, " ");
+      joined = true;
       continue;
     }
-    // "overnight, 12 to 14 hours": the same wait, said twice.
-    if (last && /^[\s,(–-]*(about|around)?\s*$/i.test(between) && (last.label === "overnight" || /^overnight$/i.test(match[0]))) {
-      if (last.label === "overnight") Object.assign(last, { minutes: Math.round(low * 100) / 100, max: high && high > low ? Math.round(high * 100) / 100 : null, label: `overnight, ${match[0]}` });
+    // "overnight, 12 to 14 hours", "about 14 hours; overnight works well",
+    // "overnight (minimum 12 hours…": the same wait, said twice.
+    const restated = /^[\s,;(–-]*(about|around|roughly|or|or at least|at least|minimum(?: of)?|min\.?)?\s*$/i.test(between) || /^[^.;()]{0,30}\(\s*(about|around|roughly|minimum(?: of)?|at least|min\.?)?\s*$/i.test(between);
+    if (last && restated && (/overnight$/i.test(last.label) || /^overnight$/i.test(match[0]))) {
+      // "3 hours or overnight, around 10 hours": the overnight end of a range, said in hours.
+      if (/overnight$/i.test(last.label) && !/^overnight$/i.test(last.label)) Object.assign(last, { max: Math.round((high ?? low) * 100) / 100, label: `${last.label}${between}${match[0]}`.replace(/\s+/g, " ") });
+      else if (/overnight$/i.test(last.label)) Object.assign(last, { minutes: Math.round(low * 100) / 100, max: high && high > low ? Math.round(high * 100) / 100 : null, label: `${last.label}${between}${match[0]}`.replace(/\s+/g, " ") },
+        /least|min/i.test(between) ? { upTo: true } : {});
+      joined = true;
       continue;
     }
+    // "for up to 3 days" with nothing before it: how long it may be kept, not a wait.
+    if (low >= 1440 && /\bup to\s*(about|around)?\s*$/i.test(before)) continue;
+    // "…or up to 7 days. If you chill it for 7 days…", "leave overnight… leave it
+    // overnight": a wait the step already gave, named again.
+    if (timers.some(timer => (timer.upTo && timer.max === low && !high) || (/^overnight$/i.test(match[0]) && /overnight/i.test(timer.label)))) continue;
     // The clause this time sits in, from the last stop, comma or "then" before it.
     const head = source.slice(0, match.index);
     const from = Math.max(head.lastIndexOf("."), head.lastIndexOf(";"), head.lastIndexOf(","), head.search(/\sthen\s(?!.*\sthen\s)/i)) + 1;
@@ -165,8 +212,33 @@ export function stepTimers(text) {
       label: match[0].replace(/\s+/g, " ").trim(),
       perSide: /^\s*(per|on each|each|a) side/i.test(after),
       passive: /^overnight$/i.test(match[0]) || PASSIVE.test(clause),
+      // "You can cover and refrigerate overnight", "will improve with an overnight rest":
+      // a wait the cook may skip, so the recipe's time leaves it out.
+      ...(OPTIONAL.test(source.slice(Math.max(0, ...[".", "!", "?"].map(stop => source.lastIndexOf(stop, match.index - 1) + 1)), match.index).replace(/\([^)]*\)/g, "")) ||
+        /^\s*\((optional|recommended)\)/i.test(after) ? { optional: true } : {}),
+      // "at least 4 hours": the least is what it takes.
+      ...(/\b(at least|a minimum of|minimum( of)?)\s*$/i.test(before) ? { upTo: true } : {}),
+      // "after about 40 minutes, cover it", "15 minutes into the baking": a moment within a longer wait.
+      ...(/\b(after|for the (last|final|first))\s*(about|around|roughly)?\s*$/i.test(before) || /^\s*into\b/i.test(after) ? { within: true } : {}),
+      at: match.index,
     });
+    joined = true;
     if (timers.length >= 6) break;
+  }
+  // "Proof (9:00 a.m., 2 hours): …proof for 2 hours": a step's heading and its text name one wait.
+  const heading = source.slice(0, 100).search(/: | [-–—] /);
+  const headed = heading > 0 ? timers.filter(timer => timer.at < heading) : [];
+  const said = timers.filter(timer => !(timer.at > heading && headed.some(head => head.minutes === timer.minutes && head.max === timer.max)));
+  timers.length = 0;
+  for (const { at, ...timer } of said) timers.push(timer);
+  // A schedule's clock times ("1:10 p.m. to 5:10 p.m.", "5:40 p.m. to 9:30 a.m.
+  // the next day"): the step takes from one to the other.
+  const clock = source.match(CLOCK_RANGE);
+  if (clock) {
+    const at = (hour, minute, half) => (Number(hour) % 12 + (/p/i.test(half) ? 12 : 0)) * 60 + Number(minute ?? 0);
+    let span = at(clock[4], clock[5], clock[6]) - at(clock[1], clock[2], clock[3]);
+    if (span <= 0) span += 1440;
+    timers.unshift({ minutes: span, max: null, label: clock[0], perSide: false, passive: true, clock: true });
   }
   return timers;
 }
@@ -266,14 +338,25 @@ export function durationText(value) {
 export function recipeTimeline(recipe) {
   const steps = Array.isArray(recipe?.steps) ? recipe.steps : [];
   const words = text => String(text ?? "").split(/\s+/).length;
+  const clocked = scheduleTimes(steps);
   const base = steps.map((step, index) => {
     const text = String(step.text ?? "");
     const timers = Array.isArray(step.timers) ? step.timers : stepTimers(text);
     const lead = text.match(LEAD);
+    // A baking schedule ("Proof (Day Three, 9:00 a.m.)"): a step lasts until the next one starts.
+    const until = clocked[index + 1] != null && clocked[index] != null ? clocked[index + 1] - clocked[index] : 0;
+    if (until > 0) return { index, timers, overlap: false, lead: 0, timed: true, duration: until, estimated: false, passive: until > 60, typical: 0, guess: until };
     // A range counts as its middle; "at least 4 hours or up to 2 days" as its least.
     const length = timer => timer.upTo ? timer.minutes : (timer.minutes + (timer.max ?? timer.minutes)) / 2;
-    const span = timers.reduce((sum, timer) => sum + length(timer) * (timer.perSide ? 2 : 1), 0);
-    const passiveSpan = timers.filter(timer => timer.passive).reduce((sum, timer) => sum + length(timer), 0);
+    // "Bake for an hour; after about 40 minutes, cover it": the 40 minutes are part of the hour.
+    const longest = Math.max(0, ...timers.filter(timer => !timer.within && !timer.optional).map(length));
+    // A schedule's clock times hold everything the step times within them.
+    const counted = timers.some(timer => timer.clock) ? timers.filter(timer => timer.clock) : timers.filter(timer => !timer.optional && (!timer.within || !longest));
+    // "(Preheat at 8:30 a.m., bake at 9:30 a.m.)": the hour between comes first.
+    const clocks = timers.some(timer => timer.clock) ? [] : [...text.slice(0, 90).matchAll(new RegExp(START_CLOCK.source, "gi"))].map(clockMinutes);
+    const waitFirst = clocks.length >= 2 ? (clocks.at(-1) - clocks[0] + 1440) % 1440 : 0;
+    const span = waitFirst + counted.reduce((sum, timer) => sum + length(timer) * (timer.perSide ? 2 : 1), 0);
+    const passiveSpan = waitFirst + counted.filter(timer => timer.passive).reduce((sum, timer) => sum + length(timer), 0);
     // A step without a time: what recipes typically take for its cue, else a guess from its length.
     const typical = !span && !lead ? typicalTimer(text) : null;
     return {
@@ -311,6 +394,35 @@ export function recipeTimeline(recipe) {
   }
   const active = plan.entries.reduce((sum, entry) => sum + (entry.passive ? Math.min(2, entry.duration) : entry.duration), 0);
   return { entries: plan.entries, total: Math.round(plan.total), active: Math.round(active), handsOff: Math.max(0, Math.round(plan.total - active)) };
+}
+
+// A step's start in a schedule: "(8:00 a.m.)", "(Day Two, 1:00 p.m.)".
+const START_CLOCK = /\b(\d{1,2}):(\d{2})\s*([ap])\.?\s?m\b/i;
+const clockMinutes = clock => (Number(clock[1]) % 12 + (/p/i.test(clock[3]) ? 12 : 0)) * 60 + Number(clock[2]);
+const DAY_WORDS = { one: 1, two: 2, three: 3, four: 4, five: 5, "1": 1, "2": 2, "3": 3, "4": 4, "5": 5 };
+
+/** When each step starts, in minutes from the first, for recipes written as a
+ * schedule (at least three steps opening with a clock time); else []. A time
+ * earlier than the one before is the next day, unless a "Day 2" says. */
+function scheduleTimes(steps) {
+  const out = [];
+  let previous = null, count = 0;
+  steps.forEach((step, index) => {
+    const head = String(step.text ?? "").slice(0, 90);
+    const clock = head.match(START_CLOCK);
+    if (!clock) return;
+    const time = clockMinutes(clock);
+    const day = DAY_WORDS[head.match(/\bday (one|two|three|four|five|[1-5])\b/i)?.[1]?.toLowerCase()];
+    let at = day ? (day - 1) * 1440 + time : time;
+    if (!day && previous != null) { at = Math.floor(previous / 1440) * 1440 + time; if (at < previous) at += 1440; }
+    if (previous != null && at < previous) return;
+    out[index] = at;
+    previous = at;
+    count += 1;
+  });
+  if (count < 3) return [];
+  const first = out.find(value => value != null);
+  return out.map(value => value == null ? value : value - first);
 }
 
 /** How a step reads in Cook along: "short" in large type, "long" smaller
@@ -494,12 +606,24 @@ function stepsFrom(instructions, title = "") {
     // A list item wrapping the step ({ "@type": "ListItem", item: { … } }).
     if (/ListItem/i.test(types) && value.item && typeof value.item === "object") { visit(value.item, section, depth + 1); return; }
     if (/HowToSection/i.test(types) || /ItemList/i.test(types) || (value.itemListElement && !value.text)) {
+      // A summary of the method ("Abbreviated recipe") repeats it: a note, not more steps.
+      if (/^(abbreviated|summary|quick|short|condensed)( recipe| version| method)?$|^(at a glance|in a nutshell|overview|tl;? ?dr)$/i.test(textOf(value.name ?? "").trim())) {
+        const summary = textOf(value.itemListElement ?? value.text ?? "", true).replace(/\n+/g, " ");
+        if (summary) tips.push(summary);
+        return;
+      }
       // A section's steps, wherever the site put them; nested sections keep the innermost name.
       const inner = sectionName(value.name ?? "", title) || section;
       visit(value.itemListElement ?? value.steps ?? value.step ?? value.recipeInstructions ?? value.text ?? value.description, inner, depth + 1);
       return;
     }
-    const text = value.text ?? value.description ?? value.name ?? value.itemListElement;
+    let text = value.text ?? value.description ?? value.name ?? value.itemListElement;
+    // A step's own name that says more than its text's first words ("Proof (1:00 p.m.
+    // to 2:00 p.m., 1 hour)") leads the step; a name that only repeats it doesn't.
+    const named = typeof value.name === "string" && typeof text === "string" ? textOf(value.name) : "";
+    const squash = value => value.toLowerCase().replace(/[^\p{L}\d]/gu, "");
+    if (named && named.length <= 80 && !/^step\s*\d+\W*$/i.test(named) && !squash(textOf(text)).startsWith(squash(named).replace(/(\.\.\.|…)$/, "").slice(0, 40)))
+      text = `${named.replace(/[.:]$/, "")}: ${text}`;
     if (typeof text === "string") addText(text, value.section ? sectionName(value.section, title) : section);
     else visit(text, section, depth + 1);
   };

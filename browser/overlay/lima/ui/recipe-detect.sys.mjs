@@ -14,11 +14,18 @@
  * recipes. Works on any DOM-shaped tree with childNodes, nodeType,
  * localName and getAttribute, so `browser/tests` runs it in Node. */
 
-import { decodeEntities, looksLikeSectionLine, recipeFrom, sectionName } from "./recipe.sys.mjs";
+import { decodeEntities, looksLikeSectionLine, recipeFrom, sectionName, stepTimers } from "./recipe.sys.mjs";
 
 const SKIP_TAGS = new Set(["script", "style", "noscript", "template", "svg", "iframe", "button", "select", "textarea", "nav", "footer", "form", "aside", "canvas", "video", "audio", "object", "dialog"]);
-// Site furniture and reader comments: never part of the recipe.
-const SKIP_CLASS = /(^|[\s_-])(comments?|comment-list|respond|replies|sidebar|widgets?|related|newsletter|subscribe|share|sharing|social|breadcrumbs?|menu|nav|navigation|masthead|site-header|site-footer|footer|advert|advertisement|ads?|promo|cookie|modal|popup|jump-to|print-button|toc)([\s_-]|$)/i;
+// Site furniture and reader comments: never part of the recipe. A modifier
+// ("post__body--masthead-layout") or state ("sidebar-on") only styles its block,
+// so it doesn't count, and a page builder's "elementor-widget" is layout: only a "widget" of its own is.
+const SKIP_CLASS = /(^|\s)widgets?([\s_-]|$)|(^|[\s_-])(comments?|comment-list|respond|replies|sidebar|related|newsletter|subscribe|share|sharing|social|breadcrumbs?|menu|nav|navigation|masthead|site-header|site-footer|footer|advert|advertisement|ads?|promo|cookie|modal|popup|jump-to|print-button|toc)([\s_-]|$)/i;
+// The page's own containers carry the theme's state ("mob-menu-on-tab"), never furniture.
+const CONTAINER_TAGS = new Set(["html", "body", "main", "article"]);
+/** Classes less what only styles or places a block: modifiers ("--masthead-layout")
+ * and states ("sidebar-on", "sidebar-right", "has-sidebar"). */
+const layoutless = cls => cls.replace(/--[\w-]+/g, "").replace(/(^|\s)(has|no|with|is)-[\w-]+|(^|\s)[\w-]+-(on|off|left|right|top|bottom|enabled|disabled|active|open|closed)(?=\s|$)/gi, " ");
 const BLOCK_TAGS = new Set(["p", "div", "section", "article", "main", "header", "ul", "ol", "li", "h1", "h2", "h3", "h4", "h5", "h6", "table", "thead", "tbody", "tr", "td", "th", "dl", "dt", "dd", "blockquote", "figure", "figcaption", "pre", "address", "details", "summary", "hr", "body", "html"]);
 const HEADING = /^h([1-6])$/;
 
@@ -185,6 +192,22 @@ function readItem(root, mode, base, depth = 0) {
   return item;
 }
 
+/** Whether furniture by its name ("fixed-ad-container") wraps the page's
+ * content after all: the title, a recipe or its ingredients inside. Looks a
+ * little way in. */
+function holdsRecipe(node) {
+  let budget = 4000;
+  const look = current => {
+    for (const child of children(current)) {
+      if (!isElement(child) || --budget < 0) continue;
+      if (tag(child) === "h1" || /ingredient/i.test(attr(child, "class") ?? "") || /Recipe\b/.test(`${attr(child, "itemtype") ?? ""} ${attr(child, "typeof") ?? ""}`)) return true;
+      if (look(child)) return true;
+    }
+    return false;
+  };
+  return look(node);
+}
+
 /* ---------- The page in one pass ---------- */
 
 /** Reads the document once: JSON-LD, structured items, meta tags and a flat
@@ -224,7 +247,10 @@ export function scanPage(doc, { url = "" } = {}) {
     const typeOf = attr(node, "typeof");
     if (typeOf && /(^|\s|:|\/)Recipe(\s|$)/i.test(typeOf)) page.rdfa.push(readItem(node, "rdfa", url));
     const cls = classOf(node);
-    const skip = skipped || SKIP_TAGS.has(name) || (cls && SKIP_CLASS.test(cls) && !/recipe/i.test(cls)) || attr(node, "hidden") !== null || attr(node, "aria-hidden") === "true";
+    // An <aside> that holds the recipe card ("recipe__ingredients") is the recipe,
+    // not furniture; and React streams a page's later parts in a hidden
+    // <div id="S:1"> until its script moves them in: they are the page.
+    const skip = skipped || (SKIP_TAGS.has(name) && !(name === "aside" && /recipe|ingredient|instruction/i.test(cls))) || (cls && !CONTAINER_TAGS.has(name) && SKIP_CLASS.test(layoutless(cls)) && !/recipe/i.test(cls) && !holdsRecipe(node)) || (attr(node, "hidden") !== null && !/^S:\d+$/.test(attr(node, "id") ?? "")) || attr(node, "aria-hidden") === "true";
     const hint = cls ? `${hints} ${cls}`.slice(-300) : hints;
     if (!skip) {
       const heading = name.match(HEADING);
@@ -241,7 +267,9 @@ export function scanPage(doc, { url = "" } = {}) {
         const text = blockText(node);
         const strongOnly = [...children(node)].filter(child => isElement(child) || (child.nodeType === 3 && (child.nodeValue ?? "").trim())).length === 1 &&
           ["strong", "b"].includes(tag([...children(node)].find(isElement)));
-        if (strongOnly && oneLine(text).length <= 40) push("heading", text, { level: 7, hint });
+        // So does a plain line that is only "Ingredients for the dough" or "Method".
+        const line = oneLine(text).replace(/:$/, "");
+        if ((strongOnly && line.length <= 40) || (line.length <= 50 && (isIngredientsHead(line) || STEPS_HEAD.test(line)))) push("heading", text, { level: 7, hint });
         else push("para", text, { hint, para: ++listId });
         return;
       }
@@ -322,7 +350,9 @@ function readSection(blocks, headIndex, kind, title, part = "") {
     if (!text) continue;
     // A heading line in the list ("For the meatballs", "Biscuits:").
     const next = blocks[i + 1];
-    if (looksLikeSectionLine(text, { ingredient: kind === "ingredients" }) && !(kind === "ingredients" && AMOUNT_START.test(text) && /\d/.test(text)) &&
+    // A plain line above a list of ingredients ("Water bath" over its list) names them too.
+    const groupLine = kind === "ingredients" && block.type === "para" && next?.type === "item" && text.length <= 40 && !/\d/.test(text) && !looksLikeIngredient(text);
+    if ((groupLine || looksLikeSectionLine(text, { ingredient: kind === "ingredients" })) && !(kind === "ingredients" && AMOUNT_START.test(text) && /\d/.test(text)) &&
         next && next.type !== "heading") {
       name = sectionName(text, title);
       open = null;
@@ -333,9 +363,49 @@ function readSection(blocks, headIndex, kind, title, part = "") {
       if (block.type === "para" && !looksLikeIngredient(text) && text.length > 60) continue;
       out.push({ text, group: name || part });
     } else if (open) open.text = `${open.text} ${text}`.trim();
-    else out.push({ text, section: name || part });
+    else out.push({ text, section: name || part, ...(block.type === "para" ? { para: true } : {}) });
   }
-  return out.filter(line => line.text);
+  // A method in paragraphs runs on into the post ("Leave a comment below!"): its tail that isn't cooking goes.
+  while (kind === "steps" && out.at(-1)?.para && !COOKING_PROSE.test(out.at(-1).text)) out.pop();
+  return out.filter(line => line.text).map(({ para, ...line }) => line);
+}
+
+/** The method as paragraphs from `start`: each paragraph that reads as
+ * cooking is a step (its lines joined), a bold first line ("Making the
+ * dough") or a heading between them ("Day 2") names the part. Ends at a
+ * known heading (Notes, Comments) or two paragraphs or lists that aren't
+ * cooking. */
+// Cooking in prose: "rolled", "chilling", "folds" as well as "roll", "chill", "fold".
+const COOKING_PROSE = new RegExp(COOKING_VERB.source.replace(/\)\\b$/, ")(s|es|ed|d|ped|ted|ing|ping|ting)?\\b"), "i");
+
+function paragraphSteps(blocks, start, title) {
+  const out = [];
+  let section = "", misses = 0;
+  for (let i = start; i < blocks.length && out.length < 60; i++) {
+    const block = blocks[i];
+    if (block.type === "heading") {
+      if (knownHead(block.text) || block.level <= 1) break;
+      section = sectionName(block.text, title);
+      continue;
+    }
+    // A short list among the paragraphs ("Fold", "Refrigerate 30 minutes") is a recap, not more steps.
+    if (block.type !== "para") {
+      while (blocks[i + 1] && blocks[i + 1].type === block.type && blocks[i + 1].list === block.list) i++;
+      if (out.length && ++misses >= 2) break;
+      continue;
+    }
+    const lines = [block.text];
+    while (blocks[i + 1]?.type === "para" && blocks[i + 1].para === block.para) lines.push(blocks[++i].text);
+    if (lines.length > 1 && lines[0].length <= 50 && !/[.!?]$/.test(lines[0]) && !looksLikeStep(lines[0])) section = sectionName(lines.shift(), title);
+    const text = lines.join(" ").trim();
+    if (text.length < 12 || !COOKING_PROSE.test(text)) {
+      if (out.length && ++misses >= 2) break;
+      continue;
+    }
+    misses = 0;
+    out.push({ text, section });
+  }
+  return out.length >= 2 ? out : [];
 }
 
 /** Ingredients and steps read from headings, plugin classes or quantities,
@@ -350,9 +420,14 @@ export function recipeFromBlocks(page) {
     const out = [];
     let name = "";
     blocks.forEach((block, index) => {
-      const hint = block.hint ?? "";
-      if (!pattern.test(hint)) return;
-      if (block.type === "heading") { if (!headExclude.test(hint)) name = sectionName(block.text, title); return; }
+      const classes = block.hint ?? "";
+      if (!pattern.test(classes)) return;
+      // What the block is, from the innermost recipe class in: a wrapper's name
+      // ("recipe__ingredients-nutrition" around both tabs) doesn't exclude it.
+      const hint = classes.slice([...classes.matchAll(new RegExp(pattern.source, "gi"))].at(-1).index);
+      // A heading, or a plain short line over a list ("<p>Water bath</p><ul>…"), names a group.
+      const groupLine = items && block.type === "para" && block.text.length <= 40 && !/\d/.test(block.text) && blocks[index + 1]?.type === "item";
+      if (block.type === "heading" || groupLine) { if (!headExclude.test(hint)) name = sectionName(block.text, title); return; }
       if (exclude.test(hint) || (items && block.type !== "item")) return;
       out.push({ ...block, part: name, index });
     });
@@ -398,7 +473,8 @@ export function recipeFromBlocks(page) {
   // paragraphs of cooking after it.
   if (!ingredients.length) {
     const lists = new Map();
-    for (const block of blocks) if (block.type === "item") lists.set(block.list, [...(lists.get(block.list) ?? []), block]);
+    // A list, or a paragraph with one ingredient per line.
+    for (const block of blocks) if (block.type === "item" || block.type === "para") lists.set(`${block.type}${block.list ?? block.para}`, [...(lists.get(`${block.type}${block.list ?? block.para}`) ?? []), block]);
     for (const items of lists.values()) {
       const measured = items.filter(block => looksLikeIngredient(block.text) && AMOUNT_START.test(block.text) && UNIT_WORD.test(block.text)).length;
       if (items.length >= 3 && measured / items.length >= 0.6) { ingredients = items.map(block => ({ text: block.text })); break; }
@@ -412,6 +488,9 @@ export function recipeFromBlocks(page) {
     const firstList = ordered.length ? ordered.filter(block => block.list === ordered[0].list) : [];
     const chosen = numbered.length >= 2 ? numbered : firstList;
     if (chosen.filter(block => looksLikeStep(block.text)).length >= Math.max(1, chosen.length / 2)) steps = chosen.map(block => ({ text: block.text.replace(stepNumber, "").trim() }));
+    // Else the paragraphs of cooking right after them, one step each (older
+    // blogs); headings between them ("Day 2") name their parts.
+    if (!steps.length) steps = paragraphSteps(blocks, after + 1, title);
   }
   // A recipe has measured ingredients and some cooking to do.
   const measured = ingredients.filter(item => looksLikeIngredient(item.text)).length;
@@ -428,6 +507,15 @@ export function recipeFromBlocks(page) {
 /** Text compared loosely: case, spaces and punctuation aside. */
 const loose = text => String(text ?? "").toLowerCase().normalize("NFKD").replace(/[^\p{L}\d]/gu, "");
 
+const wordsOf = text => new Set(String(text ?? "").toLowerCase().normalize("NFKD").split(/[^\p{L}]+/u).filter(word => word.length >= 3 && !UNIT_WORD.test(word)));
+/** Whether two lines say the same with different abbreviations: most of their words. */
+function sameWords(a, b) {
+  const one = wordsOf(a), two = wordsOf(b);
+  if (!one.size || !two.size) return false;
+  const shared = [...one].filter(word => two.has(word)).length;
+  return shared / Math.min(one.size, two.size) >= 0.75 && shared >= Math.min(2, one.size);
+}
+
 /** For each target line, the name of the page line it matches (in order),
  * and how many matched. Unmatched lines take the name before them. */
 function alignNames(targets, sources) {
@@ -440,6 +528,8 @@ function alignNames(targets, sources) {
       const have = loose(sources[j].text);
       if (have && (have === want || (want.length >= 16 && have.length >= 16 && (have.startsWith(want.slice(0, 24)) || want.startsWith(have.slice(0, 24)))))) { found = j; break; }
     }
+    // The same line written another way ("3/4 c. sugar" and "3/4 cup sugar"): its words, near where the last one matched.
+    for (let j = at; found < 0 && j < Math.min(sources.length, at + 3) && want; j++) if (sameWords(target, sources[j].text)) found = j;
     if (found >= 0) { last = sources[found].name ?? ""; at = found + 1; matched += 1; }
     names.push(last);
   }
@@ -458,6 +548,19 @@ export function pageParts(recipe, fromPage) {
     if (matched >= Math.max(2, real.length * 0.6)) real.forEach((item, index) => { if (names[index]) item.group = names[index]; });
   }
   const sections = (fromPage.recipeInstructions ?? []).map(step => ({ text: step.text, name: step.section ?? "" }));
+  // A step the structured data cuts short (its first paragraph only) reads in full from the page.
+  let from = 0;
+  for (const step of recipe.steps) {
+    const want = loose(step.text);
+    const at = want.length >= 16 ? sections.findIndex((entry, index) => index >= from && loose(entry.text).startsWith(want)) : -1;
+    if (at < 0) continue;
+    from = at + 1;
+    const fuller = sections[at].text.replace(/\s+/g, " ").trim();
+    if (loose(fuller).length > want.length + 20 && fuller.length < 2000) {
+      const timers = stepTimers(fuller);
+      Object.assign(step, { text: fuller, timers, minutes: timers[0] ? Math.round(timers[0].minutes) || 1 : null });
+    }
+  }
   if (sections.some(entry => entry.name) && !recipe.steps.some(step => step.section)) {
     const { names, matched } = alignNames(recipe.steps.map(step => step.text), sections);
     if (matched >= Math.max(2, recipe.steps.length * 0.6)) recipe.steps.forEach((step, index) => { if (names[index]) step.section = names[index]; });
@@ -565,6 +668,18 @@ export function recipeFromPage(page) {
     const hasSteps = data.recipeInstructions && (typeof data.recipeInstructions === "string" ? data.recipeInstructions.trim() : [].concat(data.recipeInstructions).length);
     if (!hasSteps && fromPage) data.recipeInstructions = fromPage.recipeInstructions;
     if (![].concat(data.recipeIngredient ?? data.ingredients ?? []).length && fromPage) data.recipeIngredient = fromPage.recipeIngredient;
+    // Its parts published as recipes of their own ("Orange Simple Syrup (recipe
+    // follows)"): each joins it, as a part, when the recipe names it.
+    const says = loose(JSON.stringify([data.recipeIngredient ?? data.ingredients ?? [], data.recipeInstructions ?? []]));
+    const parts = candidates.filter(other => other !== best && other.method === best.method && other.recipe.recipeIngredient && typeof other.recipe.name === "string" &&
+      loose(other.recipe.name).length >= 6 && loose(other.recipe.name) !== loose(data.name) && says.includes(loose(decodeEntities(other.recipe.name))));
+    if (parts.length && Array.isArray(data.recipeIngredient)) {
+      const own = data.recipeIngredient;
+      data.recipeIngredient = [...own, ...parts.flatMap(part => [].concat(part.recipe.recipeIngredient))];
+      data.ingredientGroups = [...own.map(() => ""), ...parts.flatMap(part => [].concat(part.recipe.recipeIngredient).map(() => decodeEntities(part.recipe.name)))];
+      data.recipeInstructions = [...[].concat(data.recipeInstructions ?? []).map(step => typeof step === "string" ? { "@type": "HowToStep", text: step } : step),
+        ...parts.map(part => ({ "@type": "HowToSection", name: decodeEntities(part.recipe.name), itemListElement: part.recipe.recipeInstructions }))];
+    }
   } else if (fromPage) {
     data = { ...fromPage, name: best?.recipe?.name };
     method = "page";
