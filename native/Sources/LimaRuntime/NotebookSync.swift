@@ -60,6 +60,8 @@ struct SyncRecord: Codable, Equatable, Sendable {
     var u: String
     /// The note's title, for a note this Mac doesn't have yet.
     var t: String?
+    /// The title was given by hand (a rename that your other Macs take).
+    var s: Bool? = nil
     /// When, and which Mac.
     var a: Double
     var d: String
@@ -541,7 +543,10 @@ actor NotebookSync {
             }
             cursors[stream.device] = "\(stream.generation):\(stream.next)"
         }
-        let moved = Set((try? await relay.transport.devices(credentials))?.map(\.device) ?? [])
+        // Asking the relay which Macs moved is one more round trip: only when
+        // a Mac's old iCloud Drive log is there to read.
+        let legacy = ((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []).contains { $0.hasSuffix(".limasync") }
+        let moved = legacy ? Set((try? await relay.transport.devices(credentials))?.map(\.device) ?? []) : []
         records += legacyPull(settings: settings, key: key, moved: moved, credentials: credentials, cursors: &cursors)
         return (records, cursors)
     }
@@ -645,11 +650,13 @@ extension Runtime {
         @Sendable func records(_ params: JSONValue?) throws -> [SyncRecord] {
             try (params?["records"]?.arrayValue ?? []).map { item in
                 guard let note = item["n"]?.stringValue, let update = item["u"]?.stringValue else { throw BridgeError(.badRequest, "A record needs n and u.") }
-                return SyncRecord(n: note, u: update, t: item["t"]?.stringValue.map { String($0.prefix(300)) }, a: Note.now(), d: "")
+                return SyncRecord(n: note, u: update, t: item["t"]?.stringValue.map { String($0.prefix(300)) },
+                                  s: item["s"]?.boolValue == true ? true : nil, a: Note.now(), d: "")
             }
         }
         @Sendable func encode(_ records: [SyncRecord]) -> JSONValue {
-            .array(records.map { .object(["n": .string($0.n), "u": .string($0.u), "t": $0.t.map { .string($0) } ?? .null, "a": .number($0.a), "d": .string($0.d)]) })
+            .array(records.map { .object(["n": .string($0.n), "u": .string($0.u), "t": $0.t.map { .string($0) } ?? .null, "s": .bool($0.s == true),
+                                          "a": .number($0.a), "d": .string($0.d)]) })
         }
 
         // The journal: locked notes keep none (their text never leaves the lock).

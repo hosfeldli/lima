@@ -65,4 +65,4 @@ With your Macs paired, a tab you have in front on another Mac shows a small lock
 - Once a change has arrived, your Macs agree and go quiet: a Mac never sends back what it just took in.
 
 ## When it runs
-While Lima is open, changes from your other Macs arrive within a second or two. Lima also checks when it starts, when you come back to a Lima window, a few seconds after you change something that syncs, and when you click **Sync Now**. Nothing runs while Lima is closed.
+While Lima is open on both Macs, changes arrive as you make them: a tab you pin, a note you write and a name you give it show on your other Mac in well under a second. A note open on your other Mac takes your edits where you are, even while you're typing in it. Browsing inside a pinned tab doesn't change it on your other Macs: it stays pinned to its page. If your Mac loses its connection or sleeps, Lima catches up as soon as it's back. Nothing runs while Lima is closed.

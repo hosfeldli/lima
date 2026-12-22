@@ -128,9 +128,21 @@ await call("sync.setKind", { kind: "cookies", on: true });
 await call("learning.setEnabled", { enabled: true });
 Services.prefs.setBoolPref("lima.learning.enabled", true);
 const learned = await call("learning.record", { kind: "command", query: "sync check", id: "cmd-sync-check", title: "Sync Check" });
-// Pair, then sync.
+// Pair, then sync. Pairing opens the push connection, whose catch-up may
+// send first: count every record A sends, whichever sync sends it.
+const { LimaBridge: bridge } = ChromeUtils.importESModule("resource://lima/LimaBridge.sys.mjs");
+let total = 0;
+const original = bridge.request;
+bridge.request = async function (method, params) {
+  const answer = await original.call(this, method, params);
+  if (method === "sync.publish") total += answer?.sent ?? 0;
+  return answer;
+};
 const { code } = await call("sync.pair", {});
-const result = await LimaSync.syncNow(win);
+await LimaSync.syncNow(win);
+await wait(1500);
+bridge.request = original;
+const result = { sent: total };
 const status = await call("sync.status");
 return { code, result, status, learned: learned.learned, essentials: essentials(), folder: !!folderNamed("Sync Folder"),
   pinnedInFolder: pinned.group === folder };

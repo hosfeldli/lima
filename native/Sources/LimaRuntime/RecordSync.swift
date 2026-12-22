@@ -372,8 +372,12 @@ actor RecordSync {
         }
         // Macs still on iCloud Drive (Lima 6.4 and earlier), until they move.
         recoverOnce()
-        let moved = Set((try? await pairing.relay.transport.devices(credentials))?.map(\.device) ?? [])
-        for name in (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? [] {
+        // Only when there are such logs: asking the relay which Macs moved is
+        // one more round trip on every pull.
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
+        let moved = names.contains { $0.hasSuffix(Self.logSuffix) }
+            ? Set((try? await pairing.relay.transport.devices(credentials))?.map(\.device) ?? []) : []
+        for name in names {
             if name.hasPrefix("."), name.hasSuffix("\(Self.logSuffix).icloud") {
                 NotebookSync.requestDownload(folder.appendingPathComponent(name))
                 continue
@@ -402,7 +406,13 @@ actor RecordSync {
     func acknowledge(_ token: String, learning: LearningEngine?, cookbook: Cookbook? = nil) async throws -> Int {
         cookbookAdopted = 0
         guard let (items, cursors) = pending.removeValue(forKey: token) else { return 0 }
-        for item in items { try await store.put(item, collection: Self.collection, id: item.key) }
+        // Merged again with the table as it is now: a record this Mac sent
+        // since the pull is never put back to what it was before.
+        let now = try await table()
+        for item in items {
+            let merged = Self.merge(now[item.key], item)
+            if merged != now[item.key] { try await store.put(merged, collection: Self.collection, id: item.key) }
+        }
         var adopted = 0
         if let learning, try await isOn("learning") {
             for item in items where item.k == "learning" { adopted += Self.adoptLearning(item, into: learning) }

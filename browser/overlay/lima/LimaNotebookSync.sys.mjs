@@ -31,6 +31,10 @@ ChromeUtils.defineESModuleGetters(lazy, {
 let syncOn = null;
 /** A note's log entries are folded into one state past this size. */
 const LOG_COMPACT_BYTES = 4_000_000;
+/** A save goes this long after the last one (the editor saves as you pause). */
+const PUSH_AFTER_MS = 120;
+/** A push from the relay: what one Mac sends together is read together. */
+const PULL_AFTER_MS = 30;
 
 let PM = null, schema = null;
 /** The vendored ProseMirror + Yjs bundle (a classic script), loaded the
@@ -93,8 +97,15 @@ async function pushNow(id, adopted) {
   if (!adopted) return;
   const { crdt, journal, note } = adopted;
   const update = crdt.since(journal?.pushed ? fromBase64(journal.pushed) : undefined);
-  if (!changes(PM.Y, update)) return;
-  const { logBytes } = await call("notes.sync.push", { records: [{ n: id, u: toBase64(update), t: note.title }] });
+  // A rename you made goes too (on its own when only the title changed),
+  // only when you made it: the newest rename wins on every Mac.
+  const named = !note.automaticTitle && !!note.title;
+  const known = titlesSent.get(id);
+  if (!known) titlesSent.set(id, { title: note.title, at: 0 });
+  const renamed = named && !!known && known.title !== note.title;
+  if (!changes(PM.Y, update) && !renamed) return;
+  const { logBytes } = await call("notes.sync.push", { records: [{ n: id, u: toBase64(update), t: note.title, ...(renamed ? { s: true } : {}) }] });
+  if (renamed) titlesSent.set(id, { title: note.title, at: Date.now() });
   await call("notes.crdt.replace", { id, state: toBase64(crdt.state()), pushed: toBase64(crdt.vector()) });
   // Rewriting the whole log waits for an idle moment on power (LimaBackground).
   if (logBytes > LOG_COMPACT_BYTES) lazy.LimaBackground.run("notebook-compact", signal => compactLog(signal));
@@ -142,11 +153,22 @@ async function mergeRecords(records) {
       for (const update of updates) await call("notes.crdt.append", { id, update });
       const merged = crdt.toDoc();
       const opened = documentOf(note.markdown ?? "");
-      if (merged.eq(opened.doc)) return;
-      const markdown = serializeNote(keepUntouched(merged, opened.nodes), opened.parsed, opened.nodes);
-      const edits = [{ setMarkdown: { _0: markdown } }];
-      if (!note.markdown && list.at(-1).t && note.title !== list.at(-1).t) edits.push({ setTitle: { _0: list.at(-1).t } });
+      const edits = [];
+      if (!merged.eq(opened.doc)) edits.push({ setMarkdown: { _0: serializeNote(keepUntouched(merged, opened.nodes), opened.parsed, opened.nodes) } });
+      // The newest rename, unless this Mac renamed it later (or hasn't sent its own yet).
+      const named = list.filter(record => record.s && record.t).sort((a, b) => (a.a ?? 0) - (b.a ?? 0)).at(-1);
+      const known = titlesSent.get(id);
+      const renamedHere = !!known && !note.automaticTitle && (known.title !== note.title || known.at > (named?.a ?? 0));
+      let took = null;
+      if (named && named.t !== note.title && !renamedHere) {
+        edits.push({ setTitle: { _0: named.t } });
+        took = { title: named.t, at: named.a ?? 0 };
+      } else if (!note.markdown && list.at(-1).t && note.title !== list.at(-1).t) {
+        edits.push({ setTitle: { _0: list.at(-1).t } });
+      }
+      if (!edits.length) return;
       const saved = await call("notes.apply", { id, edits, baseRevision: note.revision, author: "user" });
+      if (took) titlesSent.set(id, took);
       await call("notes.crdt.commit", { id, updates: [], revision: saved.revision });
       changed++;
     }).catch(error => log(`merge ${id}: ${error}`));
@@ -154,8 +176,13 @@ async function mergeRecords(records) {
   return changed;
 }
 
+/** Each note's title as this Mac last sent or took it, and when it was
+ * renamed (this run): { title, at }. */
+const titlesSent = new Map();
+
 let listening = false;
 const soon = new Map();
+let pulling = null, pullAgain = false;
 
 export const LimaNotebookSync = {
   /** Keeps every note's history in step as notes are saved. Cheap until a
@@ -167,7 +194,7 @@ export const LimaNotebookSync = {
       // Lima's relay says another Mac changed a note: merge it in a moment.
       if (message?.event === "sync.remote" && message.data?.what === "notebook") {
         lazy.clearTimeout(soon.get("\u0000pull"));
-        soon.set("\u0000pull", lazy.setTimeout(() => { soon.delete("\u0000pull"); this.pull().catch(error => log(`pull: ${error}`)); }, 800));
+        soon.set("\u0000pull", lazy.setTimeout(() => { soon.delete("\u0000pull"); this.pull().catch(error => log(`pull: ${error}`)); }, PULL_AFTER_MS));
       }
     });
     lazy.LimaBridge.onEvent(message => {
@@ -181,7 +208,7 @@ export const LimaNotebookSync = {
           const adopted = await adoptNow(id);
           if (await enabled()) await pushNow(id, adopted);
         }).catch(error => log(`history ${id}: ${error}`));
-      }, 600));
+      }, PUSH_AFTER_MS));
     });
   },
 
@@ -193,7 +220,25 @@ export const LimaNotebookSync = {
   /** Reads the other Macs' logs and merges them. A Mac that just moved
    * from iCloud Drive to Lima's relay first sends every note's state once,
    * so a Mac that joins later finds the whole Notebook there. */
-  async pull() {
+  pull() {
+    // One at a time; a push that comes meanwhile reads again right after.
+    if (pulling) { pullAgain = true; return pulling; }
+    pulling = (async () => {
+      try {
+        let result;
+        do {
+          pullAgain = false;
+          result = await this.pullOnce();
+        } while (pullAgain);
+        return result;
+      } finally {
+        pulling = null;
+      }
+    })();
+    return pulling;
+  },
+
+  async pullOnce() {
     if (!(await enabled())) return { changed: 0 };
     const status = await call("notes.sync.status").catch(() => ({}));
     if (status.needsSnapshot) await this.snapshot().catch(error => log(`snapshot: ${error}`));

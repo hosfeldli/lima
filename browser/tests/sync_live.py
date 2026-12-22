@@ -20,7 +20,13 @@ other's changes pushed, as two real Macs do:
   4. A reorders and moves tabs between folders; B follows, pushed, without
      a Sync Now, and both go quiet again. B closes a pinned tab: it's
      unpinned on A and doesn't come back.
-  5. B turns sync off in Settings → Sync: its logs leave the relay, A's
+  5. Real time: a tab A pins, and one A adds to Bank, show on B within a
+     second and a half. Browsing inside a pinned tab on A changes nothing
+     on B (a pinned tab syncs by the page it's pinned to). A note made on
+     A, an edit to it and a new name reach B as quickly, and an edit made
+     on B shows in A's editor while you're typing there, merged with what
+     you typed.
+  6. B turns sync off in Settings → Sync: its logs leave the relay, A's
      map no longer shows it, and a tab A pins next doesn't reach B. B
      joins again with A's code and gets it.
 
@@ -40,6 +46,7 @@ COMMON = r"""
 const { LimaZen } = ChromeUtils.importESModule("resource://lima/LimaZenAdapter.sys.mjs");
 const { LimaContainers } = ChromeUtils.importESModule("resource://lima/LimaContainers.sys.mjs");
 const { putAt } = ChromeUtils.importESModule("resource://lima/LimaSidebarPlaces.sys.mjs");
+const { LimaNotebookSync } = ChromeUtils.importESModule("resource://lima/LimaNotebookSync.sys.mjs");
 const main = () => win.gZenWorkspaces.activeWorkspace;
 const groups = () => [...win.gBrowser.tabGroups].filter(group => group.isZenFolder);
 const named = (name, inside = null) => groups().find(group => group.label === name && (!inside || group.parentElement?.closest("zen-folder") === inside)) ?? null;
@@ -158,6 +165,109 @@ LimaSync.publishSoon();
 return shape(tree());
 """
 
+# ---- Real time
+
+A_PIN_NOW = r"""
+const at = Date.now();
+pin(args.url, "Fast");
+return at;
+"""
+
+A_BANK_NOW = r"""
+const bank = containerFolder("Bank");
+const at = Date.now();
+bank.addTabs([lazyTab(args.url, "Fast bank", LimaContainers.containerOfFolder(bank))]);
+return at;
+"""
+
+B_SEES = r"""
+const seen = () => args.container ? (containerShape(args.container) ?? []).some(row => row.endsWith(" " + args.url)) : tree().some(item => item.url === args.url);
+await until(seen, 10000);
+return seen() ? Date.now() : null;
+"""
+
+A_BROWSE_PINNED = r"""
+// Browse away inside a pinned tab: what it's pinned to stays, so nothing changes elsewhere.
+const tab = [...win.gBrowser.tabs].find(candidate => tabURL(candidate) === args.url || candidate._zenPinnedInitialState?.entry?.url === args.url);
+if (!tab) return { error: `no ${args.url} tab` };
+const pinnedTo = tab._zenPinnedInitialState?.entry?.url ?? null;
+win.gBrowser.selectedTab = tab;
+tab.linkedBrowser.fixupAndLoadURIString("about:robots", { triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal() });
+await until(() => tab.linkedBrowser.currentURI?.spec === "about:robots", 10000);
+await wait(2500);
+return { pinnedTo, now: tab.linkedBrowser.currentURI?.spec, tree: shape(tree()) };
+"""
+
+NOTES_ON = r"""
+// The Notebook switch in the Sync window.
+await LimaNotebookSync.enable("");
+return (await LimaNotebookSync.status()).enabled;
+"""
+
+A_NOTE = r"""
+const status = await LimaNotebookSync.status();
+if (!status.enabled) return { error: `notes sync is off on A: ${JSON.stringify(status)}` };
+const note = await call("notes.create", { title: "Live", markdown: "# Live\n\nFrom A.\n" });
+return { id: note.id, at: Date.now() };
+"""
+
+B_NOTE_SEES = r"""
+const ok = note => (args.has ?? []).every(text => (note.markdown ?? "").includes(text)) && (!args.title || note.title === args.title);
+const has = async () => { const note = await call("notes.get", { id: args.id }).catch(() => null); return note && ok(note) ? note : null; };
+const note = await until(has, 10000);
+return note ? { at: Date.now(), markdown: note.markdown, title: note.title } : null;
+"""
+
+A_NOTE_EDIT = r"""
+const note = await call("notes.get", { id: args.id });
+const at = Date.now();
+await call("notes.apply", { id: args.id, baseRevision: note.revision, author: "user", edits: args.edits });
+return at;
+"""
+
+B_PREPEND = r"""
+// An edit on B to the note as B has it now (A's typing included).
+const note = await call("notes.get", { id: args.id });
+const at = Date.now();
+await call("notes.apply", { id: args.id, baseRevision: note.revision, author: "user",
+  edits: [{ setMarkdown: { _0: note.markdown.replace("From A.", "Written on B first. From A.") } }] });
+return { at, had: note.markdown };
+"""
+
+NOW = "return Date.now();"
+
+FRONT = r"""
+// The note's tab is the one in front (A last showed its pinned tab).
+const tab = await until(() => [...win.gBrowser.tabs].find(candidate => candidate.linkedBrowser?.currentURI?.spec?.startsWith("about:lima?note=")), 10000);
+if (tab) win.gBrowser.selectedTab = tab;
+await wait(500);
+return !!tab;
+"""
+
+
+A_TYPE = r"""
+// A's editor, with the cursor at the end, typing.
+const pm = await (async () => { for (let i = 0; i < 100; i++) { const found = document.querySelector(".ProseMirror"); if (found) return found; await new Promise(r => setTimeout(r, 100)); } return null; })();
+if (!pm) return { error: "no editor" };
+await new Promise(r => setTimeout(r, 1500));
+pm.focus();
+const range = document.createRange();
+range.selectNodeContents(pm.lastElementChild);
+range.collapse(false);
+const selection = getSelection();
+selection.removeAllRanges();
+selection.addRange(range);
+document.execCommand("insertText", false, " typed on A");
+return { focused: document.activeElement === pm || pm.contains(document.activeElement), visibility: document.visibilityState, hasFocus: document.hasFocus() };
+"""
+
+A_EDITOR_SHOWS = r"""
+const pm = document.querySelector(".ProseMirror");
+const end = Date.now() + 10000;
+while (Date.now() < end && !(pm?.textContent ?? "").includes(args.text)) await new Promise(r => setTimeout(r, 100));
+return { at: Date.now(), text: pm?.textContent ?? "", focused: !!pm && (document.activeElement === pm || pm.contains(document.activeElement)) };
+"""
+
 TURN_OFF = r"""
 for (let i = 0; i < 80 && !document.querySelector(".sync-turn-off:not([hidden])"); i++) await new Promise(r => setTimeout(r, 100));
 document.querySelector(".sync-turn-off").click();
@@ -184,6 +294,17 @@ await LimaSync.syncNow(win);
 await until(() => tree().some(item => item.url === "https://example.org/after-b-left"), 20000);
 return { tree: shape(tree()), status: await call("sync.status") };
 """
+
+
+def relay_again(base, url):
+    """The relay back on the same port and database, as after a restart."""
+    import os
+    import subprocess
+    port = url.rsplit(":", 1)[1]
+    process = subprocess.Popen([sys.executable, str(harness.RELAY)], env=dict(os.environ, RELAY_DB=str(base / "relay.db"), HOST="127.0.0.1", PORT=port),
+                               stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+    process.stdout.readline()
+    return process
 
 
 def relay_rows(base):
@@ -279,6 +400,88 @@ def main(app):
             time.sleep(8)
             check(not any("client-acme" in row for row in chrome(b, COMMON + STATE)["tree"]), "and doesn't come back to B")
 
+            # ---- Real time: tabs.
+            for name, script, extra in (("a pinned tab", A_PIN_NOW, {}), ("a tab in a linked container", A_BANK_NOW, {"container": "Money"})):
+                url = f"https://example.org/fast-{len(name)}"
+                at = chrome(a, COMMON + script, {"url": url})
+                seen = chrome(b, COMMON + B_SEES, {"url": url, **extra})
+                took = (seen - at) / 1000 if seen else None
+                print(f"  {name} reached B in {took} s")
+                check(took is not None and took < 1.5, f"{name} reaches B within 1.5 s: {took}")
+            before_b = chrome(b, COMMON + STATE)["tree"]
+            browsed = chrome(a, COMMON + A_BROWSE_PINNED, {"url": "https://example.org/top-1"})
+            if "error" in browsed:
+                raise RuntimeError(browsed)
+            check(browsed["now"] == "about:robots" and browsed["pinnedTo"] == "https://example.org/top-1", f"A browsed inside its pinned tab: {browsed}")
+            check(not any("about:robots" in row for row in browsed["tree"]) and any("top-1" in row for row in browsed["tree"]),
+                  f"browsing inside a pinned tab leaves the tree as it was: {browsed['tree']}")
+            check(chrome(b, COMMON + STATE)["tree"] == before_b, "and nothing changes on B")
+            # The same in a tab sync pinned on B (it came unloaded, with no history of its own).
+            before_a = chrome(a, COMMON + STATE)["tree"]
+            browsed = chrome(b, COMMON + A_BROWSE_PINNED, {"url": "https://example.org/fast-12"})
+            if "error" in browsed:
+                raise RuntimeError(browsed)
+            check(browsed["pinnedTo"] == "https://example.org/fast-12" and not any("about:robots" in row for row in browsed["tree"]),
+                  f"a tab sync pinned stays pinned to its page while you browse in it: {browsed}")
+            check(chrome(a, COMMON + STATE)["tree"] == before_a, "and nothing changes on A")
+
+            # ---- Real time: notes, and an edit in an editor you're typing in.
+            check(chrome(a, COMMON + NOTES_ON) and chrome(b, COMMON + NOTES_ON), "the Notebook switch turns notes on on both Macs")
+            noted = chrome(a, COMMON + A_NOTE)
+            if "error" in noted:
+                raise RuntimeError(noted)
+            seen = chrome(b, COMMON + B_NOTE_SEES, {"id": noted["id"], "has": ["From A."]})
+            took = (seen["at"] - noted["at"]) / 1000 if seen else None
+            print(f"  a new note reached B in {took} s")
+            check(took is not None and took < 1.5, f"a note made on A reaches B within 1.5 s: {took}")
+            at = chrome(a, COMMON + A_NOTE_EDIT, {"id": noted["id"], "edits": [{"setMarkdown": {"_0": "# Live\n\nFrom A. And more.\n"}}]})
+            seen = chrome(b, COMMON + B_NOTE_SEES, {"id": noted["id"], "has": ["And more."]})
+            took = (seen["at"] - at) / 1000 if seen else None
+            print(f"  an edit reached B in {took} s")
+            check(took is not None and took < 1.5, f"an edit reaches B within 1.5 s: {took}")
+            at = chrome(a, COMMON + A_NOTE_EDIT, {"id": noted["id"], "edits": [{"setTitle": {"_0": "Renamed on A"}}]})
+            seen = chrome(b, COMMON + B_NOTE_SEES, {"id": noted["id"], "title": "Renamed on A"})
+            took = (seen["at"] - at) / 1000 if seen else None
+            print(f"  a new name reached B in {took} s")
+            check(took is not None and took < 1.5, f"a note's new name reaches B within 1.5 s: {took}")
+
+            a.send("Marionette:SetContext", {"value": "content"})
+            a.send("WebDriver:Navigate", {"url": f"about:lima?note={noted['id']}"})
+            a.send("Marionette:SetContext", {"value": "chrome"})
+            # You type in the tab in front.
+            check(chrome(a, FRONT), "A shows the note")
+            typed = content(a, A_TYPE)
+            check(isinstance(typed, dict) and typed.get("focused") and typed.get("visibility") == "visible", f"A is typing in the note, in front: {typed}")
+            at = chrome(a, NOW)
+            seen = chrome(b, COMMON + B_NOTE_SEES, {"id": noted["id"], "has": ["typed on A"]})
+            took = (seen["at"] - at) / 1000 if seen else None
+            print(f"  typing in A's editor reached B in {took} s ({typed})")
+            check(took is not None and took < 2.0, f"typing in an editor reaches B within 2 s: {took}")
+            prepended = chrome(b, COMMON + B_PREPEND, {"id": noted["id"]})
+            check("typed on A" in prepended["had"], f"B had A's typing before its own edit: {prepended['had']!r}")
+            at = prepended["at"]
+            shown = content(a, A_EDITOR_SHOWS, {"text": "Written on B first."})
+            took = (shown["at"] - at) / 1000
+            print(f"  B's edit showed in A's open editor in {took} s")
+            check("Written on B first." in shown["text"] and "typed on A" in shown["text"],
+                  f"B's edit shows in the editor A is typing in, with A's words kept: {shown}")
+            check(took < 2.0, f"within 2 s: {took}")
+            merged = chrome(b, COMMON + B_NOTE_SEES, {"id": noted["id"], "has": ["typed on A", "Written on B first."]})
+            check(merged is not None, "and B ends with both")
+
+            # ---- The relay goes away and comes back: what A did meanwhile reaches B,
+            # with nothing else changing to carry it.
+            relay.terminate()
+            relay.wait(10)
+            chrome(a, COMMON + A_PIN_NOW, {"url": "https://example.org/while-away"})
+            time.sleep(4)
+            relay = relay_again(base, harness.RELAY_URL)
+            back = time.time()
+            seen = chrome(b, COMMON + B_SEES, {"url": "https://example.org/while-away"})
+            took = (seen / 1000 - back) if seen else None
+            print(f"  a tab pinned while the relay was away reached B {took} s after it came back")
+            check(took is not None and took < 10, f"a change made while the relay was away reaches B once it's back: {took}")
+
             # ---- B turns sync off in Settings.
             b.send("Marionette:SetContext", {"value": "content"})
             b.send("WebDriver:Navigate", {"url": "about:lima?view=integrations&section=sync"})
@@ -309,7 +512,8 @@ def main(app):
     if problems:
         raise SystemExit("sync live:\n  " + "\n  ".join(problems))
     print("sync live: two Macs at once kept the sidebar's and a linked container's folders, nesting, order and closed folders, "
-          "followed moves and removals pushed, went quiet, left out the AI workspace's folder and hidden Spaces, and Turn Off stopped it")
+          "followed moves and removals pushed, went quiet, left out the AI workspace's folder and hidden Spaces, synced tabs and notes "
+          "within a second and a half (browsing inside a pinned tab changed nothing), merged an edit into an open editor, and Turn Off stopped it")
 
 
 if __name__ == "__main__":

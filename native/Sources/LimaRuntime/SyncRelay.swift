@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import Network
 import LimaProtocol
 
 // MARK: Lima's sync relay: the transport between your Macs
@@ -104,7 +105,8 @@ enum RelayPairingResult: Sendable { case made, same, other }
 
 /// What the relay pushes: which channel of which Mac changed.
 struct RelayEvent: Sendable, Equatable {
-    /// "stream", "state", "mail", "away" or "left".
+    /// "stream", "state", "mail", "away" or "left"; "open" when this Mac's
+    /// connection is up (what came while it was down is read then).
     var kind: String
     var channel: String?
     var device: String?
@@ -257,11 +259,23 @@ struct HTTPRelayTransport: RelayTransport {
         var request = URLRequest(url: url("v1/g/\(credentials.group)/events", ["d": device]))
         request.setValue(credentials.bearer, forHTTPHeaderField: "Authorization")
         request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
-        request.timeoutInterval = 90
+        // The relay writes at least every 25 s: a connection silent for 40 s is gone.
+        request.timeoutInterval = 40
         let (bytes, response) = try await session.bytes(for: request)
-        guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw RelayError.refused((response as? HTTPURLResponse)?.statusCode ?? 0) }
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard status == 200, ((response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Content-Type") ?? "").hasPrefix("text/event-stream") else {
+            throw RelayError.refused(status)
+        }
+        var opened = false
         for try await line in bytes.lines {
             try Task.checkCancellation()
+            // Up only once the relay itself has spoken (not a Wi-Fi sign-in page).
+            if !opened {
+                guard line.hasPrefix(": lima") else { throw RelayError.unreachable }
+                opened = true
+                events(RelayEvent(kind: "open", channel: nil, device: nil))
+                continue
+            }
             guard line.hasPrefix("data: "), let data = line.dropFirst(6).data(using: .utf8),
                   let value = try? JSONDecoder().decode(JSONValue.self, from: data), let kind = value["k"]?.stringValue else { continue }
             events(RelayEvent(kind: kind, channel: value["c"]?.stringValue, device: value["d"]?.stringValue))
@@ -414,6 +428,7 @@ final class MemoryRelay: RelayTransport, @unchecked Sendable {
             _ = try group(credentials)
             listeners[credentials.group, default: []].append((device, id, events))
         }
+        events(RelayEvent(kind: "open", channel: nil, device: nil))
         defer {
             lock.withLock { listeners[credentials.group]?.removeAll { $0.id == id } }
             notify(credentials.group, except: device, RelayEvent(kind: "away", channel: nil, device: device))
@@ -447,39 +462,92 @@ actor SyncRelay {
 
     var connected: Bool { listening != nil }
 
-    /// Keeps one push connection for this pairing, reconnecting after a
-    /// break (2 s, doubling to a minute). Events go to the browser as
-    /// `sync.remote` with what changed.
+    /// Keeps one push connection for this pairing. Each time it opens (the
+    /// first time, and after any break) the browser reads what changed
+    /// meanwhile, so nothing a break missed waits for a later change. It
+    /// reconnects at once when the relay ends a connection, after a failure
+    /// in half a second doubling to 30 s, and at once when the Mac's network changes
+    /// (Wi-Fi, waking from sleep). Events go to the browser as `sync.remote`.
     func connect(_ credentials: RelayCredentials, device: String) {
         if listening?.group == credentials.group { return }
         listening?.task.cancel()
+        listening = (credentials.group, listenTask(credentials, device: device))
+        current = (credentials, device)
+        watchNetwork()
+    }
+
+    private var current: (credentials: RelayCredentials, device: String)?
+    private var network: NWPathMonitor?
+
+    /// The last path the monitor saw, compared on its own serial queue so
+    /// updates are taken in order.
+    private final class LastPath: @unchecked Sendable { var summary: String? }
+
+    private func listenTask(_ credentials: RelayCredentials, device: String) -> Task<Void, Never> {
         let transport = transport, handle = credentials.handle(device)
         let names = Dictionary(uniqueKeysWithValues: ["notebook", "records", "tabs"].map { (credentials.channel($0), $0) })
         let emit = emit
-        let task = Task.detached {
-            var delay: UInt64 = 2
+        return Task.detached {
+            var delay: UInt64 = 500
             while !Task.isCancelled {
+                let began = Date()
                 do {
                     try await transport.listen(credentials, device: handle) { event in
+                        if event.kind == "open" {
+                            for what in ["records", "notebook", "tabs", "message"] { emit("sync.remote", .object(["what": .string(what), "catchUp": .bool(true)])) }
+                            return
+                        }
                         let what = event.kind == "mail" ? "message" : event.kind == "away" || event.kind == "left" ? "tabs" : event.channel.flatMap { names[$0] }
                         guard let what else { return }
                         emit("sync.remote", .object(["what": .string(what)]))
                     }
-                    delay = 2
+                    // The relay closed it (each lasts an hour): straight back. One
+                    // that ended within seconds waits like a failure, so nothing
+                    // that answers and hangs up can make it spin.
+                    if Task.isCancelled { return }
+                    if Date().timeIntervalSince(began) > 10 {
+                        delay = 500
+                        try? await Task.sleep(nanoseconds: 100_000_000)
+                        continue
+                    }
                 } catch {
                     if error is CancellationError || Task.isCancelled { return }
                     if case RelayError.notFound = error { return }
                 }
-                try? await Task.sleep(nanoseconds: delay * 1_000_000_000)
-                delay = min(60, delay * 2)
+                try? await Task.sleep(nanoseconds: delay * 1_000_000)
+                delay = min(30_000, delay * 2)
             }
         }
-        listening = (credentials.group, task)
+    }
+
+    /// A new network path (another Wi-Fi, back from sleep, a VPN): the old
+    /// connection may be dead without saying so, so a new one opens now.
+    private func watchNetwork() {
+        guard network == nil else { return }
+        let monitor = NWPathMonitor()
+        let last = LastPath()
+        monitor.pathUpdateHandler = { [weak self] path in
+            let summary = "\(path.status == .satisfied)|" + path.availableInterfaces.map { "\($0.name)" }.joined(separator: ",")
+            defer { last.summary = summary }
+            guard let previous = last.summary, previous != summary, path.status == .satisfied else { return }
+            Task { await self?.networkChanged() }
+        }
+        monitor.start(queue: DispatchQueue(label: "lima.sync.network"))
+        network = monitor
+    }
+
+    private func networkChanged() {
+        guard let current, let listening else { return }
+        listening.task.cancel()
+        self.listening = (listening.group, listenTask(current.credentials, device: current.device))
     }
 
     func disconnect() {
         listening?.task.cancel()
         listening = nil
+        current = nil
+        network?.cancel()
+        network = nil
     }
 
     static let batchBytes = 8_000_000

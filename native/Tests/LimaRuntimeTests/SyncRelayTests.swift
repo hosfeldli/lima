@@ -79,8 +79,9 @@ private final class LocalRelay: @unchecked Sendable {
     let listening = Task { try? await transport.listen(credentials, device: credentials.handle("mac-b")) { heard.add($0) } }
     try await Task.sleep(for: .milliseconds(400))
     try await transport.putState(credentials, channel: credentials.channel("tabs"), device: credentials.handle("mac-a"), data: Data("open".utf8), ttl: 120)
-    for _ in 0..<40 where heard.all.isEmpty { try await Task.sleep(for: .milliseconds(50)) }
-    #expect(heard.all.first?.kind == "state")
+    for _ in 0..<40 where heard.all.count < 2 { try await Task.sleep(for: .milliseconds(50)) }
+    // First that the connection is up (the browser catches up then), then the change.
+    #expect(heard.all.map(\.kind) == ["open", "state"])
     listening.cancel()
     #expect(try await transport.states(credentials, channel: credentials.channel("tabs")).map(\.data) == [Data("open".utf8)])
 

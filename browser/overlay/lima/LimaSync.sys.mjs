@@ -31,16 +31,17 @@
  * Containers link only container to container, on two Macs (the Sync
  * window, ui/sync-map.sys.mjs). A linked container may also share its
  * sign-ins (cookies, its own opt-in, off by default, never the vault or
- * private windows): a change goes a second and a half later, and Lima's
- * relay tells your other Macs at once (sync.remote).
+ * private windows): a change goes half a second later, and Lima's relay
+ * tells your other Macs at once (sync.remote).
  *
- * When: once after startup (when the main thread is idle), when a Lima
- * window comes to the front (at most every two minutes), a few seconds after
- * you change the sidebar, a rule, a container or a synced setting, and when
- * the relay says another Mac changed something. No polling timers; nothing
- * runs while Lima is closed. Turn Off Sync (turnOff) ends it on this Mac. */
+ * When: each time the push connection to the relay opens (startup, and
+ * after any break), when a Lima window comes to the front (at most every two
+ * minutes), a quarter of a second after you change the sidebar, a rule, a
+ * container or a synced setting, and when the relay says another Mac changed
+ * something. No polling timers; nothing runs while Lima is closed. Turn Off
+ * Sync (turnOff) ends it on this Mac. */
 import { CONTAINER_SYNC_PREF, containerChannel, containerRecords, containersForChannel, containerTabRecords, cookieRecords, folderID,
-  isFolderItem, isSyncablePref, normalizeContainerChoice, parseCookieID, parseFolderID, pathKey, planList, planTree, prefRecord, RECORD_KINDS,
+  isFolderItem, isSyncablePref, syncableURL, normalizeContainerChoice, parseCookieID, parseFolderID, pathKey, planList, planTree, prefRecord, RECORD_KINDS,
   RUNTIME_KINDS, segment, segmentLabel, SIDEBAR_ID, SYNC_PREFS, tabItems, tabKey, treeItems } from "resource://lima/ui/sync-kinds.sys.mjs";
 import { buildMap, containerPlan, linkRecord, linksText, macRecord, planConnect, planDisconnect } from "resource://lima/ui/sync-map.sys.mjs";
 
@@ -68,13 +69,17 @@ const WORKSPACE_FOLDERS_PREF = "lima.migration.workspaceFolderMap";
 /** Prefs Lima 6.5 kept for Space links and links to a main Space; gone. */
 const RETIRED_PREFS = ["lima.sync.spaceKeys", "lima.sync.spaceAliases", "lima.sync.mainLinked"];
 const PULL_EVERY_MS = 2 * 60_000;
-const PUBLISH_AFTER_MS = 3000;
-const COOKIES_AFTER_MS = 1500;
-const REMOTE_AFTER_MS = 600;
+/** A change goes this long after the last one (a drag fires several events)… */
+const PUBLISH_AFTER_MS = 250;
+/** …and never later than this after the first, however busy you are. */
+const PUBLISH_WITHIN_MS = 1000;
+const COOKIES_AFTER_MS = 500;
+/** A push from the relay: changes a Mac sends together arrive together. */
+const REMOTE_AFTER_MS = 30;
 /** Pushed changes that each sent something back, within a minute, before
  * the next ones wait: two Macs answering each other slow down, they don't spin. */
-const REMOTE_BURST = 8;
-const REMOTE_SLOW_MS = 30_000;
+const REMOTE_BURST = 20;
+const REMOTE_SLOW_MS = 10_000;
 
 function mainWindow() {
   for (const win of Services.wm.getEnumerator("navigator:browser")) {
@@ -85,6 +90,24 @@ function mainWindow() {
 
 const isFolder = node => !!node?.isZenFolder;
 const isTab = node => node?.localName === "tab";
+
+/** The address a tab syncs by. A pinned tab (in the sidebar, a folder or a
+ * container, or an Essential) syncs by the page it's pinned to, so browsing
+ * inside it never looks to your other Macs like a tab closing and another
+ * opening. Other tabs sync by the page they show. */
+function syncedURL(tab) {
+  const pinned = tab?._zenPinnedInitialState?.entry?.url;
+  // A tab pinned on a blank page keeps that as its pin (Zen sets it once):
+  // it syncs by the page it shows instead.
+  return (tab?.pinned || tab?.hasAttribute?.("zen-essential")) && pinned && syncableURL(pinned) ? String(pinned) : lazy.tabURL(tab) ?? "";
+}
+
+/** Its title: a renamed tab's name, else the pinned page's, else the page's. */
+function syncedTitle(tab) {
+  if (tab?.zenStaticLabel) return String(tab.zenStaticLabel);
+  const pinned = tab?._zenPinnedInitialState?.entry;
+  return (tab?.pinned || tab?.hasAttribute?.("zen-essential")) && pinned?.url && syncableURL(pinned.url) ? String(pinned.title || tab.label || "") : String(tab?.label ?? "");
+}
 
 function containerName(tab) {
   const id = tab.userContextId || 0;
@@ -146,7 +169,7 @@ function walk(home, path = [], skip = () => false, rows = [], space = null, vaul
       walk(node, path, skip, rows, space, vault);
     } else if (isTab(node)) {
       if (elsewhere(node) || (vault && node.userContextId === vault) || node.closing || node.hasAttribute("zen-empty-tab") || node.hasAttribute("zen-glance-tab") || node.hasAttribute("zen-essential")) continue;
-      rows.push({ url: lazy.tabURL(node) ?? "", title: node.label ?? "", path, container: containerName(node), node });
+      rows.push({ url: syncedURL(node), title: syncedTitle(node), path, container: containerName(node), node });
     }
   }
   return rows;
@@ -214,6 +237,7 @@ async function applyTree(root, synced) {
     const tab = openUnloaded(win, item, root.spaceId, root.userContextId ?? containerId(item.container));
     if (parent) parent.addTabs([tab]);
     else { win.gBrowser.pinTab(tab); place(tab, null); }
+    pinTo(win, tab, item);
     tabs.set(item.key, tab);
   }
   for (const item of plan.move) {
@@ -322,7 +346,7 @@ const collect = {
   essentials(win) {
     const vault = vaultId();
     const tabs = [...lazy.LimaZen.allTabs(win)].filter(tab => !tab.closing && tab.hasAttribute("zen-essential") && !(vault && tab.userContextId === vault));
-    return [{ i: "essentials", v: { items: tabItems(tabs.map(tab => ({ url: lazy.tabURL(tab) ?? "", title: tab.label ?? "", container: containerName(tab) }))) }, l: true }];
+    return [{ i: "essentials", v: { items: tabItems(tabs.map(tab => ({ url: syncedURL(tab), title: syncedTitle(tab), container: containerName(tab) }))) }, l: true }];
   },
   folderRules(win) {
     const rules = new Map(jsonPref(RULES_PREF, []));
@@ -394,6 +418,21 @@ function scopeOf(kind, win, status) {
  * their own, and only while you haven't opened them. */
 const openedBySync = new WeakSet();
 
+/** A tab sync pinned here is pinned to the page it came with: Zen reads a
+ * pin's page from the tab's loaded history, and an unloaded tab has none
+ * yet, so browsing in it later would read as a new tab. */
+function pinTo(win, tab, item) {
+  const set = () => {
+    try {
+      if (!tab.isConnected || !(tab.pinned || tab.hasAttribute("zen-essential")) || syncableURL(tab._zenPinnedInitialState?.entry?.url)) return;
+      win.gZenWindowSync?.setPinnedInitialState?.(tab, { url: item.url, title: item.title || item.url }, tab.getAttribute("image") || undefined);
+    } catch (error) { log(`pin: ${error}`); }
+  };
+  set();
+  // Zen's own handler for the pin may still be reading the (empty) history.
+  for (const ms of [200, 1000]) lazy.setTimeout(set, ms);
+}
+
 function openUnloaded(win, item, spaceId = null, userContextId = null) {
   const vault = vaultId();
   const context = userContextId ?? containerId(item.container);
@@ -419,9 +458,10 @@ const apply = {
     for (const item of add) {
       const tab = openUnloaded(win, item);
       win.gZenPinnedTabManager.addToEssentials(tab);
+      pinTo(win, tab, item);
     }
     for (const key of remove) {
-      const tab = tabs.find(candidate => tabKey(lazy.tabURL(candidate), containerName(candidate)) === key);
+      const tab = tabs.find(candidate => tabKey(syncedURL(candidate), containerName(candidate)) === key);
       // It stops being an Essential; the tab itself stays open.
       if (tab) win.gZenPinnedTabManager.removeEssentials(tab);
     }
@@ -555,6 +595,10 @@ const defaultContainerSetup = {
 
 let started = false;
 let publishTimer = null;
+/** When the first change waiting to go was made (0: none waits). */
+let publishFirst = 0;
+/** A push came while a sync ran: one more runs right after it. */
+let syncAgain = false;
 let cookieTimer = null;
 let remoteTimer = null;
 let lastPull = 0;
@@ -630,6 +674,19 @@ export const LimaSync = {
       win.gBrowser.tabContainer.addEventListener(type, later);
     }
     win.addEventListener("ZenEssentialsChanged", later);
+    // A pinned tab that was a blank page until now gets an address that syncs;
+    // a renamed tab its name. (Browsing inside a pinned tab doesn't change
+    // what it syncs by, so this sends nothing then.)
+    win.gBrowser.addTabsProgressListener({
+      onLocationChange(browser, progress) {
+        if (!progress?.isTopLevel) return;
+        const tab = win.gBrowser.getTabForBrowser(browser);
+        if (tab?.pinned || tab?.hasAttribute("zen-essential")) later();
+      },
+    });
+    win.gBrowser.tabContainer.addEventListener("TabAttrModified", event => {
+      if (event.target?.pinned && event.detail?.changed?.includes?.("label") && event.target.zenStaticLabel) later();
+    });
     win.addEventListener("activate", () => {
       if (Date.now() - lastPull > PULL_EVERY_MS) lazy.LimaBackground.request("record-sync");
     });
@@ -638,7 +695,13 @@ export const LimaSync = {
   publishSoon() {
     if (applying || stopping) return;
     lazy.clearTimeout(publishTimer);
-    publishTimer = lazy.setTimeout(() => { this.publish().catch(error => log(`publish: ${error}`)); }, PUBLISH_AFTER_MS);
+    const now = Date.now();
+    publishFirst ||= now;
+    const wait = Math.max(0, Math.min(PUBLISH_AFTER_MS, publishFirst + PUBLISH_WITHIN_MS - now));
+    publishTimer = lazy.setTimeout(() => {
+      publishFirst = 0;
+      this.publish().catch(error => log(`publish: ${error}`));
+    }, wait);
   },
 
   /** A cookie changed: if its container shares sign-ins, send soon. Never
@@ -791,6 +854,7 @@ export const LimaSync = {
    * code another Mac shows) starts afresh. */
   async turnOff() {
     stopping = true;
+    publishFirst = 0;
     try {
       lazy.clearTimeout(publishTimer);
       lazy.clearTimeout(cookieTimer);
@@ -820,7 +884,9 @@ export const LimaSync = {
    * the other Macs' isn't sent (`force` sends it anyway). */
   publish(win = mainWindow(), kinds = RECORD_KINDS, options = {}) {
     if (stopping) return Promise.resolve(0);
-    const task = this.publishNow(win, kinds, options);
+    // Never while another Mac's changes are being taken in: what goes is a
+    // whole sidebar, never one half changed.
+    const task = serially(() => this.publishNow(win, kinds, options));
     publishing.add(task);
     const done = () => publishing.delete(task);
     task.then(done, done);
@@ -851,50 +917,63 @@ export const LimaSync = {
 
   /** Takes in what the other Macs changed, then sends what changed here. */
   syncNow(win = mainWindow()) {
-    running ??= (async () => {
+    // A push that comes while one runs isn't lost: one more runs after it.
+    if (running) { syncAgain = true; return running; }
+    running = (async () => {
       try {
-        const status = await call("sync.status", { quick: true });
-        if (!status.paired || !win) return { paired: !!status.paired, applied: 0, sent: 0 };
-        lastPull = Date.now();
-        const { changes, token } = await call("sync.pull");
-        const byKind = new Map();
-        for (const change of changes) {
-          if (!status.kinds?.[change.k] || RUNTIME_KINDS.includes(change.k)) continue;
-          if (!byKind.has(change.k)) byKind.set(change.k, []);
-          byKind.get(change.k).push(change);
-        }
-        let applied = 0;
-        await serially(async () => {
-          applying = true;
-          try {
-            // The map first, with what just came, so containers know their channels.
-            try { await this.refreshMap(win, changes.filter(change => change.k === "macs" || change.k === "links")); } catch (error) { log(`map: ${error.message ?? error}`); }
-            // The container setup before the trees that use it; the sidebar before its folders' rules.
-            for (const kind of ["containers", "sidebar", "essentials", "folderRules", "settings", "containerTabs", "cookies"]) {
-              const list = byKind.get(kind) ?? [];
-              if (!list.length) continue;
-              try {
-                // Changes made here and not sent yet still go; otherwise what
-                // this Mac holds after applying is what it took in, not news.
-                const before = JSON.stringify(await collect[kind](win, status));
-                const unsent = lastSeen.get(kind) !== before;
-                await apply[kind](win, list);
-                applied += list.length;
-                if (!unsent) remember(kind, await collect[kind](win, status));
-              } catch (error) { log(`apply ${kind}: ${error.message ?? error}`); }
-            }
-          } finally {
-            applying = false;
-            appliedAt = Date.now();
-          }
-        });
-        const { learned } = await call("sync.ack", { token });
-        const sent = await this.publish(win);
-        return { paired: true, applied, learned, sent };
+        let result;
+        do {
+          syncAgain = false;
+          result = await this.syncOnce(win);
+        } while (syncAgain && !stopping && result.paired);
+        return result;
       } finally {
         running = null;
       }
     })();
     return running;
+  },
+
+  async syncOnce(win) {
+    const status = await call("sync.status", { quick: true });
+    if (!status.paired || !win) return { paired: !!status.paired, applied: 0, sent: 0 };
+    lastPull = Date.now();
+    let applied = 0, learned = 0;
+    // Pull, apply and acknowledge as one step: nothing this Mac sends lands
+    // between reading the other Macs' records and keeping them.
+    await serially(async () => {
+      const { changes, token } = await call("sync.pull");
+      const byKind = new Map();
+      for (const change of changes) {
+        if (!status.kinds?.[change.k] || RUNTIME_KINDS.includes(change.k)) continue;
+        if (!byKind.has(change.k)) byKind.set(change.k, []);
+        byKind.get(change.k).push(change);
+      }
+      applying = true;
+      try {
+        // The map first, with what just came, so containers know their channels.
+        try { await this.refreshMap(win, changes.filter(change => change.k === "macs" || change.k === "links")); } catch (error) { log(`map: ${error.message ?? error}`); }
+        // The container setup before the trees that use it; the sidebar before its folders' rules.
+        for (const kind of ["containers", "sidebar", "essentials", "folderRules", "settings", "containerTabs", "cookies"]) {
+          const list = byKind.get(kind) ?? [];
+          if (!list.length) continue;
+          try {
+            // Changes made here and not sent yet still go; otherwise what
+            // this Mac holds after applying is what it took in, not news.
+            const before = JSON.stringify(await collect[kind](win, status));
+            const unsent = lastSeen.get(kind) !== before;
+            await apply[kind](win, list);
+            applied += list.length;
+            if (!unsent) remember(kind, await collect[kind](win, status));
+          } catch (error) { log(`apply ${kind}: ${error.message ?? error}`); }
+        }
+      } finally {
+        applying = false;
+        appliedAt = Date.now();
+      }
+      ({ learned } = await call("sync.ack", { token }));
+    });
+    const sent = await this.publish(win);
+    return { paired: true, applied, learned, sent };
   },
 };

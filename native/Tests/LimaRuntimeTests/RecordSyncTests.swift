@@ -129,6 +129,19 @@ private func exchange(_ mac: Mac, learning: LearningEngine? = nil) async throws 
     #expect(tableA.values.map(\.v) == tableB.values.map(\.v))
 }
 
+@Test func aChangeMadeHereBetweenAPullAndItsAcknowledgementIsKept() async throws {
+    let (root, a, b) = try await paired()
+    defer { try? FileManager.default.removeItem(at: root) }
+    try await a.sync.publish(kind: "settings", items: [("lima.theme", setting("dark"), false)], now: Date(timeIntervalSince1970: 1_000))
+    let (changes, token) = try await b.sync.pull()
+    #expect(changes.map(\.v) == [setting("dark")])
+    // You change it on B while A's change is being applied there.
+    try await b.sync.publish(kind: "settings", items: [("lima.theme", setting("light"), false)], now: Date(timeIntervalSince1970: 2_000))
+    _ = try await b.sync.acknowledge(token, learning: nil)
+    #expect(try await b.sync.table(kind: "settings").values.map(\.v) == [setting("light")], "B keeps its later change")
+    #expect(try await exchange(a).map(\.v) == [setting("light")], "and A takes it")
+}
+
 @Test func essentialsMergeBetweenMacsAndARemovalTravels() async throws {
     let (root, a, b) = try await paired()
     defer { try? FileManager.default.removeItem(at: root) }
@@ -336,9 +349,12 @@ private func exchange(_ mac: Mac, learning: LearningEngine? = nil) async throws 
     let relay = SyncRelay(transport: TestRelays.memory(for: folder)) { event, data in heard.add(event, data) }
     let pairing = NotebookSync(store: store, folder: folder, journal: dir.appendingPathComponent("journal"), relay: relay)
     _ = try await pairing.pair(code: code)
-    try await Task.sleep(for: .milliseconds(200))
+    for _ in 0..<40 where !heard.events.contains("records (catching up)") { try await Task.sleep(for: .milliseconds(50)) }
+    // The connection opening reads what came while it was down…
+    #expect(Set(heard.events).isSuperset(of: ["records (catching up)", "notebook (catching up)", "tabs (catching up)", "message (catching up)"]))
     try await a.sync.publish(kind: "settings", items: [("lima.theme", setting("dark"), false)])
-    for _ in 0..<40 where !heard.events.contains(where: { $0 == "records" }) { try await Task.sleep(for: .milliseconds(50)) }
+    for _ in 0..<40 where !heard.events.contains("records") { try await Task.sleep(for: .milliseconds(50)) }
+    // …and a change is heard as it's made.
     #expect(heard.events.contains("records"))
     await relay.disconnect()
 }
@@ -349,6 +365,6 @@ final class Heard: @unchecked Sendable {
     var events: [String] { lock.withLock { list } }
     func add(_ event: String, _ data: JSONValue) {
         guard event == "sync.remote", let what = data["what"]?.stringValue else { return }
-        lock.withLock { list.append(what) }
+        lock.withLock { list.append(data["catchUp"]?.boolValue == true ? "\(what) (catching up)" : what) }
     }
 }

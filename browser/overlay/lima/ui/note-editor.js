@@ -711,6 +711,8 @@ export async function renderStructured(app, note, shared) {
     }
     return {
       changed() { if (crdt) recordSoon(); },
+      /** Whether edits can merge through the history (false: the journal sat this note out). */
+      get available() { return !!crdt; },
       /** Before a save: every change is in the journal; returns what it carries. */
       async carried() {
         await ready;
@@ -747,7 +749,10 @@ export async function renderStructured(app, note, shared) {
         if (!crdt || sourceMode) return false;
         await record();
         const [latest, { journal }] = await Promise.all([call("notes.get", { id: note.id }), load()]);
-        if (latest.secured || journal?.revision !== latest.revision) return false;
+        if (!crdt || latest.secured || journal?.revision !== latest.revision) return false;
+        // What you typed while those were read joins the CRDT now (record's
+        // first step is synchronous), so the replacement below keeps it.
+        record();
         // Yours (the CRDT holds them) plus everything saved since.
         crdt.apply(journal.updates);
         const theirs = openDocument(PM, latest.markdown);
@@ -819,6 +824,7 @@ export async function renderStructured(app, note, shared) {
   const idle = () => new Promise(resolve => (globalThis.requestIdleCallback ?? (fn => setTimeout(fn, 1)))(resolve, { timeout: 250 }));
   // Writing the note waits for a quiet moment, so it never delays typing.
   const save = debounce((immediate = false) => {
+    unsavedSince = 0;
     const generation = editGeneration;
     saving = saving.then(async () => {
       if (!immediate) await idle();
@@ -866,11 +872,17 @@ export async function renderStructured(app, note, shared) {
     return saving;
   }, 300);
 
+  // While you keep typing, a save still goes at least once a second, so
+  // your other Macs see the words as they come.
+  let unsavedSince = 0;
   function markDirty() {
     organization.noteEdited();
     dirty = true;
     editGeneration++;
-    if (!conflicted) save();
+    if (conflicted) return;
+    const now = Date.now();
+    unsavedSince ||= now;
+    if (now - unsavedSince >= 1000) { unsavedSince = 0; save.flush(); } else save();
   }
 
   async function saveCopy() {
@@ -2251,6 +2263,13 @@ export async function renderStructured(app, note, shared) {
   const unsubscribe = onEvent(message => {
     // Many notes changing at once (an app filling the Notebook) reloads titles once.
     if (message.event === "notes.changed" && message.data.id !== note.id) loadTitlesSoon();
+    // While you're in it (or it has edits not saved yet), another Mac's
+    // edits merge into yours where you are, through the note's history.
+    if (message.event === "notes.changed" && message.data.id === note.id && message.data.revision > note.revision &&
+        !sourceMode && !message.data.secured && (dirty || view.hasFocus())) {
+      mergeLive(message.data.revision);
+      return;
+    }
     if (message.event === "notes.changed" && message.data.id === note.id && message.data.revision > note.revision &&
         !dirty && !sourceMode && !view.hasFocus() && !message.data.secured) {
       note = message.data;
@@ -2263,6 +2282,33 @@ export async function renderStructured(app, note, shared) {
       scripts.reloaded();
     }
   });
+
+  /** Merges the saved note (revision `revision`, from another Mac or
+   * window) into what's on screen, after any save under way. At most one
+   * waits at a time (it takes the newest); the history is kept just after
+   * the note is saved, so it may try again a moment later, outside the
+   * save queue, so your own saves never wait behind it. */
+  let mergeWanted = 0, mergeQueued = false, mergeTries = 0;
+  function mergeLive(revision) {
+    mergeWanted = Math.max(mergeWanted, revision);
+    if (mergeQueued) return;
+    mergeQueued = true;
+    saving = saving.then(async () => {
+      mergeQueued = false;
+      if (mergeWanted <= note.revision || conflicted) { mergeTries = 0; return; }
+      if (await crdtLog.merge().catch(() => false)) {
+        mergeTries = 0;
+        if (document.activeElement !== title && !editedTitle) title.value = note.title === "Untitled" ? "" : note.title;
+        setPage(note.title, "note");
+        recalc();
+        if (dirty) save();
+        return;
+      }
+      // Without a history for this note, your next save merges instead.
+      if (!crdtLog.available || ++mergeTries > 20) { mergeTries = 0; return; }
+      setTimeout(() => mergeLive(mergeWanted), 100);
+    }).catch(() => { mergeQueued = false; });
+  }
 
   title.addEventListener("input", () => { editedTitle = true; markDirty(); });
   title.addEventListener("keydown", event => {
