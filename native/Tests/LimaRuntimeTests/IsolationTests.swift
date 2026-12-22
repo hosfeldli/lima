@@ -92,8 +92,13 @@ struct IsolationTests {
         let before = folders()
         let lines = try await Isolated.run("image.ocr", data: png, args: .object(["cpu": .bool(true)])).decode(as: [OCRLine].self)
         #expect(lines.map(\.text).joined(separator: " ").contains("isolation"))
-        // It leaves no folder of its own behind.
-        let left = folders().subtracting(before)
+        // It leaves no folder of its own behind. Other tests' helpers may be
+        // running at the same moment, so give theirs a moment to go too.
+        var left = folders().subtracting(before)
+        for _ in 0..<50 where !left.isEmpty {
+            try await Task.sleep(for: .milliseconds(100))
+            left = folders().subtracting(before)
+        }
         #expect(left.isEmpty, "\(left)")
     }
 
