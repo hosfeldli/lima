@@ -199,9 +199,9 @@ export function suggestions(map) {
 /** Ready-made choices for What syncs: which kinds each turns on. */
 export const SYNC_PRESETS = Object.freeze([
   { id: "everything", title: "Everything", detail: "All of it except sign-ins, which you turn on yourself.",
-    kinds: ["notebook", "sidebar", "essentials", "folderRules", "settings", "learning", "containers", "cookbook", "containerTabs"] },
-  { id: "sidebar", title: "Just the sidebar", detail: "Shelf, pinned tabs, folders and their rules, and the containers you link.",
-    kinds: ["sidebar", "essentials", "folderRules", "containers", "containerTabs"] },
+    kinds: ["notebook", "settings", "learning", "containers", "cookbook", "containerTabs"] },
+  { id: "containers", title: "Just my containers", detail: "The containers you link, and their setup.",
+    kinds: ["containers", "containerTabs"] },
   { id: "notes", title: "Just my notes and recipes", detail: "The Notebook and the Cookbook.",
     kinds: ["notebook", "cookbook"] },
 ]);

@@ -1,34 +1,36 @@
 #!/usr/bin/env python3
-"""Two Macs syncing at once, in packaged Lima: structure, quiet, removals, Turn Off.
+"""Two Macs syncing at once, in packaged Lima: structure, quiet, removals, Turn Off,
+and a main Space that never syncs.
 
 Two profiles and runtimes run side by side, syncing through Lima's relay
 (services/sync-relay/relay.py on a free local port), each hearing the
 other's changes pushed, as two real Macs do:
 
-  1. Mac A has a sidebar with structure: Work ▸ Clients (closed) with tabs
-     in each, in an order, pinned tabs around them, and a container Bank
-     with a folder Statements inside it. It also has what must never sync:
-     a folder that a Lima 5 AI workspace became, and a hidden Space with a
-     pinned tab. Mac B has its own pinned tab and a container Money.
-  2. They pair. B's sidebar becomes A's tree exactly (folders inside
-     folders, which tab is in which, the order, Clients closed) plus B's
-     own tab, and A gets B's; neither has the AI workspace's folder or the
-     hidden Space's tab. B links Money to A's Bank in the map: Money takes
-     Bank's folders and tabs, in order.
+  1. Mac A has a main Space with structure (Work ▸ Clients, pinned tabs
+     around them, an Essential), a folder a Lima 5 AI workspace became, a
+     hidden Space with a pinned tab, and a container Bank with structure:
+     Statements ▸ Old (closed), tabs in each, in an order. Mac B has its own
+     pinned tab and Essential, and a container Money.
+  2. They pair, and B links Money to A's Bank in the map: Money becomes
+     Bank's tree exactly (folders inside folders, which tab is in which, the
+     order, Old closed). Neither Mac's main Space reaches the other: no
+     folder, pinned tab or Essential crosses, and neither do the AI
+     workspace's folder or the hidden Space's tab.
   3. Quiet: once settled, neither Mac writes to the relay for 20 seconds
      (the two used to answer each other for ever).
-  4. A reorders and moves tabs between folders; B follows, pushed, without
-     a Sync Now, and both go quiet again. B closes a pinned tab: it's
-     unpinned on A and doesn't come back.
-  5. Real time: a tab A pins, and one A adds to Bank, show on B within a
-     second and a half. Browsing inside a pinned tab on A changes nothing
-     on B (a pinned tab syncs by the page it's pinned to). A note made on
+  4. A reorders Bank and moves tabs between its folders; B follows, pushed,
+     without a Sync Now, and both go quiet again. B closes a tab in Money:
+     it leaves A's Bank and doesn't come back.
+  5. Real time: a tab A adds to Bank shows in Money within a second and a
+     half; a tab A pins in its main Space never reaches B. Browsing inside
+     a container's tab changes nothing on either Mac (a pinned tab syncs by
+     the page it's pinned to). A note made on
      A, an edit to it and a new name reach B as quickly, and an edit made
      on B shows in A's editor while you're typing there, merged with what
      you typed.
   6. B turns sync off in Settings → Sync: its logs leave the relay, A's
-     map no longer shows it, and a tab A pins next doesn't reach B. B
-     joins again with A's code and gets it.
+     map no longer shows it, and a tab A adds to Bank next doesn't reach B.
+     B joins again with A's code, links Money again and gets it.
 
     python3 browser/tests/sync_live.py build/Lima.app
 """
@@ -61,9 +63,10 @@ function folderIn(label, parent = null, collapsed = false) {
   if (parent) putAt(win, folder, { parent: parent.id, space: main(), pinned: true, before: [], after: [] });
   return folder;
 }
-/** The sidebar's tree as it travels, and each linked container's. */
-const tree = () => LimaSync.collect.sidebar(win)[0]?.v.items ?? [];
-const shape = items => items.map(item => `${item.folder ? "▸" : "·"}${(item.path ?? []).join("/")}${item.folder ? "" : " " + item.url}${item.collapsed ? " (closed)" : ""}`);
+/** The main Space's own tabs: pinned or Essentials, in no container. */
+const mainTabs = () => [...win.gBrowser.tabs].filter(tab => !tab.closing && (tab.pinned || tab.hasAttribute("zen-essential")) && !tab.userContextId).map(tabURL);
+const mainFolders = () => groups().filter(group => !LimaContainers.isContainer(group) && !group.closest?.("[lima-container]") && !containerOf(group)).map(group => group.label);
+const containerOf = group => { for (let node = group.parentElement; node; node = node.parentElement) if (node.isZenFolder && LimaContainers.isContainer(node)) return node; return null; };
 const containerFolder = name => groups().find(group => group.label === name && LimaContainers.isContainer(group)) ?? null;
 function containerShape(name) {
   const folder = containerFolder(name);
@@ -71,7 +74,7 @@ function containerShape(name) {
   const out = [];
   const walk = (home, path) => {
     for (const node of home.children) {
-      if (node.isZenFolder) { out.push(`▸${[...path, node.label].join("/")}`); walk(node.groupContainer ?? node, [...path, node.label]); }
+      if (node.isZenFolder) { out.push(`▸${[...path, node.label].join("/")}${node.collapsed ? " (closed)" : ""}`); walk(node.groupContainer ?? node, [...path, node.label]); }
       else if (node.localName === "tab" && !node.hasAttribute("zen-empty-tab")) out.push(`·${path.join("/")} ${tabURL(node)}${node.userContextId === LimaContainers.containerOfFolder(folder) ? "" : " (other container)"}`);
     }
   };
@@ -84,12 +87,13 @@ const hasTab = url => [...LimaZen.allTabs(win)].some(tab => tabURL(tab) === url 
 MAC_A = r"""
 const work = folderIn("Work");
 const clients = folderIn("Clients", work, true);
-const first = pin("https://example.org/top-1", "Top 1");
+pin("https://example.org/top-1", "Top 1");
 work.addTabs([pin("https://example.org/work-mail", "Mail")]);
 clients.addTabs([pin("https://example.org/client-acme", "Acme"), pin("https://example.org/client-zed", "Zed")]);
 work.addTabs([pin("https://example.org/work-docs", "Docs")]);
 clients.collapsed = true;
 pin("https://example.org/top-2", "Top 2");
+win.gZenPinnedTabManager.addToEssentials(lazyTab("https://example.org/essential-a", "Essential A"));
 // What never syncs: a folder a Lima 5 AI workspace became, and a hidden Space.
 const ai = folderIn("Launch research");
 ai.addTabs([pin("https://example.org/ai-workspace-tab", "AI workspace tab")]);
@@ -99,33 +103,36 @@ const hidden = await win.gZenWorkspaces.createAndSaveWorkspace("Old Workspace", 
 // The hardest case: a tab Zen tagged with the hidden Space, sitting in this sidebar.
 pin("https://example.org/hidden-space-tab", "Hidden").setAttribute("zen-workspace-id", hidden.uuid);
 if (main() !== home) await LimaZen.changeSpace(win, home);
-// A container with a folder inside it.
+// A container with structure: Statements ▸ Old (closed), tabs in each, in order.
 LimaContainers.create(win, { label: "Bank", rename: false });
 const bank = await until(() => containerFolder("Bank"), 5000);
 const bankId = LimaContainers.containerOfFolder(bank);
 const statements = win.gZenFolders.createFolder([], { label: "Statements", workspaceId: main() });
 putAt(win, statements, { parent: bank.id, space: main(), pinned: true, before: [], after: [] });
 statements.addTabs([lazyTab("https://example.org/bank-jan", "Jan", bankId), lazyTab("https://example.org/bank-feb", "Feb", bankId)]);
+const old = win.gZenFolders.createFolder([], { label: "Old", workspaceId: main() });
+putAt(win, old, { parent: statements.id, space: main(), pinned: true, before: [], after: [] });
+old.addTabs([lazyTab("https://example.org/bank-2019", "2019", bankId), lazyTab("https://example.org/bank-2020", "2020", bankId)]);
+old.collapsed = true;
 bank.addTabs([lazyTab("https://example.org/bank-home", "Bank home", bankId)]);
 const { code } = await call("sync.pair", {});
 await LimaSync.syncNow(win);
 const status = await call("sync.status");
 const hiddenTab = [...win.gBrowser.tabs].find(tab => tabURL(tab) === "https://example.org/hidden-space-tab");
-return { code, mac: status.mac, tree: shape(tree()), bank: containerShape("Bank"), hiddenMade: !!hidden?.uuid, home, active: main(),
-  hiddenSpace: !!hiddenTab && hiddenTab.getAttribute("zen-workspace-id") !== home,
-closed: !!named("Clients")?.collapsed };
+return { code, mac: status.mac, main: mainTabs(), folders: mainFolders(), bank: containerShape("Bank"), hiddenMade: !!hidden?.uuid, home, active: main(),
+  hiddenSpace: !!hiddenTab && hiddenTab.getAttribute("zen-workspace-id") !== home, closed: !!named("Old")?.collapsed };
 """
 
 MAC_B_JOIN = r"""
 pin("https://example.org/from-b", "From B");
+win.gZenPinnedTabManager.addToEssentials(lazyTab("https://example.org/essential-b", "Essential B"));
 LimaContainers.create(win, { label: "Money", rename: false });
 await until(() => containerFolder("Money"), 5000);
 await call("sync.pair", { code: args.code });
 await LimaSync.syncNow(win);
-await until(() => tree().some(item => item.url === "https://example.org/client-zed"), 20000);
 const status = await call("sync.status");
 // Link Money here to A's Bank, the one kind of link there is.
-const map = await LimaSync.currentMap(win);
+const map = await until(async () => { const found = await LimaSync.currentMap(win); return [...found.nodes.values()].some(node => node.mac === args.a && node.name === "Bank") ? found : null; }, 20000);
 const money = [...map.nodes.values()].find(node => node.mac === status.mac && node.name === "Money");
 const bank = [...map.nodes.values()].find(node => node.mac === args.a && node.name === "Bank");
 const types = [...new Set([...map.nodes.values()].map(node => node.type))];
@@ -135,34 +142,32 @@ return { mac: status.mac, types, linked: !!(money && bank) };
 
 STATE = r"""
 await wait(args.settle ?? 0);
-return { tree: shape(tree()), raw: tree(), containers: { Bank: containerShape("Bank"), Money: containerShape("Money") },
+return { main: mainTabs(), folders: mainFolders(), containers: { Bank: containerShape("Bank"), Money: containerShape("Money") },
   ai: hasTab("https://example.org/ai-workspace-tab"), hidden: hasTab("https://example.org/hidden-space-tab"),
   aiFolder: !!named("Launch research"), status: await call("sync.status", { quick: true }) };
 """
 
 A_REARRANGE = r"""
-// Docs moves to the top of Work, Top 2 goes into Clients, and Top 1 moves to the end.
-const work = named("Work"), clients = named("Clients");
-const docs = [...win.gBrowser.tabs].find(tab => tabURL(tab) === "https://example.org/work-docs");
-const top2 = [...win.gBrowser.tabs].find(tab => tabURL(tab) === "https://example.org/top-2");
-const top1 = [...win.gBrowser.tabs].find(tab => tabURL(tab) === "https://example.org/top-1");
+// In Bank: Bank home moves to the top of Statements, Feb goes to Bank's end, and Old opens.
+const bank = containerFolder("Bank"), statements = named("Statements"), old = named("Old");
+const find = url => [...win.gBrowser.tabs].find(tab => tabURL(tab) === url);
 const { rowKey } = ChromeUtils.importESModule("resource://lima/LimaSidebarPlaces.sys.mjs");
-const firstInWork = [...(work.groupContainer ?? work).children].find(node => node.localName === "tab" || node.isZenFolder);
-putAt(win, docs, { parent: work.id, space: main(), pinned: true, before: [rowKey(firstInWork)], after: [] });
-clients.addTabs([top2]);
-putAt(win, top1, { parent: null, space: main(), pinned: true, before: [], after: [] });
-clients.collapsed = false;
+const firstIn = [...(statements.groupContainer ?? statements).children].find(node => node.localName === "tab" || node.isZenFolder);
+putAt(win, find("https://example.org/bank-home"), { parent: statements.id, space: main(), pinned: true, before: [rowKey(firstIn)], after: [] });
+putAt(win, find("https://example.org/bank-feb"), { parent: bank.id, space: main(), pinned: true, before: [], after: [] });
+old.collapsed = false;
 LimaSync.publishSoon();
-return shape(tree());
+await wait(300);
+return containerShape("Bank");
 """
 
 B_CLOSE = r"""
-const tab = [...win.gBrowser.tabs].find(candidate => tabURL(candidate) === "https://example.org/client-acme");
-if (!tab) return { error: "no Acme tab on B" };
-win.gBrowser.unpinTab(tab);
+const money = containerFolder("Money");
+const tab = (money?.tabs ?? []).find(candidate => tabURL(candidate) === "https://example.org/bank-jan");
+if (!tab) return { error: "no Jan tab in Money on B", money: containerShape("Money") };
 win.gBrowser.removeTab(tab, { animate: false });
 LimaSync.publishSoon();
-return shape(tree());
+return containerShape("Money");
 """
 
 # ---- Real time
@@ -170,6 +175,9 @@ return shape(tree());
 A_PIN_NOW = r"""
 const at = Date.now();
 pin(args.url, "Fast");
+if (args.essential) win.gZenPinnedTabManager.addToEssentials(lazyTab(args.essential, "Fast Essential"));
+const folder = args.folder ? folderIn(args.folder) : null;
+LimaSync.publishSoon();
 return at;
 """
 
@@ -181,7 +189,7 @@ return at;
 """
 
 B_SEES = r"""
-const seen = () => args.container ? (containerShape(args.container) ?? []).some(row => row.endsWith(" " + args.url)) : tree().some(item => item.url === args.url);
+const seen = () => (containerShape(args.container ?? "Money") ?? []).some(row => row.endsWith(" " + args.url));
 await until(seen, 10000);
 return seen() ? Date.now() : null;
 """
@@ -195,7 +203,9 @@ win.gBrowser.selectedTab = tab;
 tab.linkedBrowser.fixupAndLoadURIString("about:robots", { triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal() });
 await until(() => tab.linkedBrowser.currentURI?.spec === "about:robots", 10000);
 await wait(2500);
-return { pinnedTo, now: tab.linkedBrowser.currentURI?.spec, tree: shape(tree()) };
+// What sync sends for the linked containers: the pages tabs are pinned to.
+const sent = (await LimaSync.collect.containerTabs(win)).flatMap(record => (record.v?.items ?? []).filter(item => !item.folder).map(item => item.url));
+return { pinnedTo, now: tab.linkedBrowser.currentURI?.spec, tree: sent };
 """
 
 NOTES_ON = r"""
@@ -281,7 +291,8 @@ return { warning, status: document.querySelector(".sync-status").textContent, pa
 """
 
 A_AFTER_OFF = r"""
-pin("https://example.org/after-b-left", "After B left");
+const bank = containerFolder("Bank");
+bank.addTabs([lazyTab("https://example.org/after-b-left", "After B left", LimaContainers.containerOfFolder(bank))]);
 LimaSync.publishSoon();
 await wait(4500);
 const { macs } = await LimaSync.mapState(win);
@@ -291,8 +302,14 @@ return { macs: macs.length, sent: true };
 B_REJOIN = r"""
 await call("sync.pair", { code: args.code });
 await LimaSync.syncNow(win);
-await until(() => tree().some(item => item.url === "https://example.org/after-b-left"), 20000);
-return { tree: shape(tree()), status: await call("sync.status") };
+// Turning off forgot the link: draw it again.
+const status = await call("sync.status");
+const map = await until(async () => { const found = await LimaSync.currentMap(win); return [...found.nodes.values()].some(node => node.mac === args.a && node.name === "Bank") ? found : null; }, 20000);
+const money = [...map.nodes.values()].find(node => node.mac === status.mac && node.name === "Money");
+const bank = [...map.nodes.values()].find(node => node.mac === args.a && node.name === "Bank");
+if (money && bank) await LimaSync.connect(win, money.id, bank.id);
+await until(() => (containerShape("Money") ?? []).some(row => row.endsWith(" https://example.org/after-b-left")), 20000);
+return { money: containerShape("Money"), status: await call("sync.status") };
 """
 
 
@@ -345,32 +362,36 @@ def main(app):
             if not made or "error" in made:
                 raise RuntimeError(f"Mac A: {made}")
             check(made["active"] == made["home"], f"A stays on its sidebar: {made}")
-            check(made["hiddenSpace"] and made["closed"], f"the hidden Space's tab is in it, and Clients is closed: {made}")
-            check(not any("ai-workspace" in row or "hidden-space" in row or "Launch research" in row for row in made["tree"]),
-                  f"A's tree leaves out the AI workspace's folder and the hidden Space: {made['tree']}")
+            check(made["hiddenSpace"] and made["closed"], f"the hidden Space's tab is in it, and Old is closed: {made}")
             joined = chrome(b, COMMON + MAC_B_JOIN, {"code": made["code"], "a": made["mac"]})
             if not joined or "error" in joined:
                 raise RuntimeError(f"Mac B join: {joined}")
+            check(joined["linked"], f"B links Money to A's Bank: {joined}")
             check(joined["types"] == ["container"], f"the map has only containers: {joined['types']}")
 
-            # ---- Structure: both sidebars and the linked containers match.
+            # ---- Structure: the linked containers match, and the main Spaces stay apart.
             def matched():
                 sa, sb = chrome(a, COMMON + STATE), chrome(b, COMMON + STATE)
-                ok = sa["tree"] == sb["tree"] and any("from-b" in row for row in sa["tree"]) and sb["containers"]["Money"] == [
-                    row.replace(" (other container)", "") for row in (sa["containers"]["Bank"] or [])]
+                ok = sb["containers"]["Money"] == [row.replace(" (other container)", "") for row in (sa["containers"]["Bank"] or [])]
                 return (sa, sb) if ok else None
             pair = wait_for(matched, 40, 2)
             sa, sb = pair or (chrome(a, COMMON + STATE), chrome(b, COMMON + STATE))
-            check(pair is not None, f"the two sidebars and linked containers match:\n    A {sa['tree']}\n    B {sb['tree']}\n"
-                  f"    Bank {sa['containers']['Bank']}\n    Money {sb['containers']['Money']}")
-            rows = sb["tree"]
-            needed = ["▸Work", "·Work https://example.org/work-mail", "▸Work/Clients (closed)", "·Work/Clients https://example.org/client-acme",
-                      "·Work/Clients https://example.org/client-zed", "·Work https://example.org/work-docs"]
-            # The order itself is checked above: B's tree is A's, row for row.
-            check(all(row in rows for row in needed), f"B has A's folders inside folders, which tab is in which, and the closed folder:\n    {rows}")
+            check(pair is not None, f"Money matches Bank:\n    Bank {sa['containers']['Bank']}\n    Money {sb['containers']['Money']}")
             check(sb["containers"]["Money"] == ["▸Statements", "·Statements https://example.org/bank-jan", "·Statements https://example.org/bank-feb",
-                                                "· https://example.org/bank-home"],
-                  f"Money has Bank's folder and tabs in order, in Money: {sb['containers']['Money']}")
+                                                "▸Statements/Old (closed)", "·Statements/Old https://example.org/bank-2019",
+                                                "·Statements/Old https://example.org/bank-2020", "· https://example.org/bank-home"],
+                  f"Money has Bank's folders inside folders, its tabs in order and Old closed, in Money: {sb['containers']['Money']}")
+            time.sleep(4)
+            sa, sb = chrome(a, COMMON + STATE), chrome(b, COMMON + STATE)
+            mine_a = {"https://example.org/top-1", "https://example.org/top-2", "https://example.org/work-mail", "https://example.org/client-acme",
+                      "https://example.org/essential-a"}
+            check(mine_a <= set(sa["main"]), f"A keeps its main Space: {sa['main']}")
+            check(not (mine_a & set(sb["main"])) and not any("example.org/top" in url or "client-" in url for url in sb["main"]),
+                  f"none of A's main Space reaches B: {sb['main']}")
+            check({"https://example.org/from-b", "https://example.org/essential-b"} <= set(sb["main"]), f"B keeps its main Space: {sb['main']}")
+            check("https://example.org/from-b" not in sa["main"] and "https://example.org/essential-b" not in sa["main"],
+                  f"none of B's main Space reaches A: {sa['main']}")
+            check("Work" not in sb["folders"] and "Clients" not in sb["folders"], f"A's main-Space folders stay on A: {sb['folders']}")
             check(not sb["ai"] and not sb["aiFolder"], "the folder an AI workspace became never syncs")
             check(not sb["hidden"], "a hidden Space's tabs never sync")
 
@@ -381,49 +402,56 @@ def main(app):
             after = relay_rows(base)
             check(after[0] == before[0], f"settled Macs stay quiet: {before[0]} → {after[0]} writes in 20 s")
 
-            # ---- A rearranges; B follows without Sync Now.
+            # ---- A rearranges Bank; Money follows without Sync Now.
             arranged = chrome(a, COMMON + A_REARRANGE)
-            followed = wait_for(lambda: (lambda sb2: sb2 if [r for r in sb2["tree"] if "from-b" not in r] == [r for r in arranged if "from-b" not in r] else None)(
-                chrome(b, COMMON + STATE)), 30, 1.5)
-            check(followed is not None, f"B follows A's moves, pushed:\n    A {arranged}\n    B {chrome(b, COMMON + STATE)['tree']}")
+            plain = [row.replace(" (other container)", "") for row in arranged or []]
+            followed = wait_for(lambda: (lambda sb2: sb2 if sb2["containers"]["Money"] == plain else None)(chrome(b, COMMON + STATE)), 30, 1.5)
+            check(followed is not None, f"Money follows A's moves in Bank, pushed:\n    A {arranged}\n    B {chrome(b, COMMON + STATE)['containers']['Money']}")
+            check("·Statements https://example.org/bank-home" in plain and plain[-1] == "· https://example.org/bank-feb"
+                  and "▸Statements/Old" in plain, f"A's moves are as made: {plain}")
             time.sleep(6)
             before = relay_rows(base)
             time.sleep(15)
             check(relay_rows(base)[0] == before[0], "quiet again after a change")
 
-            # ---- B closes a tab: A unpins it, and it stays gone.
+            # ---- B closes a tab in Money: it leaves A's Bank, and stays gone.
             closed = chrome(b, COMMON + B_CLOSE)
             if isinstance(closed, dict) and "error" in closed:
                 raise RuntimeError(closed)
-            gone = wait_for(lambda: (lambda s: s if not any("client-acme" in row for row in s["tree"]) else None)(chrome(a, COMMON + STATE)), 30, 1.5)
-            check(gone is not None, "B's closed tab leaves A's tree")
+            gone = wait_for(lambda: (lambda s: s if not any("bank-jan" in row for row in s["containers"]["Bank"] or []) else None)(chrome(a, COMMON + STATE)), 30, 1.5)
+            check(gone is not None, "B's closed tab leaves A's Bank")
             time.sleep(8)
-            check(not any("client-acme" in row for row in chrome(b, COMMON + STATE)["tree"]), "and doesn't come back to B")
+            check(not any("bank-jan" in row for row in chrome(b, COMMON + STATE)["containers"]["Money"] or []), "and doesn't come back to Money")
 
-            # ---- Real time: tabs.
-            for name, script, extra in (("a pinned tab", A_PIN_NOW, {}), ("a tab in a linked container", A_BANK_NOW, {"container": "Money"})):
-                url = f"https://example.org/fast-{len(name)}"
-                at = chrome(a, COMMON + script, {"url": url})
-                seen = chrome(b, COMMON + B_SEES, {"url": url, **extra})
-                took = (seen - at) / 1000 if seen else None
-                print(f"  {name} reached B in {took} s")
-                check(took is not None and took < 1.5, f"{name} reaches B within 1.5 s: {took}")
-            before_b = chrome(b, COMMON + STATE)["tree"]
-            browsed = chrome(a, COMMON + A_BROWSE_PINNED, {"url": "https://example.org/top-1"})
+            # ---- Real time: a container's tab arrives at once; the main Space's never.
+            url = "https://example.org/fast-bank"
+            at = chrome(a, COMMON + A_BANK_NOW, {"url": url})
+            seen = chrome(b, COMMON + B_SEES, {"url": url, "container": "Money"})
+            took = (seen - at) / 1000 if seen else None
+            print(f"  a tab in a linked container reached B in {took} s")
+            check(took is not None and took < 1.5, f"a tab in a linked container reaches B within 1.5 s: {took}")
+            chrome(a, COMMON + A_PIN_NOW, {"url": "https://example.org/main-now", "essential": "https://example.org/main-essential", "folder": "Main Now"})
+            time.sleep(4)
+            sb = chrome(b, COMMON + STATE)
+            check("https://example.org/main-now" not in sb["main"] and "https://example.org/main-essential" not in sb["main"] and "Main Now" not in sb["folders"]
+                  and not chrome(b, COMMON + "return hasTab('https://example.org/main-now') || hasTab('https://example.org/main-essential');"),
+                  f"a tab, Essential and folder made in A's main Space never reach B: {sb['main']} {sb['folders']}")
+            before_b = chrome(b, COMMON + STATE)["containers"]["Money"]
+            browsed = chrome(a, COMMON + A_BROWSE_PINNED, {"url": "https://example.org/bank-home", "container": "Bank"})
             if "error" in browsed:
                 raise RuntimeError(browsed)
-            check(browsed["now"] == "about:robots" and browsed["pinnedTo"] == "https://example.org/top-1", f"A browsed inside its pinned tab: {browsed}")
-            check(not any("about:robots" in row for row in browsed["tree"]) and any("top-1" in row for row in browsed["tree"]),
-                  f"browsing inside a pinned tab leaves the tree as it was: {browsed['tree']}")
-            check(chrome(b, COMMON + STATE)["tree"] == before_b, "and nothing changes on B")
-            # The same in a tab sync pinned on B (it came unloaded, with no history of its own).
-            before_a = chrome(a, COMMON + STATE)["tree"]
-            browsed = chrome(b, COMMON + A_BROWSE_PINNED, {"url": "https://example.org/fast-12"})
+            check(browsed["now"] == "about:robots" and browsed["pinnedTo"] == "https://example.org/bank-home", f"A browsed inside Bank's tab: {browsed}")
+            check(not any("about:robots" in row for row in browsed["tree"] or []) and "https://example.org/bank-home" in (browsed["tree"] or []),
+                  f"browsing inside a container's tab leaves Bank as it was: {browsed['tree']}")
+            check(chrome(b, COMMON + STATE)["containers"]["Money"] == before_b, "and nothing changes in Money")
+            # The same in a tab sync made in Money (it came unloaded, with no history of its own).
+            before_a = chrome(a, COMMON + STATE)["containers"]["Bank"]
+            browsed = chrome(b, COMMON + A_BROWSE_PINNED, {"url": url, "container": "Money"})
             if "error" in browsed:
                 raise RuntimeError(browsed)
-            check(browsed["pinnedTo"] == "https://example.org/fast-12" and not any("about:robots" in row for row in browsed["tree"]),
-                  f"a tab sync pinned stays pinned to its page while you browse in it: {browsed}")
-            check(chrome(a, COMMON + STATE)["tree"] == before_a, "and nothing changes on A")
+            check(browsed["pinnedTo"] == url and not any("about:robots" in row for row in browsed["tree"] or []),
+                  f"a tab sync made stays pinned to its page while you browse in it: {browsed}")
+            check(chrome(a, COMMON + STATE)["containers"]["Bank"] == before_a, "and nothing changes in Bank")
 
             # ---- Real time: notes, and an edit in an editor you're typing in.
             check(chrome(a, COMMON + NOTES_ON) and chrome(b, COMMON + NOTES_ON), "the Notebook switch turns notes on on both Macs")
@@ -473,13 +501,13 @@ def main(app):
             # with nothing else changing to carry it.
             relay.terminate()
             relay.wait(10)
-            chrome(a, COMMON + A_PIN_NOW, {"url": "https://example.org/while-away"})
+            chrome(a, COMMON + A_BANK_NOW, {"url": "https://example.org/while-away"})
             time.sleep(4)
             relay = relay_again(base, harness.RELAY_URL)
             back = time.time()
             seen = chrome(b, COMMON + B_SEES, {"url": "https://example.org/while-away"})
             took = (seen / 1000 - back) if seen else None
-            print(f"  a tab pinned while the relay was away reached B {took} s after it came back")
+            print(f"  a tab added to Bank while the relay was away reached B {took} s after it came back")
             check(took is not None and took < 10, f"a change made while the relay was away reaches B once it's back: {took}")
 
             # ---- B turns sync off in Settings.
@@ -491,16 +519,17 @@ def main(app):
             check("stay as they are" in (off or {}).get("warning", ""), f"Turn Off says what stays: {off}")
             state_b = chrome(b, COMMON + STATE)
             check(state_b["status"]["paired"] is False, f"B is unpaired: {state_b['status']}")
-            check(any("client-zed" in row for row in state_b["tree"]), "B's tabs and folders stay as they were")
+            check(any("bank-feb" in row for row in state_b["containers"]["Money"] or []) and "https://example.org/from-b" in state_b["main"],
+                  "B's tabs and folders stay as they were")
             check(relay_rows(base)[1] == 1, f"B's logs left the relay: {relay_rows(base)}")
             left = chrome(a, COMMON + A_AFTER_OFF)
             check(left["macs"] == 1, f"A's map no longer shows B: {left}")
             time.sleep(5)
-            check(not any("after-b-left" in row for row in chrome(b, COMMON + STATE)["tree"]), "nothing reaches B once it's off")
+            check(not any("after-b-left" in row for row in chrome(b, COMMON + STATE)["containers"]["Money"] or []), "nothing reaches B once it's off")
 
             # ---- B joins again.
-            again = chrome(b, COMMON + B_REJOIN, {"code": made["code"]})
-            check(again["status"]["paired"] and any("after-b-left" in row for row in again["tree"]), f"B joins again and catches up: {again}")
+            again = chrome(b, COMMON + B_REJOIN, {"code": made["code"], "a": made["mac"]})
+            check(again["status"]["paired"] and any("after-b-left" in row for row in again["money"] or []), f"B joins again, links Money and catches up: {again}")
         finally:
             for lima in (a, b):
                 if lima is not None and getattr(lima, "process", None) is not None:
@@ -511,9 +540,10 @@ def main(app):
             relay.terminate()
     if problems:
         raise SystemExit("sync live:\n  " + "\n  ".join(problems))
-    print("sync live: two Macs at once kept the sidebar's and a linked container's folders, nesting, order and closed folders, "
-          "followed moves and removals pushed, went quiet, left out the AI workspace's folder and hidden Spaces, synced tabs and notes "
-          "within a second and a half (browsing inside a pinned tab changed nothing), merged an edit into an open editor, and Turn Off stopped it")
+    print("sync live: two Macs at once kept a linked container's folders, nesting, order and closed folders, followed moves and removals "
+          "pushed, went quiet, kept each main Space (pinned tabs, folders, Essentials) on its own Mac, left out the AI workspace's folder and "
+          "hidden Spaces, synced container tabs and notes within a second and a half (browsing inside a tab changed nothing), merged an edit "
+          "into an open editor, and Turn Off stopped it")
 
 
 if __name__ == "__main__":

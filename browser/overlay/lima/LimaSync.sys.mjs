@@ -1,17 +1,20 @@
 /* Sync between your Macs, for everything but the Notebook (which has its
- * own path, LimaNotebookSync): the sidebar's pinned tabs and folders, the
- * Shelf, folder rules, Lima settings, learned habits, the container setup,
- * the Cookbook (whose recipes, like learned habits, the runtime gathers and
- * applies itself), and the containers you link in the Sync window.
+ * own path, LimaNotebookSync): Lima settings, learned habits, the container
+ * setup, the Cookbook (whose recipes, like learned habits, the runtime
+ * gathers and applies itself), and the containers you link in the Sync window.
+ *
+ * Tabs go only container to container. The main Space (its pinned tabs,
+ * folders, Shelf and folder rules) stays on each Mac: it never syncs, and
+ * what Lima 6.5.4 and earlier sent of it is dropped, never applied
+ * (RecordSync.retiredKinds).
  *
  * Same pairing, transport and sealing as Notebook sync (one code, Lima's
  * sealed relay, a key only your Macs know; never the Keychain). The runtime keeps
  * the records and settles conflicts per record (RecordSync.swift); this
  * module reads what this Mac has (through LimaZenAdapter and Zen's own
- * folder and Essentials calls) and applies what the other Macs changed.
+ * folder calls) and applies what the other Macs changed.
  *
- * Structure is kept. The sidebar (the one Lima shows) and each linked
- * container travel as a tree: every folder and tab, depth first, in order,
+ * Structure is kept. Each linked container travels as a tree: every folder and tab, depth first, in order,
  * each naming the folders it's in (sync-kinds.sys.mjs treeItems). Applying
  * one makes this Mac's match it exactly: folders made inside the right
  * folder, tabs in the right folder, the same order, folders open or closed
@@ -22,11 +25,10 @@
  * (`lastSeen`), so two Macs can't keep answering each other. And a run of
  * changes pushed from another Mac is slowed down, not followed for ever.
  *
- * What never syncs: Zen's other Spaces (Lima shows one sidebar and hides
- * them), the folders Lima 5's AI workspaces became (lima.migration.
- * workspaceFolderMap), the Notebook's own sidebar folder, live folders
- * (they fill themselves), containers you haven't linked, the vault, private
- * windows.
+ * What never syncs: the main Space and Zen's other Spaces, the folders
+ * Lima 5's AI workspaces became, the Notebook's own sidebar folder, live
+ * folders (they fill themselves), containers you haven't linked, the vault,
+ * private windows.
  *
  * Containers link only container to container, on two Macs (the Sync
  * window, ui/sync-map.sys.mjs). A linked container may also share its
@@ -36,13 +38,13 @@
  *
  * When: each time the push connection to the relay opens (startup, and
  * after any break), when a Lima window comes to the front (at most every two
- * minutes), a quarter of a second after you change the sidebar, a rule, a
- * container or a synced setting, and when the relay says another Mac changed
+ * minutes), a quarter of a second after you change a linked container,
+ * the container setup or a synced setting, and when the relay says another Mac changed
  * something. No polling timers; nothing runs while Lima is closed. Turn Off
  * Sync (turnOff) ends it on this Mac. */
-import { CONTAINER_SYNC_PREF, containerChannel, containerRecords, containersForChannel, containerTabRecords, cookieRecords, folderID,
-  isFolderItem, isSyncablePref, syncableURL, normalizeContainerChoice, parseCookieID, parseFolderID, pathKey, planList, planTree, prefRecord, RECORD_KINDS,
-  RUNTIME_KINDS, segment, segmentLabel, SIDEBAR_ID, SYNC_PREFS, tabItems, tabKey, treeItems } from "resource://lima/ui/sync-kinds.sys.mjs";
+import { CONTAINER_SYNC_PREF, containerChannel, containerRecords, containersForChannel, containerTabRecords, cookieRecords,
+  isFolderItem, isSyncablePref, syncableURL, normalizeContainerChoice, parseCookieID, pathKey, planTree, prefRecord, RECORD_KINDS,
+  RUNTIME_KINDS, segment, segmentLabel, SYNC_PREFS, treeItems } from "resource://lima/ui/sync-kinds.sys.mjs";
 import { buildMap, containerPlan, linkRecord, linksText, macRecord, planConnect, planDisconnect } from "resource://lima/ui/sync-map.sys.mjs";
 
 const lazy = {};
@@ -62,10 +64,7 @@ ChromeUtils.defineESModuleGetters(lazy, {
 
 const log = message => Services.console.logStringMessage(`[lima] sync: ${message}`);
 const call = (method, params) => lazy.LimaBridge.request(method, params);
-const RULES_PREF = "lima.folders.rules";
 const CONTAINERS_PREF = "lima.containers";
-/** Which folders Lima 5's AI workspaces became ({ workspace: { folder } }). */
-const WORKSPACE_FOLDERS_PREF = "lima.migration.workspaceFolderMap";
 /** Prefs Lima 6.5 kept for Space links and links to a main Space; gone. */
 const RETIRED_PREFS = ["lima.sync.spaceKeys", "lima.sync.spaceAliases", "lima.sync.mainLinked"];
 const PULL_EVERY_MS = 2 * 60_000;
@@ -137,16 +136,6 @@ function vaultId() {
 
 // MARK: Trees: the sidebar's and each linked container's
 
-/** Folders that stay out of the sidebar's tree: containers (they sync only
- * when linked), what Lima 5's AI workspaces became, the Notebook's folder,
- * live folders. */
-function sidebarSkip() {
-  const containers = jsonPref(CONTAINERS_PREF, {});
-  const workspaces = new Set(Object.values(jsonPref(WORKSPACE_FOLDERS_PREF, {})).map(entry => entry?.folder).filter(Boolean));
-  return folder => Object.hasOwn(containers, folder.id) || folder.hasAttribute("lima-container") || workspaces.has(folder.id)
-    || folder.hasAttribute("lima-notebook") || !!folder.isLiveFolder || folder.hasAttribute("lima-workspace");
-}
-
 /** What's inside `home` (a Space's pinned area, or a folder's), depth first:
  * [{ folder: true, path, collapsed, node } | { url, title, path, container, node }].
  * A split view's tabs are read in place; folders `skip` names are left out
@@ -175,15 +164,6 @@ function walk(home, path = [], skip = () => false, rows = [], space = null, vaul
   return rows;
 }
 
-/** The sidebar Lima shows: the active Space's pinned area. */
-function sidebarRoot(win) {
-  const space = lazy.LimaZen.activeSpace(win);
-  const spaceId = lazy.LimaZen.activeSpaceId(win);
-  if (!space?.pinnedTabsContainer || !spaceId) return null;
-  return { win, spaceId, home: space.pinnedTabsContainer, parentId: null, folder: null, userContextId: null, container: false,
-    rows: () => walk(space.pinnedTabsContainer, [], sidebarSkip(), [], spaceId) };
-}
-
 function containerRoot(win, container) {
   const folder = container.folder;
   const spaceId = folder.closest?.("zen-workspace")?.id ?? lazy.LimaZen.activeSpaceId(win);
@@ -208,7 +188,6 @@ function indexed(rows) {
 }
 const matches = (row, item) => !!row && (item.folder ? !!row.folder && pathKey(row.path) === pathKey(item.path)
   : !row.folder && String(row.url) === item.url && pathKey(row.path) === pathKey(item.path));
-const plainTree = rows => treeItems(rows);
 
 /** Makes the tree under `root` match `synced` ({ items, removed }). */
 async function applyTree(root, synced) {
@@ -339,25 +318,6 @@ function layout(win, status) {
 // MARK: What this Mac has
 
 const collect = {
-  sidebar(win) {
-    const root = sidebarRoot(win);
-    return root ? [{ i: SIDEBAR_ID, v: { items: plainTree(root.rows()) }, l: true }] : [];
-  },
-  essentials(win) {
-    const vault = vaultId();
-    const tabs = [...lazy.LimaZen.allTabs(win)].filter(tab => !tab.closing && tab.hasAttribute("zen-essential") && !(vault && tab.userContextId === vault));
-    return [{ i: "essentials", v: { items: tabItems(tabs.map(tab => ({ url: syncedURL(tab), title: syncedTitle(tab), container: containerName(tab) }))) }, l: true }];
-  },
-  folderRules(win) {
-    const rules = new Map(jsonPref(RULES_PREF, []));
-    const root = sidebarRoot(win);
-    if (!root || !rules.size) return [];
-    const out = [];
-    for (const row of root.rows()) {
-      if (row.folder && rules.has(row.node.id)) out.push({ i: folderID(SIDEBAR_ID, row.path), v: rules.get(row.node.id) });
-    }
-    return out;
-  },
   settings() {
     const out = [];
     for (const name of SYNC_PREFS) {
@@ -400,8 +360,6 @@ const collect = {
  * nothing elsewhere. */
 function scopeOf(kind, win, status) {
   if (kind === "macs") return status?.mac ? [status.mac] : [];
-  if (kind === "sidebar") return [SIDEBAR_ID];
-  if (kind === "folderRules") return [`${SIDEBAR_ID}\u0001`];
   if (kind !== "containerTabs" && kind !== "cookies") return undefined;
   const channels = new Set();
   for (const container of containersHere(win)) {
@@ -444,42 +402,6 @@ function openUnloaded(win, item, spaceId = null, userContextId = null) {
 }
 
 const apply = {
-  async sidebar(win, changes) {
-    const synced = changes.find(change => change.i === SIDEBAR_ID)?.v;
-    const root = sidebarRoot(win);
-    if (synced && root) await applyTree(root, synced);
-  },
-  essentials(win, changes) {
-    const synced = changes.find(change => change.i === "essentials")?.v;
-    if (!synced) return;
-    const local = collect.essentials(win)[0].v.items;
-    const { add, remove } = planList(local, synced);
-    const tabs = [...lazy.LimaZen.allTabs(win)].filter(tab => !tab.closing && tab.hasAttribute("zen-essential"));
-    for (const item of add) {
-      const tab = openUnloaded(win, item);
-      win.gZenPinnedTabManager.addToEssentials(tab);
-      pinTo(win, tab, item);
-    }
-    for (const key of remove) {
-      const tab = tabs.find(candidate => tabKey(syncedURL(candidate), containerName(candidate)) === key);
-      // It stops being an Essential; the tab itself stays open.
-      if (tab) win.gZenPinnedTabManager.removeEssentials(tab);
-    }
-  },
-  folderRules(win, changes) {
-    const rules = new Map(jsonPref(RULES_PREF, []));
-    const root = sidebarRoot(win);
-    if (!root) return;
-    const byPath = new Map(root.rows().filter(row => row.folder).map(row => [pathKey(row.path), row.node]));
-    for (const change of changes) {
-      const { space, path } = parseFolderID(change.i);
-      if (space !== SIDEBAR_ID) continue;
-      const folder = byPath.get(pathKey(path));
-      if (!folder) continue;
-      if (change.v) rules.set(folder.id, change.v); else rules.delete(folder.id);
-    }
-    Services.prefs.setStringPref(RULES_PREF, JSON.stringify([...rules]));
-  },
   settings(_win, changes) {
     for (const change of changes) {
       if (!isSyncablePref(change.i)) continue;
@@ -646,7 +568,7 @@ export const LimaSync = {
     lazy.LimaBackground.register("record-sync", async signal => { if (!signal.aborted) await this.syncNow(); });
     lazy.LimaBackground.request("record-sync");
     const later = () => this.publishSoon();
-    for (const name of [...SYNC_PREFS, RULES_PREF, CONTAINERS_PREF]) Services.prefs.addObserver(name, later);
+    for (const name of [...SYNC_PREFS, CONTAINERS_PREF]) Services.prefs.addObserver(name, later);
     // A container you link takes in what your other Macs have first.
     Services.prefs.addObserver(CONTAINER_SYNC_PREF, () => this.containersChanged().catch(error => log(`containers: ${error}`)));
     Services.obs.addObserver(subject => this.watch(subject), "browser-delayed-startup-finished");
@@ -885,7 +807,7 @@ export const LimaSync = {
   publish(win = mainWindow(), kinds = RECORD_KINDS, options = {}) {
     if (stopping) return Promise.resolve(0);
     // Never while another Mac's changes are being taken in: what goes is a
-    // whole sidebar, never one half changed.
+    // whole tree, never one half changed.
     const task = serially(() => this.publishNow(win, kinds, options));
     publishing.add(task);
     const done = () => publishing.delete(task);
@@ -953,8 +875,9 @@ export const LimaSync = {
       try {
         // The map first, with what just came, so containers know their channels.
         try { await this.refreshMap(win, changes.filter(change => change.k === "macs" || change.k === "links")); } catch (error) { log(`map: ${error.message ?? error}`); }
-        // The container setup before the trees that use it; the sidebar before its folders' rules.
-        for (const kind of ["containers", "sidebar", "essentials", "folderRules", "settings", "containerTabs", "cookies"]) {
+        // The container setup before the trees that use it. The main Space
+        // never syncs: tabs go only container to container.
+        for (const kind of ["containers", "settings", "containerTabs", "cookies"]) {
           const list = byKind.get(kind) ?? [];
           if (!list.length) continue;
           try {

@@ -5,20 +5,21 @@
  * Every kind is a set of records, each { kind, id, value } and sealed like
  * the Notebook's. A record is replaced by a newer one (last writer wins); a
  * deletion is a tombstone (a record with no value), so it reaches every Mac
- * and isn't undone by an older copy. Lists (the Shelf, the sidebar's tree,
- * a linked container's tree, learned habits) merge instead: items from both
- * Macs stay, in the newer Mac's order, unless one Mac removed them.
+ * and isn't undone by an older copy. Lists (a linked container's tree,
+ * learned habits) merge instead: items from both Macs stay, in the newer
+ * Mac's order, unless one Mac removed them.
  *
- * Trees keep the structure: the sidebar's pinned tabs and folders, and a
- * linked container's folders and tabs, travel as one list each, depth-first
- * in sidebar order, every item naming the folders it's in. A Mac applying
+ * Trees keep the structure: a linked container's folders and tabs travel
+ * as one list, depth-first in sidebar order, every item naming the folders
+ * it's in. A Mac applying
  * one makes its own match it exactly (folders inside folders, which tab is
  * in which, the order, open or closed), so the two Macs agree and neither
  * sends it back (planTree).
  *
- * Never synced: site data, passwords, history, open tabs that aren't pinned
- * or in a linked container, Zen's hidden Spaces and the folders Lima 5's
- * AI workspaces became, private windows, the vault, cookies unless you let a
+ * Never synced: site data, passwords, history, the main Space (its pinned
+ * tabs, folders, Shelf and folder rules: tabs go only container to
+ * container), tabs not in a linked container, Zen's hidden Spaces and the
+ * folders Lima 5's AI workspaces became, private windows, the vault, cookies unless you let a
  * linked container share sign-ins, and any setting about security or
  * privacy (locks, Censor Mode, blocked sites, ad blocking's allow list,
  * Google sign-in, connected apps). */
@@ -28,9 +29,6 @@ export const MAP_KINDS = Object.freeze(["macs", "links"]);
 
 export const SYNC_KINDS = Object.freeze([
   { id: "notebook", title: "Notebook", detail: "Notes and their history. Locked notes stay on each Mac." },
-  { id: "sidebar", title: "Pinned tabs and folders", detail: "The sidebar's pinned tabs and folders, nested and in order. Containers sync only when you link them." },
-  { id: "essentials", title: "Shelf", detail: "The sites at the top of the sidebar." },
-  { id: "folderRules", title: "Folder rules", detail: "Which tabs Cleanup files into each folder." },
   { id: "settings", title: "Lima settings", detail: "Appearance, tabs, search and sidebar choices. Never security or privacy settings." },
   { id: "learning", title: "Learned habits", detail: "What on-device learning learned, when it's on on both Macs." },
   { id: "containers", title: "Container setup", detail: "Containers' names and colours. Never their cookies, site data or sign-ins." },

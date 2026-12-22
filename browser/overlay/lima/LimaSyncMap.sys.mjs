@@ -3,7 +3,7 @@
  *
  * Without sync, it walks you through turning it on: Turn On Sync on the
  * first Mac (a code), Join with that code on the next, then pick what syncs
- * (Everything, Just the sidebar, Just my notes and recipes, or each kind).
+ * (Everything, Just my containers, Just my notes and recipes, or each kind).
  *
  * With sync on, it's the map: a column per Mac with its containers, and a
  * line for each link. Only container to container: drag a container onto a
@@ -181,7 +181,7 @@ class SyncWindow {
     code.addEventListener("keydown", event => { if (event.key === "Enter") join(); });
     return this.h("div", { class: "sync-setup" },
       this.h("h2", { text: "Sync your Macs" }),
-      this.h("p", { class: "muted", text: "Your pinned tabs and folders, Shelf, notes and more on each of your Macs, and the containers you link. Sealed on this Mac first: Lima's server can't read it." }),
+      this.h("p", { class: "muted", text: "Your notes, recipes, settings and the containers you link, on each of your Macs. Your main sidebar stays on each Mac. Sealed on this Mac first: Lima's server can't read it." }),
       this.h("div", { class: "sync-choices" },
         this.h("section", { class: "sync-choice" },
           this.h("h3", { text: "Start here" }),
@@ -458,7 +458,7 @@ class SyncWindow {
     if (!panel.childNodes.length) {
       panel.append(this.h("h2", { text: "How it works" }),
         this.h("p", { class: "muted", text: "Drag a container onto a container on another Mac: their folders and tabs sync, nested and in order, each Mac's in its own container." }),
-        this.h("p", { class: "muted", text: "A container stays on its Mac until you link it. Pinned tabs and folders outside containers sync on their own (What Syncs…)." }),
+        this.h("p", { class: "muted", text: "A container stays on its Mac until you link it. Pinned tabs, folders and the Shelf outside containers stay on each Mac." }),
         this.h("p", { class: "muted", text: "Click a container or a line to change it. The vault never syncs." }));
     }
     return panel;

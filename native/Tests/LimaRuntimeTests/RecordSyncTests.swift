@@ -69,8 +69,8 @@ private func exchange(_ mac: Mac, learning: LearningEngine? = nil) async throws 
 }
 
 @Test func listsMergeKeepingBothMacsItemsUnlessOneRemovedThem() {
-    let a = SyncItem(k: "essentials", i: "essentials", v: list(["x", "y"]), t: 100, d: "A", l: true)
-    var b = SyncItem(k: "essentials", i: "essentials", v: list(["y", "z"]), t: 200, d: "B", l: true)
+    let a = SyncItem(k: "containerTabs", i: "Work", v: list(["x", "y"]), t: 100, d: "A", l: true)
+    var b = SyncItem(k: "containerTabs", i: "Work", v: list(["y", "z"]), t: 200, d: "B", l: true)
     #expect(keys(RecordSync.merge(a, b).v) == ["y", "z", "x"])
     #expect(keys(RecordSync.merge(b, a).v) == ["y", "z", "x"], "both Macs end with the same list")
     // B removed x on purpose: it doesn't come back from A's older list.
@@ -88,22 +88,22 @@ private func exchange(_ mac: Mac, learning: LearningEngine? = nil) async throws 
     let (root, a, b) = try await paired()
     defer { try? FileManager.default.removeItem(at: root) }
     #expect(try await a.sync.publish(kind: "settings", items: [("lima.theme", setting("dark"), false), ("lima.tabs.height", setting("28"), false)]) == 2)
-    #expect(try await a.sync.publish(kind: "folderRules", items: [("Home\u{1}Work", .object(["domain": .string("work.example")]), false),
-                                                                 ("Home\u{1}Recipes", .object(["domain": .string("food.example")]), false)]) == 2)
+    #expect(try await a.sync.publish(kind: "containers", items: [("Work", .object(["color": .string("blue")]), false),
+                                                                ("Recipes", .object(["color": .string("green")]), false)]) == 2)
     // Publishing the same again sends nothing.
     #expect(try await a.sync.publish(kind: "settings", items: [("lima.theme", setting("dark"), false), ("lima.tabs.height", setting("28"), false)]) == 0)
 
     let received = try await exchange(b)
-    #expect(Set(received.map(\.i)) == ["lima.theme", "lima.tabs.height", "Home\u{1}Work", "Home\u{1}Recipes"])
+    #expect(Set(received.map(\.i)) == ["lima.theme", "lima.tabs.height", "Work", "Recipes"])
     #expect(received.first { $0.i == "lima.theme" }?.v == setting("dark"))
     // B now holds the same: publishing what it applied sends nothing back.
     #expect(try await b.sync.publish(kind: "settings", items: [("lima.theme", setting("dark"), false), ("lima.tabs.height", setting("28"), false)]) == 0)
     #expect(try await exchange(b).isEmpty, "a pull is read once")
 
-    // A deletes a folder's rule: B gets a tombstone.
-    #expect(try await a.sync.publish(kind: "folderRules", items: [("Home\u{1}Work", .object(["domain": .string("work.example")]), false)]) == 1)
+    // A deletes a container: B gets a tombstone.
+    #expect(try await a.sync.publish(kind: "containers", items: [("Work", .object(["color": .string("blue")]), false)]) == 1)
     let deleted = try await exchange(b)
-    #expect(deleted.count == 1 && deleted[0].i == "Home\u{1}Recipes" && deleted[0].v == nil)
+    #expect(deleted.count == 1 && deleted[0].i == "Recipes" && deleted[0].v == nil)
 
     // B changes a setting; A gets it.
     try await Task.sleep(for: .milliseconds(5))
@@ -142,18 +142,18 @@ private func exchange(_ mac: Mac, learning: LearningEngine? = nil) async throws 
     #expect(try await exchange(a).map(\.v) == [setting("light")], "and A takes it")
 }
 
-@Test func essentialsMergeBetweenMacsAndARemovalTravels() async throws {
+@Test func aLinkedContainersTabsMergeBetweenMacsAndARemovalTravels() async throws {
     let (root, a, b) = try await paired()
     defer { try? FileManager.default.removeItem(at: root) }
-    try await a.sync.publish(kind: "essentials", items: [("essentials", list(["mail", "calendar"]), true)], now: Date(timeIntervalSince1970: 1_000))
-    try await b.sync.publish(kind: "essentials", items: [("essentials", list(["calendar", "music"]), true)], now: Date(timeIntervalSince1970: 2_000))
+    try await a.sync.publish(kind: "containerTabs", items: [("Work", list(["mail", "calendar"]), true)], now: Date(timeIntervalSince1970: 1_000))
+    try await b.sync.publish(kind: "containerTabs", items: [("Work", list(["calendar", "music"]), true)], now: Date(timeIntervalSince1970: 2_000))
     let atA = try await exchange(a)
     #expect(keys(atA.first?.v) == ["calendar", "music", "mail"])
     let atB = try await exchange(b)
-    #expect(keys(atB.first?.v) == ["calendar", "music", "mail"], "both end with every Essential")
+    #expect(keys(atB.first?.v) == ["calendar", "music", "mail"], "both end with every tab")
     // A applies the merged list, then removes "mail".
-    try await a.sync.publish(kind: "essentials", items: [("essentials", list(["calendar", "music", "mail"]), true)], now: Date(timeIntervalSince1970: 3_000))
-    try await a.sync.publish(kind: "essentials", items: [("essentials", list(["calendar", "music"]), true)], now: Date(timeIntervalSince1970: 4_000))
+    try await a.sync.publish(kind: "containerTabs", items: [("Work", list(["calendar", "music", "mail"]), true)], now: Date(timeIntervalSince1970: 3_000))
+    try await a.sync.publish(kind: "containerTabs", items: [("Work", list(["calendar", "music"]), true)], now: Date(timeIntervalSince1970: 4_000))
     let removed = try await exchange(b)
     let last = try #require(removed.last)
     #expect(keys(last.v) == ["calendar", "music"])
@@ -242,10 +242,10 @@ private func exchange(_ mac: Mac, learning: LearningEngine? = nil) async throws 
     let a = try mac(root, "a", folder: folder)
     let code = try await a.pairing.pair(code: nil)
     try await a.sync.publish(kind: "settings", items: [("lima.theme", setting("dark"), false)])
-    try await a.sync.publish(kind: "folderRules", items: [("Home\u{1}Work", .object(["domain": .string("work.example")]), false)])
+    try await a.sync.publish(kind: "containers", items: [("Work", .object(["color": .string("blue")]), false)])
     let c = try mac(root, "c", folder: folder)
     _ = try await c.pairing.pair(code: code)
-    #expect(Set(try await exchange(c).map(\.i)) == ["lima.theme", "Home\u{1}Work"])
+    #expect(Set(try await exchange(c).map(\.i)) == ["lima.theme", "Work"])
 }
 
 @Test func turningSyncOffStopsItHereAndLeavesTheOtherMacsAsTheyAre() async throws {
@@ -317,24 +317,29 @@ private func exchange(_ mac: Mac, learning: LearningEngine? = nil) async throws 
     #expect(!handles.contains(credentials.handle(deviceA)), "nothing of A's is back on the server")
 }
 
-@Test func theSidebarsSwitchStartsWhereTheSpaceKindsWereAndTheyAreRetired() async throws {
-    var settings = RecordSyncSettings()
-    #expect(RecordSync.on("sidebar", settings))
-    settings.kinds["pinned"] = false
-    #expect(!RecordSync.on("sidebar", settings), "pinned tabs were off, so the sidebar starts off")
-    settings.kinds["sidebar"] = true
-    #expect(RecordSync.on("sidebar", settings))
-    #expect(!RecordSync.kinds.contains("folders") && !RecordSync.kinds.contains("pinned"))
+@Test func theMainSpaceNeverSyncsAndWhatEarlierLimasSentOfItIsDropped() async throws {
+    for kind in ["sidebar", "essentials", "folderRules", "folders", "pinned"] {
+        #expect(!RecordSync.kinds.contains(kind), "\(kind) is retired")
+        #expect(RecordSync.retiredKinds.contains(kind))
+    }
 
     let (root, a, b) = try await paired()
     defer { try? FileManager.default.removeItem(at: root) }
-    await #expect(throws: BridgeError.self) { try await a.sync.publish(kind: "pinned", items: [("Home", list(["x"]), true)]) }
-    // A record a 6.5 Mac left in the table is dropped at the next pull.
-    try await b.store.put(SyncItem(k: "pinned", i: "Home", v: list(["x"]), t: 1, d: "old"), collection: RecordSync.collection, id: "pinned\u{1F}Home")
-    try await a.sync.publish(kind: "sidebar", items: [(SidebarID.id, list(["mail"]), true)])
+    for kind in ["sidebar", "essentials", "folderRules", "pinned"] {
+        await #expect(throws: BridgeError.self) { try await a.sync.publish(kind: kind, items: [(kind, list(["x"]), true)]) }
+        await #expect(throws: BridgeError.self) { try await a.sync.setKind(kind, on: true) }
+    }
+    // Records a 6.5.4 Mac left in the table are dropped at the next pull,
+    // and never reach the browser.
+    for (kind, id) in [("sidebar", SidebarID.id), ("essentials", "essentials"), ("folderRules", "Home\u{1}Work"), ("pinned", "Home")] {
+        try await b.store.put(SyncItem(k: kind, i: id, v: list(["x"]), t: 1, d: "old", l: true), collection: RecordSync.collection, id: "\(kind)\u{1F}\(id)")
+    }
+    try await a.sync.publish(kind: "settings", items: [("lima.theme", setting("dark"), false)])
     let received = try await exchange(b)
-    #expect(received.map(\.k) == ["sidebar"])
-    #expect(try await b.sync.table(kind: "pinned").isEmpty)
+    #expect(received.map(\.k) == ["settings"])
+    for kind in ["sidebar", "essentials", "folderRules", "pinned"] { #expect(try await b.sync.table(kind: kind).isEmpty) }
+    let status = try await b.sync.status()
+    for kind in ["sidebar", "essentials", "folderRules"] { #expect(status["kinds"]?[kind] == nil, "no switch for \(kind)") }
 }
 
 @Test func whatAPushSaysChangedReachesTheBrowser() async throws {

@@ -73,10 +73,12 @@ struct RecordSyncSettings: Codable, Equatable, Sendable {
 }
 
 actor RecordSync {
-    static let kinds = ["sidebar", "essentials", "folderRules", "settings", "learning", "containers", "cookbook", "containerTabs", "cookies", "macs", "links"]
-    /// Kinds Lima 6.5 and earlier sent, a record per Space: the sidebar's
-    /// tree replaced them. Never taken in, and dropped from the table.
-    static let retiredKinds: Set<String> = ["folders", "pinned"]
+    static let kinds = ["settings", "learning", "containers", "cookbook", "containerTabs", "cookies", "macs", "links"]
+    /// Kinds earlier Limas sent and Lima no longer takes in: one Space's
+    /// pinned tabs or folders (6.5 and earlier), and the main Space's sidebar,
+    /// Shelf and folder rules (until 6.5.5). Tabs sync only container to
+    /// container now. Never taken in, never sent, and dropped from the table.
+    static let retiredKinds: Set<String> = ["folders", "pinned", "sidebar", "essentials", "folderRules"]
     /// The Sync Map's own kinds: each Mac's Spaces and containers, and the
     /// links you draw between them. Always on while your Macs are paired:
     /// they decide what the other kinds connect, and hold no browsing.
@@ -145,12 +147,9 @@ actor RecordSync {
         Self.on(kind, try await settings())
     }
 
-    /// The sidebar's switch starts where the two it replaced were: off if
-    /// you had turned Pinned tabs or Folders off.
     static func on(_ kind: String, _ settings: RecordSyncSettings) -> Bool {
         if mapKinds.contains(kind) { return true }
         if let set = settings.kinds[kind] { return set }
-        if kind == "sidebar" { return settings.kinds["pinned"] != false && settings.kinds["folders"] != false }
         return !offByDefault.contains(kind)
     }
 
@@ -428,8 +427,7 @@ actor RecordSync {
         return adopted
     }
 
-    /// Drops records of kinds Lima no longer sends (one Space's pinned tabs
-    /// or folders), once per run: the sidebar's tree replaced them.
+    /// Drops records of kinds Lima no longer sends (retiredKinds), once per run.
     private func purgeRetired() async throws {
         guard !purged else { return }
         purged = true
@@ -592,7 +590,7 @@ extension Runtime {
         register("sync.records") { params, context in
             try userOnly(context)
             let kind = try params.string("kind"), prefix = params.optionalString("prefix") ?? ""
-            guard ["containerTabs", "cookies", "macs", "links", "sidebar", "folderRules"].contains(kind) else { throw BridgeError(.badRequest, "Lima doesn't list that.") }
+            guard ["containerTabs", "cookies", "macs", "links"].contains(kind) else { throw BridgeError(.badRequest, "Lima doesn't list that.") }
             var items = try await sync.table(kind: kind).values.filter { $0.i.hasPrefix(prefix) && $0.v != nil }.sorted { $0.i < $1.i }
             if kind == "macs" { items = await sync.liveMacs(items) }
             return .object(["records": encode(items)])

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Sync between Macs for the sidebar's pinned tabs and folders, Essentials,
-folder rules, settings, learned habits, the container setup and a linked
-container, in packaged Lima.
+"""Sync between Macs for settings, learned habits, the container setup and a
+linked container, in packaged Lima, and never the main Space: its pinned
+tabs, folders, Shelf and folder rules stay on each Mac.
 
 Two Macs are two profiles and runtimes, syncing through Lima's relay
 (services/sync-relay/relay.py, run here on a free local port):
@@ -14,14 +14,15 @@ Two Macs are two profiles and runtimes, syncing through Lima's relay
   2. Mac B joins with the code in Settings → Sync, which lists every kind
      with a switch. It receives the folder, the pinned tab in it, the rule,
      the Essential, the container (no cookie, no tabs: it isn't linked), the
-     two settings (not the security one) and the learned command. B links
+     two settings (not the security one) and the learned command, and none
+     of A's main Space: no folder, pinned tab, rule or Essential. B links
      its Sync Work to A's in the map, with sign-ins, and puts a tab and a
      cookie in it. Then B turns "Lima settings" off, changes the theme, and
-     removes the Essential.
+     pins a tab and adds an Essential of its own.
   3. Mac A again: the link reaches it, so B's tab and sign-in arrive in A's
-     Sync Work (and never the plain cookie); the Essential is no longer one
-     (its tab stays open) and the theme stays A's, since B's settings no
-     longer sync.
+     Sync Work (and never the plain cookie); A's Essential and folder are as
+     they were, B's pinned tab and Essential never arrive, and the theme
+     stays A's, since B's settings no longer sync.
 
     python3 browser/tests/sync_everything.py build/Lima.app
 """
@@ -156,7 +157,11 @@ return before;
 """
 
 MAC_B_AFTER = r"""
-await until(() => essentials().includes("https://example.com/essential-a") && folderNamed("Sync Folder"), 20000);
+const { ContextualIdentityService: identities } = ChromeUtils.importESModule("moz-src:///toolkit/components/contextualidentity/ContextualIdentityService.sys.mjs");
+await until(() => identities.getPublicIdentities().some(identity => identity.name === "Sync Work") && Services.prefs.getStringPref("lima.theme", "") === "dark", 20000);
+// Long enough for anything of A's main Space to have arrived, were it sent.
+await LimaSync.syncNow(win);
+await wait(1500);
 const folder = folderNamed("Sync Folder");
 const pinned = [...win.gBrowser.tabs].find(tab => tab.pinned && !tab.hasAttribute("zen-essential") && (tabURL(tab) === "https://example.org/pinned-a"
   || tab.getAttribute("label") === "Pinned A"));
@@ -199,17 +204,17 @@ return {
 MAC_B_CHANGE = r"""
 // "Lima settings" is off now: a theme change here stays here.
 Services.prefs.setStringPref("lima.theme", "light");
-const tab = [...win.gBrowser.tabs].find(candidate => candidate.hasAttribute("zen-essential") && tabURL(candidate) === "https://example.com/essential-a");
-if (!tab) return { error: "no Essential to remove", essentials: essentials(), labels: [...win.gBrowser.tabs].map(t => [t.label, t.hasAttribute("zen-essential")]) };
-win.gZenPinnedTabManager.removeEssentials(tab);
+// The main Space here: a pinned tab and an Essential that stay on B.
+const pinnedB = win.gBrowser.addTrustedTab("https://example.org/pinned-b", { createLazyBrowser: true, lazyTabTitle: "Pinned B", inBackground: true });
+win.gBrowser.pinTab(pinnedB);
+const essentialB = win.gBrowser.addTrustedTab("https://example.com/essential-b", { createLazyBrowser: true, lazyTabTitle: "Essential B", inBackground: true });
+win.gZenPinnedTabManager.addToEssentials(essentialB);
 const result = await LimaSync.syncNow(win);
 return { result, kinds: (await call("sync.status")).kinds };
 """
 
 MAC_A_AGAIN = r"""
 const result = await LimaSync.syncNow(win);
-await until(() => !essentials().includes("https://example.com/essential-a"), 10000);
-const open = [...win.gBrowser.tabs].some(tab => tabURL(tab) === "https://example.com/essential-a" || tab.getAttribute("label") === "Essential A");
 // The link reached A: B's tab and sign-in arrive in A's Sync Work.
 const { LimaContainers } = ChromeUtils.importESModule("resource://lima/LimaContainers.sys.mjs");
 const work = [...win.gBrowser.tabGroups].find(group => group.isZenFolder && group.label === "Sync Work");
@@ -218,7 +223,11 @@ await until(() => (work?.tabs ?? []).some(tab => tabURL(tab) === "https://exampl
 await until(() => Services.cookies.getCookiesWithOriginAttributes(JSON.stringify({ userContextId: workId })).some(cookie => cookie.name === "lima_b_sid"), 10000);
 const shared = { tabs: (work?.tabs ?? []).map(tabURL), cookies: Services.cookies.getCookiesWithOriginAttributes(JSON.stringify({ userContextId: workId })).map(cookie => cookie.name),
   plain: Services.cookies.getCookiesFromHost("example.org", {}).map(cookie => cookie.name) };
-return { result, essentials: essentials(), stillOpen: open, theme: Services.prefs.getStringPref("lima.theme", ""), shared };
+await LimaSync.syncNow(win);
+await wait(1500);
+const pinnedB = [...win.gBrowser.tabs].some(tab => tabURL(tab) === "https://example.org/pinned-b" || tab.getAttribute("label") === "Pinned B");
+const folder = folderNamed("Sync Folder");
+return { result, essentials: essentials(), pinnedB, folder: !!folder, theme: Services.prefs.getStringPref("lima.theme", ""), shared };
 """
 
 SETTINGS_JOIN = r"""
@@ -265,7 +274,7 @@ def main(app):
             a = chrome(lima, MAC_A)
             if "error" in a:
                 raise RuntimeError(f"Mac A: {a}")
-            check(a["result"].get("sent", 0) >= 6, f"Mac A should send its records: {a['result']}")
+            check(a["result"].get("sent", 0) >= 4, f"Mac A should send its records: {a['result']}")
             check(a["folder"] and a["pinnedInFolder"], "Mac A's folder holds its pinned tab")
             check(a["status"]["paired"], "Mac A is paired")
             check(not sync_dir.exists(), "nothing goes to iCloud Drive any more")
@@ -287,8 +296,8 @@ def main(app):
             if not joined or "error" in joined:
                 raise RuntimeError(f"joining: {joined}")
             kinds = [entry["kind"] for entry in joined["before"]]
-            check(kinds == ["notebook", "sidebar", "essentials", "folderRules", "settings", "learning", "containers", "cookbook", "containerTabs", "cookies"],
-                  f"Settings → Sync should list every kind: {kinds}")
+            check(kinds == ["notebook", "settings", "learning", "containers", "cookbook", "containerTabs", "cookies"],
+                  f"Settings → Sync should list every kind, and no main-Space kind: {kinds}")
             check(all(entry["disabled"] for entry in joined["before"]), "the switches wait for pairing")
             check(all(not entry["disabled"] for entry in joined["after"]), f"after joining the switches work: {joined['after']}")
             check(joined.get("code") == a["code"], "B shows the same code")
@@ -297,10 +306,10 @@ def main(app):
                 raise RuntimeError(f"Mac B: {b}")
             check(b["theme"] == "dark" and b["height"] == 34, f"B gets A's synced settings: {b['theme']} {b['height']}")
             check("sync-test.example" not in b["allow"], "a security setting must not sync")
-            check(b["folder"], "B gets A's folder")
-            check(b["pinnedInFolder"], "B gets A's pinned tab, in its folder")
-            check("https://example.com/essential-a" in b["essentials"], f"B gets A's Essential: {b['essentials']}")
-            check(b["rule"] == {"domain": "example.net"}, f"B gets the folder's rule: {b['rule']}")
+            check(not b["folder"], "A's main-Space folder stays on A")
+            check(not b["pinnedInFolder"], "A's main-Space pinned tab stays on A")
+            check("https://example.com/essential-a" not in b["essentials"], f"A's Essential stays on A: {b['essentials']}")
+            check(b["rule"] is None, f"A's folder rule stays on A: {b['rule']}")
             check("Sync Work" in b["containers"], f"B gets the container: {b['containers']}")
             check("lima_sync_secret" not in b["cookies"], "cookies never sync")
             check(b["boost"] > 0, f"B gets the learned command: {b['boost']}")
@@ -322,8 +331,10 @@ def main(app):
             again = chrome(lima, MAC_A_AGAIN)
             if "error" in again:
                 raise RuntimeError(f"Mac A again: {again}")
-            check("https://example.com/essential-a" not in again["essentials"], f"B's removal reaches A: {again['essentials']}")
-            check(again["stillOpen"], "the tab that stopped being an Essential stays open")
+            check("https://example.com/essential-a" in again["essentials"], f"A keeps its own Essential: {again['essentials']}")
+            check("https://example.com/essential-b" not in again["essentials"], f"B's Essential stays on B: {again['essentials']}")
+            check(not again["pinnedB"], "B's main-Space pinned tab stays on B")
+            check(again["folder"], "A keeps its own folder")
             check(again["theme"] == "dark", f"B's theme stays on B once settings sync is off there: {again['theme']}")
             check("https://example.org/from-b-container" in again["shared"]["tabs"], f"A's linked container gets B's tab: {again['shared']}")
             check("lima_b_sid" in again["shared"]["cookies"], f"A's linked container gets B's sign-in: {again['shared']}")
@@ -336,8 +347,8 @@ def main(app):
             relay.terminate()
     if problems:
         raise SystemExit("sync everything:\n  " + "\n  ".join(problems))
-    print("sync everything: the sidebar's folders and pinned tabs, Essentials, rules, settings, habits, containers and a linked container's tab and sign-in "
-          "went between two Macs through the relay, sealed; no other cookies or security settings; switches and removals held")
+    print("sync everything: settings, habits, containers and a linked container's tab and sign-in went between two Macs through the relay, "
+          "sealed; the main Space (pinned tabs, folders, Shelf, rules), other cookies and security settings stayed on each Mac; switches held")
 
 
 if __name__ == "__main__":
