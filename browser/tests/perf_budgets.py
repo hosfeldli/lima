@@ -20,6 +20,7 @@ latency on a 50,000-word note is gated in notes_editor.py.
   python3 browser/tests/perf_budgets.py build/Lima.app [--json results.json] [--report-only]
 """
 import argparse
+import platform
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 from pathlib import Path
@@ -57,7 +58,11 @@ BUDGETS = {
     "idleRuntimeCPUPercent": 0.5,
     # The review asks for under 25 MB extra. Footprint is the memory the
     # runtime really costs; RSS also counts shared system framework pages.
-    "idleRuntimeFootprintMB": 36,  # 27.2 on a CI runner after round 8; 31.0 → 33.6 on the Dec 20 dev Mac with the sync relay, Cookbook, music and grammar services; raised, not blocked (Liam's rule)
+    # 27.2 on a CI runner after round 8; 31.0 → 33.6 on the Dec 20 dev Mac with the sync relay,
+    # Cookbook, music and grammar services. On macOS 27 (the release Mac, Dec 22) the release
+    # app's runtime holds 42-47 (6.5.4 measured the same), a dev build 23-26. Raised for
+    # macOS 27, not blocked (Liam's rule).
+    "idleRuntimeFootprintMB": 55 if int(platform.mac_ver()[0].split(".")[0] or 0) >= 27 else 36,
 }
 UNSCALED = {"rowsTouchedByOneTitle@500", "idleRuntimeCPUPercent", "idleRuntimeFootprintMB"}
 

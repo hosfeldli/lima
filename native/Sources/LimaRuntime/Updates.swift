@@ -894,6 +894,32 @@ enum LaunchServices {
         return data
     }
 
+    /// Runs the tool and hands each line of its output to `line` as it
+    /// arrives, so a large output is never held whole.
+    private static func lines(_ arguments: [String], _ line: (Substring) -> Void) {
+        guard FileManager.default.isExecutableFile(atPath: tool) else { return }
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: tool)
+        process.arguments = arguments
+        let pipe = Pipe()
+        process.standardOutput = pipe
+        process.standardError = FileHandle.nullDevice
+        do { try process.run() } catch { return }
+        let handle = pipe.fileHandleForReading
+        var pending = Data()
+        while let chunk = try? handle.read(upToCount: 1 << 16), !chunk.isEmpty {
+            pending.append(chunk)
+            var start = pending.startIndex
+            while let newline = pending[start...].firstIndex(of: 0x0A) {
+                line(Substring(String(decoding: pending[start..<newline], as: UTF8.self)))
+                start = pending.index(after: newline)
+            }
+            pending = Data(pending[start...])
+        }
+        if !pending.isEmpty { line(Substring(String(decoding: pending, as: UTF8.self))) }
+        process.waitUntilExit()
+    }
+
     static func forget(_ apps: [URL]) { for app in apps { _ = run(["-u", app.path]) } }
     static func register(_ app: URL) { _ = run(["-f", app.path]) }
 
@@ -901,7 +927,8 @@ enum LaunchServices {
     static func registered(_ identifier: String) -> [String] {
         var paths: [String] = []
         var path: String?
-        for line in String(decoding: run(["-dump"]), as: UTF8.self).split(separator: "\n") {
+        // The dump is tens of megabytes on a Mac with many apps: read it a line at a time.
+        lines(["-dump"]) { line in
             if line.hasPrefix("path:") {
                 path = line.dropFirst(5).trimmingCharacters(in: .whitespaces)
                     .replacingOccurrences(of: #" \(0x[0-9a-f]+\)$"#, with: "", options: .regularExpression)

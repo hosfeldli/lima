@@ -499,3 +499,11 @@ func developerIDAppMatchesOnlyItsOwnTeam() throws {
     let feed = try JSONDecoder().decode(UpdateFeed.self, from: data)
     #expect(feed.rolloutHours == 24 && feed.chunks?.base.hasSuffix("/chunks") == true && feed.chunks?.manifest.hasSuffix("manifest.json") == true)
 }
+
+@Test func registeredCopiesAreReadFromTheDumpALineAtATime() {
+    // The dump is tens of megabytes on a Mac with many apps; it's read in
+    // chunks, so a line split across two reads must still match.
+    let finder = LaunchServices.registered("com.apple.finder")
+    #expect(finder.contains("/System/Library/CoreServices/Finder.app"))
+    #expect(LaunchServices.registered("dev.lima.no-such-app").isEmpty)
+}
