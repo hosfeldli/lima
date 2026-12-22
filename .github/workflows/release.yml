@@ -6,15 +6,17 @@ run-name: Lima ${{ inputs.tag }}${{ inputs.publish && ' (publish)' || ' (stage)'
 #   assemble  no signing keys (only the Safe Browsing API key, which ships
 #             in the app): tests, then a release-shaped app signed ad hoc and
 #             tested; uploads it with the digest of its checksums
-#   sign      signing keys from GCP Secret Manager through OIDC, on the
-#             disposable runner only; checks the digest, re-signs, notarizes
-#             and signs the feed; never launches the app
+#   sign      signing keys from GCP Secret Manager through OIDC, in a
+#             temporary keychain that the job deletes; checks the digest,
+#             re-signs, notarizes and signs the feed; never launches the app
 #   launch    no keys: checks the signed build's digest, opens it and
 #             installs it over the previous release
 #   stage     bucket access, no signing keys, doesn't run the app: draft
 #             release, private archive, versioned downloads
 # Staging never changes what installs see; publishing is a separate job
 # behind its own approval and needs no signing keys.
+# The macOS jobs run on the release Mac (a self-hosted runner labelled
+# lima-release, docs/RELEASING.md) unless dispatched with runner=github.
 on:
   workflow_dispatch:
     inputs:
@@ -37,6 +39,12 @@ on:
         required: false
         default: false
         type: boolean
+      runner:
+        description: Where the macOS jobs run (the release Mac, or GitHub's hosted macOS)
+        required: false
+        default: release-mac
+        type: choice
+        options: [release-mac, github]
 
 permissions: {}
 
@@ -48,7 +56,7 @@ jobs:
   assemble:
     name: Assemble and test (no keys)
     if: ${{ !inputs.publish_only }}
-    runs-on: macos-15
+    runs-on: ${{ fromJSON(inputs.runner == 'github' && '"macos-15"' || '["self-hosted","macOS","lima-release"]') }}
     timeout-minutes: 90
     # Holds only LIMA_SAFEBROWSING_KEY, which ships inside the app anyway
     # (restricted to the Safe Browsing API): no signing or bucket keys.
@@ -117,7 +125,7 @@ jobs:
   sign:
     name: Sign and notarize (never launches the app)
     needs: assemble
-    runs-on: macos-15
+    runs-on: ${{ fromJSON(inputs.runner == 'github' && '"macos-15"' || '["self-hosted","macOS","lima-release"]') }}
     timeout-minutes: 75
     environment: release
     permissions:
@@ -179,7 +187,7 @@ jobs:
   launch:
     name: Launch check on the signed build (no keys)
     needs: sign
-    runs-on: macos-15
+    runs-on: ${{ fromJSON(inputs.runner == 'github' && '"macos-15"' || '["self-hosted","macOS","lima-release"]') }}
     timeout-minutes: 30
     permissions:
       contents: read
@@ -212,7 +220,7 @@ jobs:
   stage:
     name: Stage (draft release, archive, versioned downloads)
     needs: [assemble, sign, launch]
-    runs-on: macos-15
+    runs-on: ${{ fromJSON(inputs.runner == 'github' && '"macos-15"' || '["self-hosted","macOS","lima-release"]') }}
     timeout-minutes: 20
     environment: release-stage
     permissions:
@@ -265,7 +273,7 @@ jobs:
     needs: stage
     # Runs after a successful stage, or alone to resume a staged draft.
     if: ${{ !cancelled() && inputs.publish && (needs.stage.result == 'success' || (inputs.publish_only && needs.stage.result == 'skipped')) }}
-    runs-on: macos-15
+    runs-on: ${{ fromJSON(inputs.runner == 'github' && '"macos-15"' || '["self-hosted","macOS","lima-release"]') }}
     timeout-minutes: 20
     environment: release-publish
     permissions:

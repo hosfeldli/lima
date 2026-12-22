@@ -413,7 +413,7 @@ runs the smoke test in CI and installs the signed build over the current public 
 
 ### Repository settings (public since 2026-11-21)
 
-The repo is public, so standard GitHub-hosted runners, macOS included, cost no Actions minutes. Commits
+The repo is public, so standard GitHub-hosted runners, macOS included, cost no Actions minutes (Release's macOS jobs now run on [the release Mac](#the-release-mac)). Commits
 made from this checkout use the GitHub noreply address (repo-local `user.email`). Commits from before the
 switch keep the original address.
 
@@ -428,6 +428,26 @@ switch keep the original address.
 
 The remaining controls are unchanged: preflight refuses tags that aren't annotated, don't match `VERSION`
 or aren't on `origin/main`, and publishing needs the explicit `publish` input.
+
+## The release Mac
+
+GitHub's hosted macOS runners went hours without picking up a job on 2026-12-22, so Release's macOS jobs
+(assemble, sign, launch, stage, publish) run on a self-hosted runner instead: an M1 MacBook Air that stays on,
+registered as `lima-air` with the label `lima-release`. Dispatch with `-f runner=github` to use GitHub's
+`macos-15` instead; the failure report still runs on `ubuntu-24.04`.
+
+- **Runner:** `~/actions-runner`, installed as a LaunchAgent (`./svc.sh install && ./svc.sh start`), so it runs
+  while the account is signed in. `./svc.sh status` checks it, `./svc.sh stop` pauses it. One job at a time.
+  To register it again: `gh api -X POST repos/hosfeldli/lima/actions/runners/registration-token --jq .token`,
+  then `./config.sh --url https://github.com/hosfeldli/lima --token <token> --labels lima-release --name lima-air --work _work --replace`.
+- **Staying on:** `sudo pmset -a disablesleep 1` (sleep is off even with the lid closed). Keep it on power.
+  After a restart the runner waits for the account to sign in.
+- **Keys:** the same as on a hosted runner. The sign job fetches them through OIDC into a temporary keychain
+  in `RUNNER_TEMP`, and `ci_signing.sh cleanup` deletes it whatever happens. Nothing is kept in the login keychain.
+  The jobs that launch the app hold no keys and run after cleanup.
+- **Only Release uses the label.** Nothing a pull request starts may use `self-hosted` or `lima-release`: a
+  self-hosted runner on a public repo would run that code on the Mac. Workflows from outside contributors need
+  approval (repository → Settings → Actions → *Require approval for all external contributors*).
 
 ## Rehearsing locally
 

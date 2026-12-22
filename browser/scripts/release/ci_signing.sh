@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Disposable signing material on a GitHub-hosted release runner.
+# Disposable signing material on a release runner (the release Mac or GitHub-hosted macOS).
 #
 #   ci_signing.sh prepare   fetch secrets from GCP Secret Manager (via OIDC),
 #                           build a temporary keychain, prove the pinned certificate
