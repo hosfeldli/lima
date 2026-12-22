@@ -29,4 +29,6 @@ while IFS=$'\t' read -r id url; do
   else rm -f "$out.part"; failed=$((failed + 1)); echo "$code $url" >&2; fi
   sleep 2
 done < <(node -e 'for (const r of JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).recipes) console.log(`${r.id}\t${r.url}`)' "$MANIFEST")
-echo "recipe corpus: $fetched fetched, $failed failed, $(ls "$CACHE" | grep -c '\.html$') cached in $CACHE"
+cached=0
+for page in "$CACHE"/*.html; do [ -e "$page" ] && cached=$((cached + 1)); done
+echo "recipe corpus: $fetched fetched, $failed failed, $cached cached in $CACHE"
