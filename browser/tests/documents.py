@@ -384,8 +384,11 @@ def main(app, screenshots=None):
     info = plistlib.loads((app / "Contents/Info.plist").read_bytes())
     viewer_types = [row for row in info.get("CFBundleDocumentTypes", []) if str(row.get("CFBundleTypeName", "")).startswith("Lima document viewer")]
     utis = {uti for row in viewer_types for uti in row.get("LSItemContentTypes", [])}
-    check(len(viewer_types) >= 9 and all(row.get("LSHandlerRank") == "Alternate" and row.get("CFBundleTypeRole") in ("Viewer", "Editor") for row in viewer_types)
-          and any(row.get("CFBundleTypeRole") == "Editor" and "net.daringfireball.markdown" in row.get("LSItemContentTypes", []) for row in viewer_types)
+    # Viewer only: an Editor kind makes AppKit try an untitled document at
+    # launch, and its error alert stalls startup (document_types.py).
+    check(all(row.get("CFBundleTypeRole") == "Viewer" for row in info.get("CFBundleDocumentTypes", [])),
+          "Info.plist has an Editor document type, which stalls Lima's first launch", info.get("CFBundleDocumentTypes", []))
+    check(len(viewer_types) >= 9 and all(row.get("LSHandlerRank") == "Alternate" for row in viewer_types)
           and {"org.openxmlformats.wordprocessingml.document", "org.openxmlformats.spreadsheetml.sheet", "net.daringfireball.markdown",
                "org.idpf.epub-container", "public.heic", "public.zip-archive", "com.apple.iwork.keynote.sffkey"} <= utis,
           "Info.plist doesn't register the viewers for Open With", viewer_types)

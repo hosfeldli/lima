@@ -1,8 +1,15 @@
 #!/usr/bin/env python3
 """Register the files Lima's document viewers show, so Finder's Open With
 lists Lima for them. Lima is an Alternate handler: it's offered, never made the default app for
-a kind of file. It's an Editor for the kinds it can save (Markdown, plain
-text, code, CSV and TSV) and a Viewer for the rest.
+a kind of file.
+
+Every kind is a Viewer, even the ones Lima can save (Markdown, plain text,
+code, CSV and TSV): Lima saves them itself, not through AppKit's documents.
+An Editor kind with no NSDocumentClass makes AppKit try to create an
+untitled document when Lima opens without a window to restore (the first
+launch after an update or a move). That fails, and its "No document could
+be created" alert holds Lima's startup in a modal loop, off screen, with no
+window.
 
     document_types.py Lima.app/Contents/Info.plist
 
@@ -40,14 +47,12 @@ EXTENSIONS = ["md", "markdown", "mdown", "mkd", "ts", "tsx", "jsx", "mjs", "cjs"
               "cfg", "conf", "env", "gradle", "properties", "lock", "vue", "svelte", "astro", "dart", "ex", "exs", "zig", "tf", "proto",
               "graphql", "log", "txt", "text", "rst", "adoc", "org", "tex", "srt", "vtt", "jl", "nix", "jsonc", "json5", "jsonl", "ndjson"]
 
-# Kinds Lima can save as well as show.
-EDITORS = {"Table", "Markdown", "Plain text", "Source code"}
 
 
 def entries():
-    rows = [{"CFBundleTypeName": f"{NAME}: {label}", "CFBundleTypeRole": "Editor" if label in EDITORS else "Viewer", "LSHandlerRank": "Alternate",
+    rows = [{"CFBundleTypeName": f"{NAME}: {label}", "CFBundleTypeRole": "Viewer", "LSHandlerRank": "Alternate",
              "LSItemContentTypes": utis} for label, utis in TYPES]
-    rows.append({"CFBundleTypeName": f"{NAME}: other text", "CFBundleTypeRole": "Editor", "LSHandlerRank": "Alternate",
+    rows.append({"CFBundleTypeName": f"{NAME}: other text", "CFBundleTypeRole": "Viewer", "LSHandlerRank": "Alternate",
                  "CFBundleTypeExtensions": EXTENSIONS})
     return rows
 
