@@ -163,11 +163,6 @@ jobs:
           workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
           service_account: ${{ vars.GCP_RELEASE_SERVICE_ACCOUNT }}
       - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3
-      # dmgbuild (the installer DMG) needs Python 3.10 or later; the release
-      # Mac has only Apple's 3.9.
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.12"
       - name: Prepare ephemeral signing
         run: browser/scripts/release/ci_signing.sh prepare
       - name: Sign, notarize, package and sign the feed

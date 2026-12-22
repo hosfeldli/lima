@@ -330,7 +330,15 @@ cmd_build() {
 build_dmg() {
   local app="$1" dmg="$2" work
   work="$(mktemp -d)"
-  python3 -m venv "$work/venv"
+  # dmgbuild needs Python 3.10 or later; Apple's python3 is 3.9.
+  local python=""
+  for candidate in python3.13 python3.12 python3.11 python3.10 python3; do
+    if command -v "$candidate" >/dev/null && "$candidate" -c 'import sys; sys.exit(sys.version_info < (3, 10))' 2>/dev/null; then
+      python="$candidate"; break
+    fi
+  done
+  [[ -n "$python" ]] || fail "the DMG tools need Python 3.10 or later"
+  "$python" -m venv "$work/venv"
   "$work/venv/bin/pip" install --quiet --disable-pip-version-check --no-deps --require-hashes \
     -r "$SCRIPTS/release/dmg-requirements.txt" || fail "couldn't install the pinned DMG tools"
   tiffutil -cathidpicheck "$ROOT/browser/branding/dmg/background.png" "$ROOT/browser/branding/dmg/background@2x.png" \
