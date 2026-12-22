@@ -67,12 +67,26 @@ struct IsolationTests {
         #expect(result["ok"]?.boolValue == true)
     }
 
+    @Test func onlyTheWarmUpJobMayWriteVisionsCache() {
+        // Every Vision job reads the compiled models; only "vision.warm",
+        // which reads no file, may write them, and no other job grows a file.
+        let reading = IsolatedWorker.profile(.vision, codeDirectory: "/code", visionHome: "/cache")
+        let warming = IsolatedWorker.profile(.visionCache, codeDirectory: "/code", visionHome: "/cache")
+        #expect(reading.contains(#"(allow file-read* (subpath "/cache"))"#))
+        #expect(!reading.contains("file-write"))
+        #expect(warming.contains(#"(allow file-read* file-write* (subpath "/cache"))"#))
+        #expect(!IsolatedWorker.profile(.strict, codeDirectory: "/code", visionHome: "/cache").contains("/cache"))
+        #expect(IsolatedJobs.job("vision.warm")?.profile == .visionCache && IsolatedJobs.job("vision.warm")?.readsInput == false)
+        #expect(IsolatedJobs.job("image.ocr")?.profile == .vision && IsolatedJobs.job("image.text")?.profile == .vision)
+    }
+
     @Test(.enabled(if: helperBuilt)) func theHelperReadsTextOnTheCPUAsAnIntelMacOrABuildMachineWould() async throws {
         // Vision's CPU path (no usable GPU or Neural Engine) needs a temporary
         // folder that's yours; the helper's used to be /private/var/empty, so
         // it read nothing there.
         let png = Self.textPNG("Hello isolation 42")
         guard ((try? CaptureService.recognizeInProcess(png: png, cpuOnly: true)) ?? []).isEmpty == false else { return }
+        _ = await VisionCache.shared.warm()
         let root = URL(fileURLWithPath: NSTemporaryDirectory())
         let folders = { Set((try? FileManager.default.contentsOfDirectory(atPath: root.path))?.filter { $0.hasPrefix("lima-isolate.") } ?? []) }
         let before = folders()

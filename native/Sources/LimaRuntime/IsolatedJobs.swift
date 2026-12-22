@@ -29,6 +29,12 @@ enum IsolatedJobs {
         case "image.png": Job(profile: .media) { data, args in try imagePNG(data, maxSide: args["maxSide"]?.intValue ?? 4096) }
         case "image.ocr": Job(profile: .vision) { data, args in try JSONValue.from(try CaptureService.recognizeInProcess(png: data, cpuOnly: args["cpu"]?.boolValue == true)) }
         case "image.text": Job(profile: .vision) { data, _ in try JSONValue.from(try TextExtraction.extractInProcess(png: data)) }
+        // Fills Vision's model cache (`VisionCache`): its own picture, no input.
+        case "vision.warm": Job(profile: .visionCache, readsInput: false) { _, _ in
+            let png = try Isolated.warmPicture()
+            let lines = try CaptureService.recognizeInProcess(png: png).count + CaptureService.recognizeInProcess(png: png, cpuOnly: true).count
+            return .object(["lines": .number(Double(lines))])
+        }
         case "pdf.text": Job { data, _ in
             guard let document = PDFDocument(data: data) else { throw Failure("macOS couldn't read this PDF.") }
             return .object(["text": .string(String((document.string ?? "").prefix(2_000_000))), "pages": .number(Double(document.pageCount))])
@@ -223,6 +229,27 @@ extension Isolated {
                                           limits: .init(seconds: 20, memoryBytes: 1_200_000_000)),
               let base64 = result["png"]?.stringValue, let png = Data(base64Encoded: base64) else { return nil }
         return (png, result["width"]?.doubleValue ?? 320, result["height"]?.doubleValue ?? 240)
+    }
+
+    /// A line of black text on white, drawn with Core Text (no window server).
+    static func warmPicture() throws -> Data {
+        let width = 520, height = 120
+        guard let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+                                      space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)
+        else { throw IsolatedJobs.Failure("couldn't draw") }
+        context.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1))
+        context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        let font = CTFontCreateUIFontForLanguage(.system, 34, nil) ?? CTFontCreateWithName("Helvetica" as CFString, 34, nil)
+        let text = NSAttributedString(string: "Lima reads text 42", attributes: [.init(kCTFontAttributeName as String): font,
+                                                                                .init(kCTForegroundColorAttributeName as String): CGColor(red: 0, green: 0, blue: 0, alpha: 1)])
+        context.textPosition = CGPoint(x: 16, y: 40)
+        CTLineDraw(CTLineCreateWithAttributedString(text), context)
+        guard let image = context.makeImage() else { throw IsolatedJobs.Failure("couldn't draw") }
+        let png = NSMutableData()
+        guard let destination = CGImageDestinationCreateWithData(png, UTType.png.identifier as CFString, 1, nil) else { throw IsolatedJobs.Failure("couldn't encode") }
+        CGImageDestinationAddImage(destination, image, nil)
+        guard CGImageDestinationFinalize(destination) else { throw IsolatedJobs.Failure("couldn't encode") }
+        return png as Data
     }
 
     static func ocr(_ png: Data) async throws -> [OCRLine] {

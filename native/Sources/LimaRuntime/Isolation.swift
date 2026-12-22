@@ -36,10 +36,23 @@ public enum IsolatedWorker {
     /// macOS's libraries and fonts; `vision` adds the GPU (any accelerator) and Neural Engine
     /// that macOS text recognition needs; `media` adds the GPU and macOS's
     /// own sandboxed video decoder, which HEIC pictures need (still no
-    /// network or user files).
-    public enum Profile: String, Sendable { case strict, vision, media }
+    /// network or user files). `visionCache` is `vision` that may also fill
+    /// Vision's model cache (see `VisionCache`); only the warm-up job, which
+    /// reads no input, uses it.
+    public enum Profile: String, Sendable { case strict, vision, visionCache, media }
 
-    static func profile(_ kind: Profile, codeDirectory: String, temporary: String? = nil) -> String {
+    /// Vision since macOS 27 compiles its text-recognition models into
+    /// `~/Library/Caches/<bundle identifier>/com.apple.e5rt.e5bundlecache`
+    /// and fails ("nilError") when it can't read them. That one folder is
+    /// readable by every Vision job and writable only by the warm-up job.
+    static var visionCacheFolder: String? {
+        guard let entry = getpwuid(getuid()), let directory = entry.pointee.pw_dir else { return nil }
+        let name = Bundle.main.bundleIdentifier ?? ProcessInfo.processInfo.processName
+        return URL(fileURLWithPath: String(cString: directory)).appendingPathComponent("Library/Caches")
+            .appendingPathComponent(name).appendingPathComponent("com.apple.e5rt.e5bundlecache").path
+    }
+
+    static func profile(_ kind: Profile, codeDirectory: String, temporary: String? = nil, visionHome: String? = nil) -> String {
         func quoted(_ path: String) -> String {
             "\"" + path.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"") + "\""
         }
@@ -80,13 +93,27 @@ public enum IsolatedWorker {
 
             """
         }
-        if kind == .vision {
+        if kind == .vision || kind == .visionCache {
+            if let visionHome {
+                rules += kind == .visionCache ? """
+                (allow file-read* file-write* (subpath \(quoted(visionHome))))
+                (allow file-issue-extension (subpath \(quoted(visionHome))))
+
+                """ : """
+                (allow file-read* (subpath \(quoted(visionHome))))
+
+                """
+            }
             rules += graphics + """
             (allow iokit-open-user-client (iokit-user-client-class "IOSurfaceRootUserClient" "AGXDeviceUserClient"
               "H1xANELoadBalancerDirectPathClient" "IOSurfaceAcceleratorClient"))
             (allow mach-lookup (global-name "com.apple.appleneuralengine") (global-name "com.apple.bsd.dirhelper")
               (global-name "com.apple.MTLCompilerService") (xpc-service-name "com.apple.MTLCompilerService"))
             (allow file-read* (regex #"^/private/var/folders/[^/]+/[^/]+/C/com\\.apple\\.metal/"))
+            ; Metal (Vision's image crops, since macOS 27) checks the folders
+            ; on the way to its per-app cache: their metadata, not contents.
+            (allow file-read-metadata (literal "/var") (literal "/private") (literal "/private/var") (literal "/private/var/folders")
+              (regex #"^/private/var/folders/[^/]+(/[^/]+(/C(/.*)?)?)?$"))
 
             """
         }
@@ -108,7 +135,8 @@ public enum IsolatedWorker {
         }
         signal(SIGXFSZ, SIG_IGN)
         limit(RLIMIT_CORE, 0)
-        limit(RLIMIT_FSIZE, 0)
+        // No file can grow, except Vision's cache for the warm-up job.
+        if kind != .visionCache { limit(RLIMIT_FSIZE, 0) }
         limit(RLIMIT_NOFILE, 256)
         limit(RLIMIT_CPU, rlim_t(limits.seconds.rounded(.up)) + 5)
         let code = (Bundle.main.executableURL ?? URL(fileURLWithPath: CommandLine.arguments[0])).resolvingSymlinksInPath().deletingLastPathComponent().path
@@ -125,8 +153,15 @@ public enum IsolatedWorker {
             temporaryFolder = folder
             setenv("TMPDIR", folder + "/", 1)
         }
+        // Vision's model cache, made now and matched by its real path.
+        var visionHome: String?
+        if kind == .vision || kind == .visionCache, let folder = visionCacheFolder {
+            try? FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+            var real = [CChar](repeating: 0, count: Int(PATH_MAX))
+            if realpath(folder, &real) != nil { visionHome = String(cString: real) }
+        }
         var error: UnsafeMutablePointer<CChar>?
-        guard sandbox_init(profile(kind, codeDirectory: code, temporary: temporaryFolder), 0, &error) == 0 else {
+        guard sandbox_init(profile(kind, codeDirectory: code, temporary: temporaryFolder, visionHome: visionHome), 0, &error) == 0 else {
             let message = error.map { String(cString: $0) } ?? "sandbox refused"
             if let error { sandbox_free_error(error) }
             return message
@@ -191,7 +226,7 @@ public enum IsolatedWorker {
             switch arguments[index] {
             case "--path": path = value
             case "--args": args = (try? JSONDecoder().decode(JSONValue.self, from: Data(value.utf8))) ?? args
-            case "--seconds": limits.seconds = min(120, max(1, Double(value) ?? limits.seconds))
+            case "--seconds": limits.seconds = min(600, max(1, Double(value) ?? limits.seconds))
             case "--memory-mb": limits.memoryBytes = UInt64(min(4096, max(64, Int(value) ?? 1500))) * 1_000_000
             default: break
             }
@@ -266,9 +301,19 @@ public enum Isolated {
         return candidates.first { fm.isExecutableFile(atPath: $0.path) }
     }
 
-    /// Runs `job` on bytes (passed through a pipe).
+    /// Runs `job` on bytes (passed through a pipe). A Vision job that fails
+    /// before Vision's cache is filled for this macOS fills it and tries again.
     public static func run(_ job: String, data: Data, args: JSONValue = .object([:]),
                            limits: IsolatedWorker.Limits = .init()) async throws -> JSONValue {
+        do {
+            return try await runOnce(job, data: data, args: args, limits: limits)
+        } catch let failure as Failure {
+            guard case .failed = failure, IsolatedJobs.job(job)?.profile == .vision, await VisionCache.shared.warm() else { throw failure }
+            return try await runOnce(job, data: data, args: args, limits: limits)
+        }
+    }
+
+    private static func runOnce(_ job: String, data: Data, args: JSONValue, limits: IsolatedWorker.Limits) async throws -> JSONValue {
         let pipe = Pipe()
         let writer = pipe.fileHandleForWriting
         // Blocking writes stay off Swift's shared task threads.
@@ -370,6 +415,42 @@ public enum Isolated {
 }
 
 private final class HelperToken {}
+
+/// Vision's model cache for the helper (see `IsolatedWorker.visionCacheFolder`).
+/// Filled once per macOS version by "vision.warm", which recognizes a
+/// picture of its own and never sees a file: about a minute on an M1 the
+/// first time, then every Vision job reads the cache in a fraction of a second.
+actor VisionCache {
+    static let shared = VisionCache()
+
+    /// Where the runtime notes the macOS it filled the cache for: `~/Library/Caches/Lima/vision`.
+    nonisolated static let home: URL? = {
+        guard let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first else { return nil }
+        let folder = caches.appendingPathComponent("Lima/vision", isDirectory: true)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        return FileManager.default.fileExists(atPath: folder.path) ? folder.resolvingSymlinksInPath() : nil
+    }()
+
+    private var warming: Task<Bool, Never>?
+
+    /// Fills the cache unless it was filled for this macOS; true when it did now.
+    func warm() async -> Bool {
+        if let warming { return await warming.value }
+        guard let home = Self.home else { return false }
+        let marker = home.appendingPathComponent("warmed")
+        let system = ProcessInfo.processInfo.operatingSystemVersionString
+        if (try? String(contentsOf: marker, encoding: .utf8)) == system { return false }
+        let task = Task<Bool, Never> {
+            guard (try? await Isolated.run("vision.warm", data: Data(), limits: .init(seconds: 600, memoryBytes: 3_000_000_000))) != nil else { return false }
+            try? Data(system.utf8).write(to: marker, options: .atomic)
+            return true
+        }
+        warming = task
+        let warmed = await task.value
+        warming = nil
+        return warmed
+    }
+}
 
 extension Isolated.Failure {
     var bridge: BridgeError { BridgeError(.badRequest, description) }

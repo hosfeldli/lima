@@ -230,9 +230,12 @@ private func picture(of text: String) -> Data {
     return rep.representation(using: .png, properties: [:])!
 }
 
-@Test(.timeLimit(.minutes(1))) func recallReadsTextInPicturesOnlyWhenTheGateIsOpenAndTheBrowserAllows() async throws {
+// Since macOS 27 Vision compiles its models on first use (about a minute on
+// an M1, once per macOS), here and in the helper (`VisionCache`).
+@Test(.timeLimit(.minutes(5))) func recallReadsTextInPicturesOnlyWhenTheGateIsOpenAndTheBrowserAllows() async throws {
     // Build machines may have no text models; there's nothing to read then.
     guard !((try? CaptureService.recognizeInProcess(png: picture(of: "QUARTERLY MANGO"))) ?? []).isEmpty else { return }
+    _ = await VisionCache.shared.warm()
     final class Switch: @unchecked Sendable { var open = false }
     let gate = Switch()
     let (recall, _, dir) = try openStore(gate: RecallGate { gate.open }, embedder: TopicEmbedder())
