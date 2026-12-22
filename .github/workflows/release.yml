@@ -157,6 +157,10 @@ jobs:
         run: |
           [[ "$(shasum -a 256 "dist/$TAG-assembled/SHA256SUMS" | cut -d' ' -f1)" == "$LIMA_ASSEMBLED_SHA256" ]]
           (cd "dist/$TAG-assembled" && shasum -a 256 -c SHA256SUMS)
+      # On the release Mac, gcloud's sign-in stays in this job's temporary
+      # folder instead of the Mac user's own ~/.config/gcloud.
+      - name: Keep gcloud's sign-in in the job's own folder
+        run: echo "CLOUDSDK_CONFIG=$RUNNER_TEMP/gcloud" >> "$GITHUB_ENV"
       - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
         with:
           project_id: ${{ vars.GCP_PROJECT_ID }}
@@ -259,6 +263,10 @@ jobs:
           (cd "dist/$TAG-assembled" && shasum -a 256 -c SHA256SUMS)
           symbols="dist/$TAG-assembled/Lima-${TAG#v}-symbols.zip"
           if [[ -f "$symbols" ]]; then mkdir -p "dist/$TAG-symbols" && cp "$symbols" "dist/$TAG-symbols/"; fi
+      # On the release Mac, gcloud's sign-in stays in this job's temporary
+      # folder instead of the Mac user's own ~/.config/gcloud.
+      - name: Keep gcloud's sign-in in the job's own folder
+        run: echo "CLOUDSDK_CONFIG=$RUNNER_TEMP/gcloud" >> "$GITHUB_ENV"
       - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
         with:
           project_id: ${{ vars.GCP_PROJECT_ID }}
@@ -290,6 +298,10 @@ jobs:
           persist-credentials: false
       - name: Ignore the credentials file the auth action writes
         run: echo 'gha-creds-*.json' >> .git/info/exclude
+      # On the release Mac, gcloud's sign-in stays in this job's temporary
+      # folder instead of the Mac user's own ~/.config/gcloud.
+      - name: Keep gcloud's sign-in in the job's own folder
+        run: echo "CLOUDSDK_CONFIG=$RUNNER_TEMP/gcloud" >> "$GITHUB_ENV"
       - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
         with:
           project_id: ${{ vars.GCP_PROJECT_ID }}
