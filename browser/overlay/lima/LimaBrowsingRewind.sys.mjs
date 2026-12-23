@@ -1306,14 +1306,15 @@ export const LimaTabCleanup = {
 
   /** Clear All: closes every temporary tab and group in this window, loaded,
    * playing, downloading or not. Only the tab you're looking at (with the
-   * rest of its split view) and tabs in a live camera, microphone or
-   * screen-sharing call stay. Essentials, pinned tabs and folders aren't
+   * rest of its split view) and tabs in a camera, microphone or
+   * screen-sharing call stay, live or in the ten minutes after one (a call
+   * that dropped is often reconnecting). Essentials, pinned tabs and folders aren't
    * temporary. Undo reopens everything, in its groups. */
   async clear(win) {
     const current = win.gBrowser.selectedTab;
     const visible = new Set([current]);
     if (current?.group?.hasAttribute("split-view-group")) for (const tab of contents(current.group)) visible.add(tab);
-    const inCall = tab => copiesOf(tab).some(copy => callProtection(copy) === "active");
+    const inCall = tab => copiesOf(tab).some(copy => !!callProtection(copy));
     // Settings → Tabs → Advanced: pages you've typed into can stay too (off
     // to start; Undo brings back what you typed either way).
     const keepTyped = Services.prefs.getBoolPref(KEEP_TYPED_PREF, false);

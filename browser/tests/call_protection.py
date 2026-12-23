@@ -125,6 +125,9 @@ run(async () => {
     assert(!gBrowser.discardBrowser(tab), "The recently stopped call was discarded");
     const action = await LimaTabCleanup.apply(window, [{ tabId: tabId(tab), url, action: "close" }]);
     assert(!action.closed && !tab.closing, "Cleanup ignored the grace period");
+    const swept = await LimaTabCleanup.clear(window);
+    assert(tab.isConnected && !tab.closing, "Clear All closed a call in its grace period");
+    if (!tab.hasAttribute("zen-empty-tab")) assert(swept.calls === 1, "Clear All didn't count the recent call as kept");
     assert(callProtection(tab, Date.now() + 9 * 60_000) === "recent", "The grace period expired early");
     assert(callProtection(tab, Date.now() + 10 * 60_000) === null, "The grace period did not expire");
     assert(gBrowser.discardBrowser(tab), "Normal discard did not resume");
