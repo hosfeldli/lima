@@ -361,7 +361,11 @@ export async function renderIndex(app) {
           list.append(row);
           if (summary) rendered.set(entry.id, { row, titleNode, excerptNode, timeNode, summary });
         }
-        if (!rows.length) list.append(el("li", { class: "muted", text: "No notes. Drag a note here." }));
+        // A new Notebook says how to start; an empty folder in a full one is somewhere to drag notes.
+        const anyNotes = tree.folders.some(item => item.notes.length);
+        if (!rows.length) list.append(anyNotes ? el("li", { class: "muted", text: "No notes. Drag a note here." })
+          : el("li", { class: "muted notebook-first" }, "No notes yet. ⌥⌘N writes one, ⌥⌘S saves the page you're on. ",
+            el("button", { type: "button", onclick: () => createNote("classic").catch(error => alert(errorText(error))) }, "New Note")));
         const depth = folder.guid === tree.defaultGuid ? 0 : Math.max(0, (folder.path ?? "").split(" / ").length - 2);
         const heading = el("h3", { draggable: folder.guid === tree.defaultGuid || folder.archived ? null : "true",
           ondragstart: event => event.dataTransfer.setData("text/lima-folder", folder.guid) },
