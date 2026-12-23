@@ -189,8 +189,8 @@ for (let round = 0; round < 8; round++) {
   const metrics = LimaSearchPanel.metrics(window);
   opens.push(metrics.open);
   if (metrics.local !== undefined) locals.push(metrics.local);
-  // Escape clears the query, then closes.
-  for (let i = 0; i < 2; i++) document.getElementById("lima-search-input").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  // Escape closes it.
+  for (let i = 0; i < 1; i++) document.getElementById("lima-search-input").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
   await wait(150);
 }
 return { searchOpenMs: round(percentile(opens, 0.5)), searchFirstResultsMs: locals.length ? round(percentile(locals, 0.5)) : null };

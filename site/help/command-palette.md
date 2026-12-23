@@ -25,7 +25,7 @@ Lima Search shows your results on the left and the one you've selected on the ri
 - **A page from history or a bookmark:** Browsing Rewind's picture of it, where there is one. **Open** or **Open in new tab**.
 - **A command:** what it does and its shortcut. **Run**.
 
-The first button always does what **↩** does. Press **→** to move to the buttons, and **←** or **esc** to come back to the list. **⌘↩** opens the selected page in a new tab and **⌘L** in this tab; **⇧↩** opens it in split view beside this page. **esc** clears what you typed, and a second **esc** closes Lima Search.
+The first button always does what **↩** does. Press **→** to move to the buttons, and **←** or **esc** to come back to the list. **⌘↩** opens the selected page in a new tab and **⌘L** in this tab; **⇧↩** opens it in split view beside this page. **esc** closes Lima Search and leaves the page as it was, as the address field does (with the buttons or a form open, it goes back to the list first). **⌘⌫** clears what you typed.
 
 If nothing matches, Lima Search offers what to try instead: searching the web, searching inside your open tabs (**⌥⌘F**), searching older history and, with [Remember what you read](/help/privacy#remember-what-you-read) on, pages you read, by meaning.
 

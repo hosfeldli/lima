@@ -2790,17 +2790,14 @@ class Panel {
     const text = this.text();
     if (event.key === "Escape") {
       event.preventDefault();
-      // Close what's expanded first, then clear the query, then Search.
+      // Back out of what's open in the panel first (a form, a result's
+      // buttons, a question), then close, as the address field does: the
+      // query isn't cleared first and the page's address is left as it was.
+      // ⌘⌫ clears the field.
       if (this.expanded) this.collapse();
       else if (this.actionsFor) this.leavePreview();
       else if (this.confirming) { this.confirming = null; this.clearStatus(); }
-      else if (input.value) {
-        input.value = "";
-        this.selectedKey = null;
-        this.view = null;
-        this.clearStatus();
-        this.query();
-      } else this.close();
+      else this.close();
     } else if (event.key === "Backspace" && !event.metaKey && caretAtStart && this.target) {
       event.preventDefault();
       this.setTarget(null);

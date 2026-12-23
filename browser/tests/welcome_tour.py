@@ -126,8 +126,7 @@ run(async () => {
   out.tourHidden = document.getElementById("lima-tour")?.hidden === true;
   await type("github");
   out.rows = document.querySelectorAll("#lima-search-results [role=option]").length;
-  // Escape clears the query, then closes Lima Search.
-  press("Escape");
+  // Escape closes Lima Search.
   press("Escape");
   // The tour carries on at the sidebar.
   out.resumed = await until(() => LimaTour.current(window)?.step === "sidebar" && document.getElementById("lima-tour")?.hidden === false);
