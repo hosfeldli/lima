@@ -81,6 +81,12 @@ const done = arguments[arguments.length - 1];
   // its own ⌘K, like the new-tab page, keeps it, as with any browser key.)
   // Like Zen's address field, Lima Search opens on its own at startup on an
   // empty tab (zen.urlbar.open-on-startup); close it first.
+  // From an ordinary tab: first launch shows Welcome in front, a Lima page
+  // with its own ⌘K (ui/app.js).
+  if (gBrowser.currentURI.spec.startsWith("about:lima")) {
+    gBrowser.selectedTab = gBrowser.addTrustedTab("about:blank");
+    await p.wait(300);
+  }
   if (p.open()) { LimaSearchPanel.panelFor(window).close({ restoreFocus: false }); await p.wait(100); }
   Services.focus.clearFocus(window);
   p.shortcut("k", "KeyK", 75);

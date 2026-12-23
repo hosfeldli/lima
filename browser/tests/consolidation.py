@@ -22,7 +22,8 @@ from lima_fixture import Lima
 
 RETIRED = re.compile(r"\b(chat|agents?|workspaces?|spaces?|terminal|studio|dictat\w*|companion|quick ask|ask lima|delegate|orchestrat\w*)\b", re.I)
 # Zen's own wording that legitimately uses these words.
-ALLOWED = re.compile(r"(Move to Space|Workspace|Spaces?)\b.*(Zen|zen)|^Space$", re.I)
+# "Spaces Are Folders and Containers" explains where Spaces went; it opens none.
+ALLOWED = re.compile(r"(Move to Space|Workspace|Spaces?)\b.*(Zen|zen)|^Space$|^spaces Spaces Are Folders and Containers$", re.I)
 
 CHROME = r"""
 const done = arguments[arguments.length - 1];
