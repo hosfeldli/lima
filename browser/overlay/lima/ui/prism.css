@@ -2366,7 +2366,10 @@ label.toggle.browser-setting > input { margin-top: 2px; }
 .settings-pane label.setting-check > span { flex: 1; }
 .settings-pane label.setting-check strong { font-weight: 500; font-size: var(--lima-text-md); }
 /* The switch itself is drawn once, in theme.css. */
-/* Buttons in Settings are the secondary button every page uses. */
+/* Buttons in Settings are visible buttons, not bare text: the secondary
+   button, even where a view asked for ghost. */
+.settings-pane .card button:not(.segmented button):not(.tab-size-presets button):not(.danger) { background: var(--lima-button-fill); border-color: transparent; }
+.settings-pane .card button:not(.segmented button):not(.tab-size-presets button):not(.danger):hover { background: var(--lima-button-fill-hover); }
 .settings-pane .card .policy-links button.ghost:not(.danger) { background: transparent; padding-inline: 6px; color: var(--lima-secondary); text-decoration: underline; text-underline-offset: 3px; }
 .settings-pane .card .policy-links button.ghost:not(.danger):hover { background: var(--lima-state-hover); color: var(--lima-fg); }
 .settings-pane .row { gap: 8px; }

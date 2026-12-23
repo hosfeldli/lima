@@ -112,7 +112,7 @@ export async function renderIntegrations(app, section) {
     location.replace(`about:lima?${next}`);
     return;
   }
-  setPage("Settings", "integrations");
+  setPage("Settings", "settings");
   const storage = el("div");
   const link = (label, url) => el("button", { class: "ghost", onclick: () => bridge.openTab(url) }, label);
   // Support's way to Firefox's and Zen's own settings; everything else opens Lima's.
