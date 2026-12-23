@@ -118,6 +118,9 @@ const routes = [
   [() => params.get("view") === "studio", () => renderRetired(app, "studio")],
   [() => params.get("view") === "audio", () => renderAudio(app)],
   [() => params.get("view") === "integrations", () => renderIntegrations(app, params.get("section"))],
+  // Settings' readable address (about:lima?view=settings&section=about): the
+  // same page at its long-standing address, which decides what it may do.
+  [() => params.get("view") === "settings", () => { params.set("view", "integrations"); location.replace(`about:lima?${params}`); }],
 ];
 
 /** The strip above Lima's own pages, so each is one click from the others.

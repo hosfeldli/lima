@@ -45,7 +45,8 @@ export function syncSettings() {
       if (!records.paired) offRow.hidden = true;
       kinds.replaceChildren(...SYNC_KINDS.map(kind => {
         const on = kind.id === "notebook" ? !!notebook.enabled : records.kinds?.[kind.id] ?? !OFF_BY_DEFAULT.includes(kind.id);
-        const input = el("input", { type: "checkbox", checked: on, disabled: !records.paired, "data-kind": kind.id, onchange: () => setKind(kind.id, input) });
+        // A Notebook synced before it moved here (from Data & Backup) can still be turned off.
+        const input = el("input", { type: "checkbox", checked: on, disabled: !records.paired && !(kind.id === "notebook" && on), "data-kind": kind.id, onchange: () => setKind(kind.id, input) });
         return el("label", { class: "row appearance-checkbox setting-check sync-kind" }, input,
           el("span", {}, el("strong", { text: kind.title }), el("small", { class: "muted", text: kind.detail })));
       }));

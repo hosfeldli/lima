@@ -501,6 +501,13 @@ export class LimaParent extends JSWindowActorParent {
         if (!folder) return null;
         return lazy.LimaBridge.request("mcp.access.arrange", { add: folder.path });
       }
+      // Whether earlier versions left AI conversations, so Settings offers
+      // their export only then.
+      case "legacyConversations": {
+        if (!isSettingsPage(pageSpec) || lazy.PrivateBrowsingUtils.isWindowPrivate(win)) return 0;
+        const status = await lazy.LimaBridge.request("legacy.status").catch(() => null);
+        return Number(status?.conversations) || 0;
+      }
       // Old AI conversations as Markdown, in a folder you choose.
       case "exportConversations": {
         if (!isSettingsPage(pageSpec) || lazy.PrivateBrowsingUtils.isWindowPrivate(win) || win.gBrowser.selectedBrowser !== browser) {

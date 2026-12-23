@@ -26,8 +26,6 @@ const LIMA_SETTINGS = [
     default: 28, choices: [[22, "Compact"], [28, "Balanced"], [34, "Comfortable"]], aliases: ["row height", "compact tabs", "tab size"] },
   { id: "tint-toolbar", title: "Tint the Toolbar to Match the Page", description: "The toolbar takes on the colour at the top of the page",
     section: "appearance", pref: "lima.toolbar.tint", type: "bool", default: true, aliases: ["toolbar color", "tinted toolbar", "theme color", "page color"] },
-  { id: "lazy-rows", title: "Render Large Tab Lists on Demand", description: "Draw rows outside the sidebar only when needed at 80+ tabs",
-    section: "appearance", pref: "lima.sidebar.lazyRows", type: "bool", default: true, aliases: ["lazy rows", "performance"] },
 
   // General
   { id: "continue-where-left-off", title: "Open on the Tab You Were On", description: "When Lima opens, go back to your last tab instead of a new one",

@@ -45,7 +45,8 @@ export class LimaFirefoxPageParent extends JSWindowActorParent {
       case "saved": return lazy.LimaFirefoxPages.openSavedCopy(browser);
       case "search": {
         const { LimaSearchPanel } = ChromeUtils.importESModule("resource://lima/LimaSearchPanel.sys.mjs");
-        if (win === Services.focus.activeWindow || win?.document?.hasFocus()) LimaSearchPanel.open(win, "");
+        // A new tab is already open: what you choose opens in it, as with ⌘L.
+        if (win === Services.focus.activeWindow || win?.document?.hasFocus()) LimaSearchPanel.open(win, "", { mode: "here" });
         return null;
       }
       case "best": {

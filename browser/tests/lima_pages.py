@@ -247,6 +247,7 @@ def main(app):
 
             others = run(OTHERS)
             check(problems, others["newtab"]["start"] and "lima-page-search" in others["newtab"]["buttons"], "the new tab shows Lima's start", others["newtab"])
+            check(problems, others["newtab"].get("hint") == "⌘L", "the new tab, opened with ⌘T, suggests ⌘L (this tab)", others["newtab"])
             check(problems, others["crashed"]["title"] == "This tab crashed", "the crashed tab wears Lima's heading", others["crashed"])
             check(problems, others["restore"]["title"] == "Lima closed unexpectedly", "session restore wears Lima's heading", others["restore"])
             check(problems, others["firefoxView"] == "about:lima?view=rewind", "Firefox View opens Browsing Rewind", others["firefoxView"])

@@ -356,7 +356,8 @@ def appearance(run):
     seen = run.flip("Show folder guides", "lima.sidebar.showGuides", "guides")
     run.check(seen == {"False": False, "True": True}, f"Show folder guides reaches the sidebar ({seen})")
     run.flip("Preview tabs on hover", "browser.tabs.hoverPreview.enabled", on=False, off=True)
-    run.flip("Render large tab trees on demand", "lima.sidebar.lazyRows")
+    # Drawing long tab lists on demand is a hidden preference: no switch here.
+    run.check(not run.content(READY, "Render large tab trees on demand"), "No \"Render large tab trees on demand\" switch in Appearance")
     for value in ("always", "hover"):
         run.set("Tab close buttons", value)
         run.check(run.observe("closeButtons") == value and run.pref("lima.sidebar.closeButtons") == value, f"Tab close buttons → {value}")
@@ -403,6 +404,21 @@ def privacy(run):
     run.check(run.pref("lima.rewind.retentionDays") == 90, "Keep Browsing Rewind for 90 days")
     run.set("Keep pages for", 30)
     run.check(run.pref("lima.rewind.retentionDays") == 30, "Keep Browsing Rewind for 30 days")
+
+
+def settings_address(run):
+    """about:lima?view=settings&section=about is Settings → About Lima; the old address still works."""
+    for address in ("about:lima?view=settings&section=about", "about:lima?view=settings&section=sync", "about:lima?view=integrations&section=help"):
+        run.lima.send("Marionette:SetContext", {"value": "content"})
+        run.lima.send("WebDriver:Navigate", {"url": address})
+        time.sleep(2)
+        shown = run.content("return { url: location.href, pane: document.querySelector('.settings-pane:not([hidden])')?.getAttribute('aria-label') ?? null };")
+        want = "Sync" if address.endswith("sync") else "About Lima"
+        run.check(shown["url"].startswith("about:lima?view=integrations&section=") and shown["pane"] == want, f"{address} opens Settings → {want} ({shown})")
+    # A new profile never had AI conversations: no export for them.
+    run.open("data", "Export Notebook…")
+    legacy = run.content("const b = [...document.querySelectorAll('button')].find(n => n.textContent.startsWith('Export AI conversations')); return { shown: !!b && !b.hidden && b.checkVisibility() };")
+    run.check(not legacy["shown"], f"Export AI conversations shows only when earlier versions left some ({legacy})")
 
 
 def organization(run):
@@ -538,7 +554,7 @@ def main(app):
                 setup = run_script(lima.send, "chrome", SETUP, [base])
                 if setup is not True:
                     raise RuntimeError(f"setup: {setup}")
-                for section in (search, appearance, shortcuts, privacy, organization, notes, browser_settings):
+                for section in (search, appearance, shortcuts, privacy, organization, settings_address, notes, browser_settings):
                     section(run)
                     screenshot(run, section.__name__)
             finally:
