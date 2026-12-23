@@ -276,3 +276,8 @@
 .lima-inspector-actions { display: flex; justify-content: flex-end; gap: 6px; margin-block-start: 8px; }
 .lima-inspector-bundle-total { text-align: end; }
 .lima-inspector-firefox { padding-inline: 2px !important; }
+
+/* Reduce Motion: the disclosure chevron turns at once; nothing travels. */
+@media (prefers-reduced-motion: reduce) {
+  .lima-inspector *, .lima-inspector *::before { transition-property: opacity, color, background-color, border-color, box-shadow !important; }
+}
