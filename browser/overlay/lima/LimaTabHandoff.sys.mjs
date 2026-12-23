@@ -501,7 +501,7 @@ export const LimaTabHandoff = {
     const action = html("button", { class: "lima-viewonly-action", type: "button" });
     const progress = html("span", { class: "lima-viewonly-progress", "aria-hidden": "true" });
     bar.append(glyph, copy, action, progress);
-    const view = { win, browser, edge, bar, title, detail, action };
+    const view = { win, browser, edge, bar, title, detail, action, gap: 0 };
     action.addEventListener("click", () => {
       const tab = view.tab;
       if (!tab || view.phase === "taking") return;
@@ -512,6 +512,18 @@ export const LimaTabHandoff = {
       });
     });
     browser.parentNode.append(edge, bar);
+    // The bar gets its own strip above the page instead of covering its
+    // first lines (a heading, a site's menu): the page steps down while it's
+    // view only and back as it goes live. (Set on the element: Zen's own
+    // rules for a browser's margin win over a sheet's.)
+    // The bar sits under whatever the stack already shows at the top (the
+    // find pill, a page's toolbar), so the gap is measured, not fixed.
+    // The bar settles after the page and its stack lay out (and moves when
+    // the find pill opens), so the gap is fitted now, over the next frames
+    // and each time the bar is drawn.
+    const fit = () => this.fitGap(view);
+    win.requestAnimationFrame(() => { fit(); win.requestAnimationFrame(fit); });
+    win.setTimeout(fit, 400);
     // In: the bar drops a little into place and the edge fades in; under
     // Reduce Motion nothing travels, both crossfade. The edge's parts fade
     // one by one (a fading parent would stop their blur drawing).
@@ -521,7 +533,23 @@ export const LimaTabHandoff = {
     return view;
   },
 
+  /** Moves the page down just far enough that the bar covers none of it. */
+  fitGap(view) {
+    const { browser, bar } = view;
+    if (!bar.isConnected || live.views.get(browser) !== view) return;
+    const barBox = bar.getBoundingClientRect(), page = browser.getBoundingClientRect();
+    if (!barBox.height || !page.height) return;
+    // Where the page would start without its gap, and the gap it needs.
+    const want = Math.max(0, Math.ceil(barBox.bottom + 8 - (page.top - view.gap)));
+    if (Math.abs(want - view.gap) < 2) return;
+    view.gap = want;
+    browser.style.marginBlockStart = `${want}px`;
+  },
+
   drawView(view) {
+    // (A tab just brought to front lays out on the next frame.)
+    this.fitGap(view);
+    view.win.requestAnimationFrame(() => this.fitGap(view));
     const words = viewOnlyWords(view.phase, view.name, view.reason);
     view.title.textContent = words.title;
     view.detail.textContent = words.detail;
@@ -539,6 +567,8 @@ export const LimaTabHandoff = {
     live.views.delete(browser);
     const { win, bar, edge } = view;
     const gone = () => { bar.remove(); edge.remove(); };
+    // The page takes its strip back as the bar fades, not after.
+    view.browser.style.marginBlockStart = "";
     if (!bar.isConnected || win.closed) { gone(); return; }
     // Out: a crossfade (and a short lift without Reduce Motion), so the page is simply live again.
     const frames = reducedMotion(win) ? [{ opacity: 1 }, { opacity: 0 }] : [{ opacity: 1 }, { opacity: 0, transform: "translateY(-4px)" }];

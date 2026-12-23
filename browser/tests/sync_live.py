@@ -422,7 +422,9 @@ const box = edge?.getBoundingClientRect();
 const middle = edge ? [...edge.querySelectorAll("[data-ring]")].some(node => { const r = node.getBoundingClientRect(), x = box.left + box.width / 2, y = box.top + box.height / 2;
   return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom; }) : null;
 return { at: Date.now(), view, edge: !!edge, rings, middleSharp: middle === false, edgePointer: edge ? win.getComputedStyle(edge).pointerEvents : null,
-  barTop: node ? Math.round(node.getBoundingClientRect().top - win.gBrowser.selectedBrowser.getBoundingClientRect().top) : null,
+  // From the top of the page's stack; the page itself starts below the bar.
+  barTop: node ? Math.round(node.getBoundingClientRect().top - win.gBrowser.selectedBrowser.parentNode.getBoundingClientRect().top) : null,
+  pageClear: node ? Math.round(win.gBrowser.selectedBrowser.getBoundingClientRect().top - node.getBoundingClientRect().bottom) : null,
   lock: tabAt(args.url)?.getAttribute("lima-elsewhere") ?? null, actor: live().actor, nudged: live().nudged, log: live().log.slice(-4), timing: live().timing.slice(-3) };
 """
 
@@ -504,7 +506,8 @@ def tabs_in_use(a, b, check, pages, shots=None):
           f"B shows the page view only: In use on A, with Take Over: {held}")
     check(held and held["edge"] and len(held["rings"]) == 12 and all("blur" in ring[1] for ring in held["rings"]) and held["middleSharp"]
           and held["edgePointer"] == "none", f"the page's edges blur in three rings, its middle stays sharp, and the edge never takes clicks: {held}")
-    check(held and held["barTop"] is not None and 0 <= held["barTop"] < 30, f"the bar is across the top of the page: {held}")
+    check(held and held["barTop"] is not None and 0 <= held["barTop"] < 80, f"the bar is across the top of the page: {held}")
+    check(held and held["pageClear"] is not None and held["pageClear"] >= 0, f"the bar covers the page's first lines: {held}")
     if shots:
         shots("held", b)
     before = page_input(b, [("click", "#field"), ("type", "typed on B"), ("type", ""), ("click", "#link")])
