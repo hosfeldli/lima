@@ -226,8 +226,8 @@ export async function renderIntegrations(app, section) {
   const nav = el("nav", { class: "settings-nav", "aria-label": "Settings categories" });
   const empty = el("p", { class: "muted", hidden: true, text: "No settings match your search." });
   // Each pane links to its help page on the website instead of a panel of its own.
-  const HELP = { general: "getting-started", appearance: "tabs-and-folders", browsing: "getting-started", organization: "clear-all-and-cleanup",
-    notes: "notebook", shortcuts: "command-palette", integrations: "automations", privacy: "privacy", sync: "sync", data: "data", about: "camera-and-microphone" };
+  const HELP = { general: "getting-started", appearance: "tabs-and-folders", browsing: "tabs-and-folders", organization: "clear-all-and-cleanup",
+    notes: "notebook", shortcuts: "command-palette", integrations: "connect-an-ai-app", privacy: "privacy", sync: "sync", data: "data", about: "when-something-goes-wrong" };
   // Each group's Firefox and Zen settings (browser-settings.sys.mjs): a card
   // with the same title takes them in, the rest go before Advanced, and the
   // power-user ones inside it.

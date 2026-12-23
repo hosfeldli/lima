@@ -7,7 +7,7 @@
  * Lima), it ticks itself off and moves on. The dots along the
  * bottom fill in as you go, and the last card says how much you tried.
  *
- * It runs after the walkthrough's Import, from Settings → About → Help and
+ * It runs after the walkthrough's Import, from Settings → About Lima → Help and
  * from Lima Search ("tutorial", "tour", "onboarding", "welcome", "help").
  * It never changes a setting: it only reads where the controls are. */
 

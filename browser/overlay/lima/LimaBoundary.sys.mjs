@@ -116,7 +116,7 @@ export const LimaBoundary = {
       toasted.add(feature);
       try {
         lazy.showToast(win, { title: `Lima switched off ${feature}`, tone: "warn",
-          detail: "It kept failing, so Lima carries on without it. Turn it back on in Settings → About → Diagnostics." });
+          detail: "It kept failing, so Lima carries on without it. Turn it back on in Settings → About Lima → Diagnostics and support." });
       } catch {}
     }
     return true;

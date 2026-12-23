@@ -10,7 +10,7 @@
  * No loops: if the same tab, or a tab on the same site, crashes again
  * within a minute, Lima leaves Zen's crashed page with its Try Again.
  *
- * Settings → Help lists the sites whose tabs crashed this session (the site
+ * Settings → About Lima → Diagnostics lists the sites whose tabs crashed this session (the site
  * only, never the address), for a bug report. Nothing is saved. */
 
 const lazy = {};

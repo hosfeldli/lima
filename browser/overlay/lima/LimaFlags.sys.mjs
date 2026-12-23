@@ -4,7 +4,7 @@
  * Lima.app, fetched only with update checks), features an error boundary
  * switched off, this Mac's overrides, the beta channel and defaults.
  *
- * Settings → About → Diagnostics and support lists every flag, where its
+ * Settings → About Lima → Diagnostics and support lists every flag, where its
  * state comes from, this Mac's code (for turning a feature on for one Mac
  * from the switch; it's never sent anywhere) and the channel. */
 

@@ -715,7 +715,7 @@ function dataRow(win) {
     closePanel(win);
     const query = host ? `&site=${encodeURIComponent(displayHost(host))}` : "";
     lazy.LimaTabs.openOrFocus(win, `about:lima?view=integrations&section=permissions${query}`);
-  }, { title: "Settings → Privacy → Site permissions, for this site" });
+  }, { title: "Settings → Privacy & Security → Site permissions, for this site" });
   return el(doc, "div", { id: "lima-site-data", class: "lima-sp-pills", role: "group", "aria-label": "This site's data and settings" },
     ...[clear, reset, fingerprint, all].filter(Boolean));
 }
