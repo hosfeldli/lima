@@ -184,7 +184,7 @@ actor RecordSync {
         let notebook = try await pairing.settings()
         return .object(["paired": .bool(code != nil), "available": .bool(true), "reachable": .bool(reachable), "code": code.map { .string($0) } ?? .null,
                         "kinds": .object(kinds), "otherMacs": .number(Double(others)), "relay": .bool(true),
-                        "mac": .string(device), "macName": .string(Self.macName()),
+                        "mac": .string(device), "macName": .string(Self.macName()), "version": .string(limaRuntimeVersion),
                         "connected": .bool(await pairing.relay.connected),
                         "migrating": .bool(notebook.code != nil && !notebook.relayPaired),
                         "problem": await pairing.migrationProblem.map { .string($0) } ?? .null,
@@ -476,6 +476,29 @@ actor RecordSync {
         return items.filter { $0.i == me || live.contains(credentials.handle($0.i)) }
     }
 
+    /// For Settings → Sync's list of Macs: whether each Mac is connected to
+    /// the relay now (Lima open there) and when it last changed a record,
+    /// by device id. A Mac the relay can't be asked about is left out of
+    /// `connected` (its time still shows).
+    func macDetails(_ macs: [SyncItem]) async throws -> [String: JSONValue] {
+        var last: [String: Double] = [:]
+        for item in try await table().values { last[item.d] = max(last[item.d] ?? 0, item.t) }
+        var connected: [String: Bool] = [:]
+        if let credentials = try? await pairing.credentials(),
+           let devices = try? await pairing.relay.transport.devices(credentials) {
+            let byHandle = Dictionary(devices.map { ($0.device, $0.connected) }, uniquingKeysWith: { $0 || $1 })
+            for mac in macs { connected[mac.i] = byHandle[credentials.handle(mac.i)] ?? false }
+        }
+        var out: [String: JSONValue] = [:]
+        for mac in macs {
+            var detail: [String: JSONValue] = [:]
+            if let time = last[mac.i] { detail["last"] = .number(time) }
+            if let on = connected[mac.i] { detail["connected"] = .bool(on) }
+            out[mac.i] = .object(detail)
+        }
+        return out
+    }
+
     // MARK: Learned habits
 
     /// Each model as one list record: an item per association, with its
@@ -592,8 +615,9 @@ extension Runtime {
             let kind = try params.string("kind"), prefix = params.optionalString("prefix") ?? ""
             guard ["containerTabs", "cookies", "macs", "links"].contains(kind) else { throw BridgeError(.badRequest, "Lima doesn't list that.") }
             var items = try await sync.table(kind: kind).values.filter { $0.i.hasPrefix(prefix) && $0.v != nil }.sorted { $0.i < $1.i }
-            if kind == "macs" { items = await sync.liveMacs(items) }
-            return .object(["records": encode(items)])
+            guard kind == "macs" else { return .object(["records": encode(items)]) }
+            items = await sync.liveMacs(items)
+            return .object(["records": encode(items), "details": .object(try await sync.macDetails(items))])
         }
         register("sync.forget") { params, context in
             try userOnly(context)

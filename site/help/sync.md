@@ -25,6 +25,11 @@ Each kind has its own switch in Settings → Sync:
 - **Linked containers**: the folders and tabs in the containers you link (below), exactly as you have them: folders inside folders, which tab is in which folder, their order, and whether each folder is open or closed.
 - **Sign-ins in linked containers**: off until you turn it on (see below).
 
+Each Mac chooses for itself. A kind you switch off stops syncing to and from this Mac, and stays as it is on your other Macs. With three Macs, say, the Cookbook can sync between your kitchen iMac and your MacBook while your work Mac keeps it off. Under each switch Settings → Sync says which of your other Macs have it on.
+
+## Your Macs
+Once another Mac has joined, Settings → Sync lists every Mac in your sync: its name, its version of Lima, what it syncs, how many containers it has, and whether Lima is open on it now or when it last changed something. A Mac on Lima 6.5.9 or earlier shows up without what it syncs until you update it.
+
 **Your main sidebar never syncs.** Its pinned tabs, folders, Shelf and folder rules stay on the Mac they're on. Tabs move between Macs only inside containers you link. So do folders from Lima 5's AI workspaces, and anything Zen keeps in Spaces Lima doesn't show.
 
 If your Macs synced the main sidebar before Lima 6.5.6, what they had stays where it is. Nothing is removed. Update every Mac to 6.5.6 or later: a Mac on an older version still sends its sidebar, and Macs on 6.5.6 ignore it.

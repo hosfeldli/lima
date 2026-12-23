@@ -307,3 +307,28 @@ test("a folder's own name can't hold the separators", () => {
   assert.equal(segment("Wo\u0001rk\u0004"), "Work");
   assert.equal(segment("Work", 1), "Work\u00052");
 });
+
+test("each Mac says what it syncs, its Lima and when it last changed something", async () => {
+  const { kindsOn, macSummary } = await import("../overlay/lima/ui/sync-kinds.sys.mjs");
+  assert.deepEqual(kindsOn({ cookbook: false, cookies: false }, true), ["notebook", "settings", "learning", "containers", "containerTabs"]);
+  assert.deepEqual(kindsOn({}, false).includes("cookies"), false);
+  const now = Date.UTC(2026, 11, 23, 12);
+  const studio = { name: "Studio", me: false, kinds: ["notebook", "cookbook"], version: "6.5.10", containers: ["Work"] };
+  assert.deepEqual(macSummary(studio, { connected: true }, now), { name: "Studio", state: "Lima open now", detail: "Lima 6.5.10 · Syncs Notebook and Cookbook · 1 container" });
+  assert.equal(macSummary(studio, { last: now - 3 * 3600_000 }, now).state, "Last change 3 h ago");
+  assert.equal(macSummary({ ...studio, me: true }, {}, now).name, "Studio (this Mac)");
+  assert.match(macSummary({ name: "Old", kinds: null, containers: [] }, {}, now).detail, /Update Lima there/);
+});
+
+test("a kind's switch says which of your other Macs it syncs with", async () => {
+  const { kindCoverage } = await import("../overlay/lima/ui/sync-kinds.sys.mjs");
+  const me = on => ({ name: "Air", me: true, kinds: on ? ["cookbook"] : [] });
+  const studio = { name: "Studio", kinds: ["cookbook"] }, work = { name: "Work", kinds: [] }, old = { name: "Old", kinds: null };
+  assert.equal(kindCoverage("cookbook", [me(true)]), "");
+  assert.equal(kindCoverage("cookbook", [me(true), old]), "");
+  assert.equal(kindCoverage("cookbook", [me(true), studio, work, old]), "Syncs with Studio. Off on Work.");
+  assert.equal(kindCoverage("cookbook", [me(true), work]), "On here, but off on Work: turn it on there to sync.");
+  assert.equal(kindCoverage("cookbook", [me(false), studio]), "Kept on this Mac. On Studio.");
+  assert.equal(kindCoverage("cookbook", [me(false), work]), "Kept on this Mac. Off on your other Macs too.");
+  assert.equal(kindCoverage("cookbook", [me(true), studio, { name: "Den", kinds: ["cookbook"] }]), "Syncs with Studio and Den.");
+});

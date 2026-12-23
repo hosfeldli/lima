@@ -232,6 +232,23 @@ export async function renderCookbook(app) {
     const first = Math.min(...records.map(entry => entry.savedAt ?? entry.updatedAt ?? Date.now()));
     return new Date(Number.isFinite(first) ? first : Date.now()).toLocaleDateString([], { month: "long" });
   }
+  // Whether this Cookbook syncs with your other Macs (only once Sync is on;
+  // the same switch as Settings → Sync → Cookbook).
+  const syncSlot = el("div", { class: "cookbook-sync", hidden: true });
+  async function paintSync(on = null) {
+    try {
+      const sync = await bridge.browser("cookbook", { op: "sync", ...(on === null ? {} : { on }) });
+      syncSlot.hidden = !sync?.paired || !sync.coverage;
+      if (syncSlot.hidden) return;
+      syncSlot.replaceChildren(
+        el("p", { class: "cookbook-note", text: sync.coverage }),
+        el("button", { type: "button", class: "cookbook-pill cookbook-sync-toggle", "aria-pressed": sync.on ? "true" : "false",
+          onclick: () => paintSync(!sync.on) }, sync.on ? "Keep on This Mac Only" : "Sync with My Other Macs"));
+    } catch (error) {
+      if (on !== null) fail(error);
+      syncSlot.hidden = true;
+    }
+  }
   function drawContents() {
     const { chapters } = contents(records);
     left.replaceChildren(
@@ -239,7 +256,9 @@ export async function renderCookbook(app) {
       el("h1", { class: "cookbook-title" }, el("span", { text: "Cookbook" }), swash()),
       chapters.length ? el("nav", { class: "cookbook-chapters", "aria-label": "Chapters" }, chapters.map(chapterRow)) : null,
       el("div", { class: "cookbook-now-slot" }, cookingNote()),
+      syncSlot,
       pageNumber(1));
+    paintSync();
     if (!records.length) {
       left.replaceChildren(label("Volume one"), el("h1", { class: "cookbook-title" }, el("span", { text: "Cookbook" }), swash()),
         el("p", { class: "cookbook-note", text: "Nothing on these pages yet. On any recipe page, choose Save to Cookbook from the Recipe button in the address field, or from ⌘K." }),
@@ -248,7 +267,9 @@ export async function renderCookbook(app) {
             status.textContent = result?.moved ? "" : "No recipe notes to move.";
             await load(); draw();
           }).catch(fail) }, "Move recipes from the Notebook")),
+        syncSlot,
         pageNumber(1));
+      paintSync();
       right.replaceChildren(el("div", { class: "cookbook-empty" }, drawingNode("pie", 300, 200), el("p", { class: "cookbook-note", text: "Each recipe gets a drawing of its own." })), pageNumber(2));
       return;
     }

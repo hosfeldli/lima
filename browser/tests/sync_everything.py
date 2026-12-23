@@ -59,6 +59,27 @@ END = r"""
 """
 
 
+MACS_LIST = r"""
+  const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+  for (let i = 0; i < 150 && document.querySelectorAll(".sync-mac").length < 2; i++) await wait(100);
+  return { macs: [...document.querySelectorAll(".sync-mac")].map(row => row.textContent),
+    settings: document.querySelector('.sync-coverage[data-kind="settings"]')?.textContent ?? null };
+"""
+
+COOKBOOK_SYNC = r"""
+  const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+  const toggle = () => document.querySelector(".cookbook-sync-toggle");
+  for (let i = 0; i < 150 && !toggle(); i++) await wait(100);
+  const before = toggle()?.textContent ?? null;
+  toggle()?.click();
+  for (let i = 0; i < 150 && toggle()?.textContent === before; i++) await wait(100);
+  const after = toggle()?.textContent ?? null;
+  toggle()?.click();
+  for (let i = 0; i < 150 && toggle()?.textContent === after; i++) await wait(100);
+  return { before, after, back: toggle()?.textContent === before };
+"""
+
+
 def chrome(lima, body, args=None):
     return run_script(lima.send, "chrome", PREAMBLE + body + END, [args or {}])
 
@@ -186,8 +207,11 @@ if (workId) {
   const theirs = [...map.nodes.values()].find(node => node.mac === args.a && node.name === "Sync Work");
   await LimaSync.connect(win, mine.id, theirs.id, { cookies: true });
   await until(() => JSON.parse(Services.prefs.getStringPref("lima.sync.containers", "{}"))[workId]?.mode === "map", 10000);
-  LimaContainers.openURL(win, "https://example.org/from-b-container", workId, { background: true });
+  // Opened in the container it's one of its temporary tabs, which stay on
+  // this Mac (containers.md); Keep makes it one that syncs.
+  const fromB = LimaContainers.openURL(win, "https://example.org/from-b-container", workId, { background: true });
   await until(() => (work.tabs ?? []).some(tab => tabURL(tab) === "https://example.org/from-b-container"), 5000);
+  LimaContainers.keep(win, fromB);
   Services.cookies.add("example.org", "/", "lima_b_sid", "b-sign-in", true, false, false, Date.now() + 3600_000, { userContextId: workId },
     Ci.nsICookie.SAMESITE_LAX, Ci.nsICookie.SCHEME_HTTPS);
   await LimaSync.syncNow(win);
@@ -339,6 +363,22 @@ def main(app):
             check("https://example.org/from-b-container" in again["shared"]["tabs"], f"A's linked container gets B's tab: {again['shared']}")
             check("lima_b_sid" in again["shared"]["cookies"], f"A's linked container gets B's sign-in: {again['shared']}")
             check("lima_b_sid" not in again["shared"]["plain"], "a container's sign-in never lands outside it")
+            # Settings → Sync lists both Macs with what each syncs, and says B has settings off.
+            lima.send("Marionette:SetContext", {"value": "content"})
+            lima.send("WebDriver:Navigate", {"url": "about:lima?view=integrations&section=sync"})
+            lima.send("Marionette:SetContext", {"value": "chrome"})
+            macs = content(lima, MACS_LIST)
+            check(isinstance(macs, dict) and len(macs.get("macs", [])) == 2, f"Settings → Sync lists both Macs: {macs}")
+            check(isinstance(macs, dict) and any("Syncs" in mac and "Lima 6" in mac for mac in macs.get("macs", [])),
+                  f"each Mac says its Lima and what it syncs: {macs}")
+            check(isinstance(macs, dict) and "off on" in (macs.get("settings") or "").lower(), f"the settings switch says B has it off: {macs}")
+            # The Cookbook's own sync choice: the same switch as Settings → Sync.
+            lima.send("Marionette:SetContext", {"value": "content"})
+            lima.send("WebDriver:Navigate", {"url": "about:lima?view=cookbook"})
+            lima.send("Marionette:SetContext", {"value": "chrome"})
+            book = content(lima, COOKBOOK_SYNC)
+            check(book == {"before": "Keep on This Mac Only", "after": "Sync with My Other Macs", "back": True},
+                  f"the Cookbook turns its sync off and on from its own page: {book}")
             lima.quit()
             lima = None
         finally:

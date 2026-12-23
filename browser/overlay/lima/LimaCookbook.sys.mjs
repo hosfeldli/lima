@@ -205,6 +205,22 @@ export const LimaCookbook = {
   },
 
   /** Requests from the Cookbook page that need the browser (LimaParent). */
+  /** The Cookbook's sync: { paired, on, coverage }. */
+  async sync(win, on = null) {
+    const { LimaSync } = ChromeUtils.importESModule("resource://lima/LimaSync.sys.mjs");
+    const { kindCoverage } = ChromeUtils.importESModule("resource://lima/ui/sync-kinds.sys.mjs");
+    let status = await call("sync.status", { quick: true });
+    if (!status.paired) return { paired: false, on: false, coverage: "" };
+    if (on !== null) {
+      status = await call("sync.setKind", { kind: "cookbook", on });
+      await LimaSync.syncNow(win);
+    }
+    const mine = !!status.kinds?.cookbook;
+    const summary = await LimaSync.mapSummary(win).catch(() => ({ computers: [] }));
+    const computers = (summary.computers ?? []).map(mac => mac.me ? { ...mac, kinds: mine ? ["cookbook"] : [] } : mac);
+    return { paired: true, on: mine, others: computers.filter(mac => !mac.me).length, coverage: kindCoverage("cookbook", computers) };
+  },
+
   async handle(win, payload = {}) {
     switch (payload.op) {
       case "remove": return this.remove(win, String(payload.id ?? ""));
@@ -212,6 +228,9 @@ export const LimaCookbook = {
       case "cooking": return this.cookingNow();
       // The page saved a recipe itself (cookbook.put): publish it to sync soon.
       case "changed": changed(); return true;
+      // Whether the Cookbook syncs with your other Macs, and which have it on;
+      // `on` turns it on or off on this Mac (Settings → Sync's own switch).
+      case "sync": return this.sync(win, typeof payload.on === "boolean" ? payload.on : null);
       default: throw new Error("Unknown Cookbook request.");
     }
   },

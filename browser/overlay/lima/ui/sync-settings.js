@@ -6,7 +6,7 @@
  * Settings → Data → Free Up Space: freeing up space automatically, and Free Up Space Now
  * (LimaAutoCleanup, AutoCleanup.swift). */
 import { bridge, call, el, errorText } from "./lib.js";
-import { OFF_BY_DEFAULT, SYNC_KINDS, syncStatusText } from "./sync-kinds.sys.mjs";
+import { kindCoverage, macSummary, OFF_BY_DEFAULT, SYNC_KINDS, syncStatusText } from "./sync-kinds.sys.mjs";
 import { storageBytesLabel, storageCleanupLines, storageCleanupSummary } from "./auto-cleanup.sys.mjs";
 
 export function syncSettings() {
@@ -21,6 +21,8 @@ export function syncSettings() {
   const offRow = el("div", { class: "row sync-off-confirm", hidden: true, role: "alert" });
   const kinds = el("div", { class: "sync-kinds", role: "group", "aria-label": "What syncs" });
   const containers = el("div", { class: "sync-containers", role: "group", "aria-label": "What your containers are linked with" });
+  const macs = el("ul", { class: "list sync-macs", "aria-label": "Your Macs", hidden: true });
+  const macsHeading = el("h3", { class: "sync-heading", text: "Your Macs", hidden: true });
   const openSync = el("button", { type: "button", class: "primary sync-open-map" }, "Open Sync…");
   const confirmRow = el("div", { class: "row sync-confirm", hidden: true });
   const liveTabs = el("input", { type: "checkbox", class: "sync-live-tabs", "aria-describedby": "sync-live-detail" });
@@ -43,22 +45,41 @@ export function syncSettings() {
       syncNow.hidden = !records.paired;
       turnOff.hidden = !records.paired;
       if (!records.paired) offRow.hidden = true;
+      const summary = records.paired ? await bridge.browser("syncSummary", {}).catch(() => null) : null;
+      const computers = summary?.computers ?? [];
       kinds.replaceChildren(...SYNC_KINDS.map(kind => {
         const on = kind.id === "notebook" ? !!notebook.enabled : records.kinds?.[kind.id] ?? !OFF_BY_DEFAULT.includes(kind.id);
         // A Notebook synced before it moved here (from Data & Backup) can still be turned off.
         const input = el("input", { type: "checkbox", checked: on, disabled: !records.paired && !(kind.id === "notebook" && on), "data-kind": kind.id, onchange: () => setKind(kind.id, input) });
+        // Which of your other Macs have it on: each Mac chooses for itself.
+        const coverage = kindCoverage(kind.id, computers.map(mac => mac.me ? { ...mac, kinds: on ? [kind.id] : [] } : mac));
         return el("label", { class: "row appearance-checkbox setting-check sync-kind" }, input,
-          el("span", {}, el("strong", { text: kind.title }), el("small", { class: "muted", text: kind.detail })));
+          el("span", {}, el("strong", { text: kind.title }), el("small", { class: "muted", text: kind.detail }),
+            coverage ? el("small", { class: "muted sync-coverage", "data-kind": kind.id, text: coverage }) : ""));
       }));
-      await paintContainers(records);
+      paintMacs(computers);
+      await paintContainers(records, summary);
     } catch (error) {
       status.textContent = errorText(error);
     }
   }
 
+  /** Every Mac in this sync: what it syncs, its Lima, when it last changed something. */
+  function paintMacs(computers) {
+    macsHeading.hidden = computers.length < 2;
+    macs.hidden = computers.length < 2;
+    macs.replaceChildren(...computers.map(mac => {
+      const words = macSummary(mac, mac);
+      return el("li", { class: "row sync-mac", "data-me": mac.me ? "true" : "false" },
+        el("span", {}, el("strong", { text: words.name }), el("small", { class: "muted", text: words.detail })),
+        el("small", { class: "muted sync-mac-state", text: words.state }));
+    }));
+  }
+
   /** What each container here is linked with; changed in the Sync window. */
-  async function paintContainers(records) {
-    const [{ liveTabs: live }, summary] = await Promise.all([bridge.browser("syncContainers", { action: "list" }), bridge.browser("syncSummary", {})]);
+  async function paintContainers(records, known = null) {
+    const [{ liveTabs: live }, summary] = await Promise.all([bridge.browser("syncContainers", { action: "list" }),
+      known ?? (records.paired ? bridge.browser("syncSummary", {}) : { items: [] })]);
     liveTabs.checked = !!live;
     liveTabs.disabled = !records.paired;
     if (!records.paired) { containers.replaceChildren(); return; }
@@ -83,7 +104,8 @@ export function syncSettings() {
         await bridge.browser("noteHistory", { action: input.checked ? "enable" : "disable", code: "" });
       } else {
         await call("sync.setKind", { kind, on: input.checked });
-        if (input.checked) await bridge.browser("syncNow", {});
+        // Either way, so your other Macs' lists show what this Mac syncs now.
+        await bridge.browser("syncNow", {});
       }
       await paint();
     } catch (error) {
@@ -138,7 +160,10 @@ export function syncSettings() {
     el("p", { class: "muted", text: "Through Lima's sync server, sealed on your Mac with a code only your Macs know: the server sees only encrypted data. Each record keeps the latest change; a linked container's tabs merge. Your main sidebar, site data, passwords and security settings never sync; sign-ins only from containers you choose." }),
     status, codeRow, pairRow,
     el("div", { class: "row" }, openSync, el("small", { class: "muted", text: "Set up sync step by step, and link a container here to a container on another Mac." })),
-    el("h3", { class: "sync-heading", text: "What syncs" }), kinds, confirmRow,
+    macsHeading, macs,
+    el("h3", { class: "sync-heading", text: "What syncs" }),
+    el("p", { class: "muted", text: "Each Mac chooses for itself: what you switch off here stops syncing to and from this Mac, and stays as it is on your other Macs." }),
+    kinds, confirmRow,
     el("h3", { class: "sync-heading", text: "Containers" }),
     el("p", { class: "muted", text: "A container stays on this Mac until you link it to a container on another Mac in the Sync window; then its folders and tabs sync, nested and in order. The vault never syncs." }),
     containers,

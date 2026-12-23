@@ -112,3 +112,13 @@ test("words for links, one-click suggestions and the presets", () => {
   }
   assert.equal(presetOf({ notebook: true }, kinds), "custom");
 });
+
+test("a Mac's record carries what it syncs and its Lima, and the map keeps them", async () => {
+  const { buildMap, macRecord } = await import("../overlay/lima/ui/sync-map.sys.mjs");
+  const record = macRecord("m1", { name: "Air", containers: [], kinds: ["cookbook", "notebook", "bad kind!", "cookbook"], version: "6.5.10" });
+  assert.deepEqual(record.v.kinds, ["cookbook", "notebook"]);
+  assert.equal(record.v.version, "6.5.10");
+  assert.equal(macRecord("m1", { version: "<b>" }).v.version, undefined);
+  const map = buildMap([record, { i: "m2", v: { name: "Old", containers: [] } }], [], "m1");
+  assert.deepEqual(map.macs.map(mac => [mac.name, mac.kinds, mac.version]), [["Air", ["cookbook", "notebook"], "6.5.10"], ["Old", null, ""]]);
+});

@@ -41,7 +41,7 @@ export function linkID(a, b) {
 }
 
 /** This Mac's record for the map: its name and its containers, by name. */
-export function macRecord(id, { name = "Mac", containers = [] } = {}) {
+export function macRecord(id, { name = "Mac", containers = [], kinds = null, version = "" } = {}) {
   const seen = new Set();
   const container = (containers ?? []).filter(item => {
     const key = fold(item?.name);
@@ -49,7 +49,18 @@ export function macRecord(id, { name = "Mac", containers = [] } = {}) {
     seen.add(key);
     return true;
   }).map(item => ({ name: clean(item.name), ...(item.color ? { color: String(item.color).slice(0, 20) } : {}) }));
-  return { i: String(id), v: { name: clean(name) || "Mac", containers: container } };
+  return { i: String(id), v: { name: clean(name) || "Mac", containers: container,
+    ...(Array.isArray(kinds) ? { kinds: cleanKinds(kinds) } : {}), ...(cleanVersion(version) ? { version: cleanVersion(version) } : {}) } };
+}
+
+/** What a Mac says it syncs: short kind ids, sorted, at most 16. */
+function cleanKinds(kinds) {
+  return [...new Set((kinds ?? []).filter(kind => typeof kind === "string" && /^[A-Za-z]{1,24}$/.test(kind)))].sort().slice(0, 16);
+}
+
+/** A Lima version as another Mac gave it ("6.5.10"), or "". */
+function cleanVersion(version) {
+  return /^\d{1,4}(\.\d{1,4}){0,3}$/.test(String(version ?? "")) ? String(version) : "";
 }
 
 /** A link record between two containers. */
@@ -75,7 +86,9 @@ export function buildMap(macs, links, me, mine = null) {
       return true;
     }).map(container => ({ id: nodeID(id, "container", container.name), mac: id, type: "container",
       name: clean(container.name), color: container.color ?? "" }));
-    return { id, name: clean(value.name) || "Mac", me: id === me, containers };
+    // `kinds` is null for a Mac on a Lima that didn't say (6.5.9 and earlier).
+    return { id, name: clean(value.name) || "Mac", me: id === me, containers,
+      kinds: Array.isArray(value.kinds) ? cleanKinds(value.kinds) : null, version: cleanVersion(value.version) };
   }).sort((x, y) => (y.me - x.me) || x.name.localeCompare(y.name) || x.id.localeCompare(y.id));
   const nodes = new Map();
   for (const mac of list) for (const node of mac.containers) nodes.set(node.id, node);

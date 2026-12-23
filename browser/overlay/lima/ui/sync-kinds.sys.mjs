@@ -348,3 +348,59 @@ export function syncStatusText({ paired = false, available = true, otherMacs = 0
   const minutes = Math.round((now - lastPull) / 60_000);
   return `${macs} Last checked ${minutes < 1 ? "just now" : minutes < 60 ? `${minutes} min ago` : `${Math.round(minutes / 60)} h ago`}.`;
 }
+
+/** The kinds this Mac syncs now, for its record on the Sync Map: the
+ * switches that are on, and the Notebook when its sync is on. */
+export function kindsOn(kinds = {}, notebookOn = false) {
+  const on = SYNC_KINDS.filter(kind => kind.id !== "notebook" && (kinds?.[kind.id] ?? !OFF_BY_DEFAULT.includes(kind.id))).map(kind => kind.id);
+  return notebookOn ? ["notebook", ...on] : on;
+}
+
+const ago = (time, now) => {
+  const minutes = Math.max(0, Math.round((now - time) / 60000));
+  if (minutes < 1) return "just now";
+  if (minutes < 60) return `${minutes} min ago`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 48) return `${hours} h ago`;
+  return `${Math.round(hours / 24)} days ago`;
+};
+
+/** One Mac in Settings → Sync, in words: { name, state, detail }.
+ * `mac` is from buildMap (name, me, kinds, version, containers);
+ * `detail` from the runtime ({ connected, last }). */
+export function macSummary(mac, detail = {}, now = Date.now()) {
+  const name = mac.me ? `${mac.name} (this Mac)` : mac.name;
+  const state = mac.me ? "Here" : detail.connected ? "Lima open now"
+    : detail.last ? `Last change ${ago(detail.last, now)}` : "No changes yet";
+  const parts = [];
+  if (mac.version) parts.push(`Lima ${mac.version}`);
+  if (Array.isArray(mac.kinds)) {
+    const titles = SYNC_KINDS.filter(kind => mac.kinds.includes(kind.id)).map(kind => kind.title);
+    parts.push(titles.length ? `Syncs ${listWords(titles)}` : "Nothing switched on");
+  } else {
+    parts.push("Update Lima there to see what it syncs");
+  }
+  const count = mac.containers?.length ?? 0;
+  if (count) parts.push(`${count} ${count === 1 ? "container" : "containers"}`);
+  return { name, state, detail: parts.join(" · ") };
+}
+
+/** Which Macs a kind syncs with, from this Mac's side, for its switch in
+ * Settings → Sync and the Cookbook: "" with no other Mac. Each Mac chooses
+ * for itself. Macs that didn't say (older Lima) are left out. */
+export function kindCoverage(kindId, macs = []) {
+  const others = macs.filter(mac => !mac.me && Array.isArray(mac.kinds));
+  if (!others.length) return "";
+  const here = !!macs.find(mac => mac.me)?.kinds?.includes(kindId);
+  const on = others.filter(mac => mac.kinds.includes(kindId)).map(mac => mac.name);
+  const off = others.filter(mac => !mac.kinds.includes(kindId)).map(mac => mac.name);
+  if (here && !on.length) return `On here, but off on ${listWords(off)}: turn it on there to sync.`;
+  if (here) return `Syncs with ${listWords(on)}.${off.length ? ` Off on ${listWords(off)}.` : ""}`;
+  if (!on.length) return "Kept on this Mac. Off on your other Macs too.";
+  return `Kept on this Mac. On ${listWords(on)}.`;
+}
+
+function listWords(items) {
+  if (items.length <= 1) return items.join("");
+  return `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;
+}

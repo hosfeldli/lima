@@ -44,7 +44,7 @@
  * Sync (turnOff) ends it on this Mac. */
 import { CONTAINER_SYNC_PREF, containerChannel, containerRecords, containersForChannel, containerTabRecords, cookieRecords,
   isFolderItem, isSyncablePref, syncableURL, normalizeContainerChoice, parseCookieID, pathKey, planTree, prefRecord, RECORD_KINDS,
-  RUNTIME_KINDS, segment, segmentLabel, SYNC_PREFS, treeItems } from "resource://lima/ui/sync-kinds.sys.mjs";
+  kindsOn, RUNTIME_KINDS, segment, segmentLabel, SYNC_PREFS, treeItems } from "resource://lima/ui/sync-kinds.sys.mjs";
 import { buildMap, containerPlan, linkRecord, linksText, macRecord, planConnect, planDisconnect } from "resource://lima/ui/sync-map.sys.mjs";
 
 const lazy = {};
@@ -318,6 +318,14 @@ function layout(win, status) {
   return { name: status?.macName || "This Mac", containers };
 }
 
+/** This Mac on the Sync Map with what it syncs and its Lima version, so
+ * your other Macs' Settings → Sync can say which Mac syncs what. */
+async function describe(win, status) {
+  let notebook = false;
+  try { notebook = !!(await call("notes.sync.status")).enabled; } catch {}
+  return { ...layout(win, status), kinds: kindsOn(status?.kinds, notebook), version: status?.version ?? "" };
+}
+
 // MARK: What this Mac has
 
 const collect = {
@@ -339,8 +347,8 @@ const collect = {
     return containerTabRecords(linkedContainers(win));
   },
   /** This Mac on the Sync Map: its name and containers. Never tabs. */
-  macs(win, status) {
-    return status?.mac ? [macRecord(status.mac, layout(win, status))] : [];
+  async macs(win, status) {
+    return status?.mac ? [macRecord(status.mac, await describe(win, status))] : [];
   },
   cookies(win) {
     const { exportCookies } = ChromeUtils.importESModule("resource://lima/LimaVault.sys.mjs");
@@ -690,9 +698,9 @@ export const LimaSync = {
   /** Every Mac's record, the links, and this Mac as it is now. */
   async mapState(win = mainWindow()) {
     const status = await call("sync.status");
-    if (!status.paired || !win) return { status, macs: [], links: [], mine: null };
-    const [{ records: macs }, { records: links }] = await Promise.all([call("sync.records", { kind: "macs" }), call("sync.records", { kind: "links" })]);
-    return { status, macs, links, mine: macRecord(status.mac, layout(win, status)).v };
+    if (!status.paired || !win) return { status, macs: [], links: [], mine: null, details: {} };
+    const [{ records: macs, details = {} }, { records: links }] = await Promise.all([call("sync.records", { kind: "macs" }), call("sync.records", { kind: "links" })]);
+    return { status, macs, links, mine: macRecord(status.mac, await describe(win, status)).v, details };
   },
 
   /** Works out this Mac's containers' channels from the map (plus
@@ -737,11 +745,14 @@ export const LimaSync = {
 
   /** Settings → Sync: what each of this Mac's containers syncs with, in words. */
   async mapSummary(win = mainWindow()) {
-    const { status, macs, links, mine } = await this.mapState(win);
-    if (!status.paired || !mine) return { paired: !!status.paired, macs: 0, items: [] };
+    const { status, macs, links, mine, details } = await this.mapState(win);
+    if (!status.paired || !mine) return { paired: !!status.paired, macs: 0, items: [], computers: [] };
     const map = buildMap(macs, links, status.mac, mine);
     const me = map.macs.find(mac => mac.me);
-    return { paired: true, macs: map.macs.length - 1, items: me.containers.map(node => ({
+    // Every Mac, with what it syncs, its version and when it last changed something.
+    const computers = map.macs.map(mac => ({ name: mac.name, me: mac.me, kinds: mac.kinds, version: mac.version,
+      containers: mac.containers.map(node => node.name), connected: details[mac.id]?.connected, last: details[mac.id]?.last ?? null }));
+    return { paired: true, macs: map.macs.length - 1, computers, items: me.containers.map(node => ({
       name: node.name, type: node.type, text: linksText(map, node.id) })) };
   },
 

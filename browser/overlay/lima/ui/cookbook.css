@@ -348,3 +348,8 @@ main.cookbook {
   .cookbook-book[data-side="0"] .cookbook-right, .cookbook-book[data-side="1"] .cookbook-left { display: none; }
   .cookbook-search { width: 180px; }
 }
+
+/* Whether the Cookbook syncs with your other Macs (front page, once Sync is on). */
+.cookbook-sync { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.cookbook-sync[hidden] { display: none; }
+.cookbook-sync .cookbook-note { margin: 0; }

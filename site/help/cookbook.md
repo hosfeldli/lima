@@ -27,3 +27,5 @@ Recipes saved to the Notebook before the Cookbook move into it the first time yo
 
 ## Sync
 Turn on **Cookbook** under Settings → Sync to keep your recipes, chapters, drawings, notes and photos the same on your Macs. Like everything Lima syncs, they're sealed on this Mac before they leave it.
+
+Once Sync is on, the Cookbook's first page says which of your other Macs it syncs with. Click **Keep on This Mac Only** to stop syncing recipes to and from this Mac (they stay here, and on your other Macs), or **Sync with My Other Macs** to start again. Each Mac chooses for itself, so you can sync recipes between some of your Macs and not others.
