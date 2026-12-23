@@ -7,7 +7,7 @@ feature below treats it like one.
 
 | Module | What it does |
 | --- | --- |
-| `LimaContainers.sys.mjs` | The folder ↔ identity map (`lima.containers`), New Container, moving tabs in (reopened, with Undo; a page with typed text asks first), Open in Container, Clear and Delete. |
+| `LimaContainers.sys.mjs` | The folder ↔ identity map (`lima.containers`), New Container, moving tabs in (reopened, with Undo; a page with typed text asks first), Open in Container, temporary tabs, Clear and Delete. |
 | `LimaContainerRules.sys.mjs` | Site rules and routing, app rules, the learned chip, the account chip in Lima Search and the site panel, the toolbar tint, ⌃1–⌃5 and "New Tab in …", throwaway containers, storage per container, Read Later's container, the setup file, and Settings' `containers` request. |
 | `LimaContainerPolicy.sys.mjs` | Per-container network settings (proxy filter, DNS mode, strict tracking, strict blocking), Forget on Close for a whole container, and passwords per container. |
 | `ui/containers.sys.mjs`, `ui/container-rules.sys.mjs` | The pure rules both follow, tested in node (`containers.test.mjs`, `container-rules.test.mjs`). |
@@ -23,9 +23,68 @@ Teal, pink, yellow; grey is folder-only). `LimaContainers.paintAll` sets
 each tab. `sidebar-layouts.css` draws the folder and its tabs as one bounded
 group (a rounded panel with a 5% wash and a 26% inset edge, the row tinted
 like any coloured folder, the container mark at its end); a container tab
-outside its folder keeps a 2 px strip instead. Subfolders inside a container
+outside its folder (one you dragged out) keeps a 2 px strip instead. Subfolders inside a container
 inherit its colour. `containers.css` reads `--lima-container` from the same
 palette for the account chip, the learned chip and the toolbar tint.
+
+## Temporary tabs
+
+Tabs opened from a container stay in it, as its temporary tabs: the last
+rows of its folder, inside its panel, under a 10 px "Temporary" label with
+a hairline (`lima-container-temp-first` on the first of them). Zen's folders
+hold pinned tabs only, so they are pinned there, as Zen's own
+`zen.folders.owned-tabs-in-folder` does for every folder (Lima leaves that
+off, so other folders behave as Zen's do); the `lima-container-temp`
+attribute, kept in the tab's session state too (`setCustomTabValue`), is
+what makes them temporary. Nothing about the container's kept tabs changes.
+
+- **Which tabs.** On `TabOpen`, a microtask later (Zen marks a Glance
+  preview just after `addTab`): a tab whose `openerTab` (or that tab's
+  Glance parent, `LimaZen.glanceParent`) is in a container's folder and
+  that runs in the same container (`joinsTemporary` in
+  `ui/containers.sys.mjs`). That covers ⌘-click, middle-click, Open Link
+  in New Tab, and target=_blank and window.open when they open a tab (Lima
+  sends a page's own new tabs to Glance by default). A Glance stays a
+  Glance; expanded to a full tab (`LimaZen.onGlanceExpanded`, which wraps
+  Zen's `fullyOpenGlance`; not when it becomes a split) it joins.
+  `openURL` (a site rule's route, Open Link in Container) and `newTab` (New
+  Tab in Container, ⌃1–⌃5) put their tab there too. Not: links from tabs
+  outside a container, or from a container tab dragged out of its folder
+  (they open as in Zen), private windows, tabs in a call, split views,
+  Essentials. A tab you drag in or move with Move to Folder is kept, as
+  before.
+- **Routing wins.** A site rule for another container cancels the load and
+  opens the page among that container's temporary tabs; the tab that only
+  existed for the load closes.
+- **Closing.** ⌘W (`cmd_close`, caught before Zen's pinned-tab handler) and
+  middle-click close temporary tabs; Zen's keep-and-unload stays for the
+  tabs a container keeps. Hovered, they show the close button, not Zen's
+  reset, and never Zen's "changed from its pinned page" sublabel.
+- **Keep.** The tab menu's **Keep in Alice** clears the mark, moves the tab
+  above the temporary ones and pins it to the page it shows
+  (`LimaZen.setPinnedPage`, Zen's "Replace Pinned URL with Current").
+  Dragging a temporary tab above a kept one keeps it where you put it, and
+  a kept tab dropped among the temporary ones goes back above them
+  (`afterMove`), so the section stays in one piece. Dragged out of the
+  folder (or unpinned), a tab loses the mark.
+- **A closed folder** stays closed: a tab opened behind the page goes in
+  hidden and the folder's row flashes once (`LimaSignal.flash`); one you
+  switch to shows as Zen shows a closed folder's current tab.
+- **Clean Up and Clear All** treat them like loose temporary tabs
+  (`plainTab` sets `temporary` and `containerTemp`; `isTemporary` in
+  `LimaBrowsingRewind`): Clear All closes them and its count includes
+  them; the broom and Review close duplicates, unused new tabs and idle
+  ones, and never group, file or rename them, which would take them out of
+  the container. Undo and Reopen bring them back in place, still temporary
+  (the mark is in their session state; `restoreMark` on `SSTabRestoring`,
+  `TabPinned` and `TabGrouped`). The container's kept tabs stay.
+- **Sync** leaves them out of a linked container's tree (`walk` in
+  `LimaSync`) both ways: never sent, and never closed or moved for being
+  missing from another Mac's tree. Kept, a tab syncs like any other.
+- **Glance and split view** are Zen's: a Glance over a container tab is
+  untouched until you expand it, and a split view inside the folder keeps
+  working (a link from either side joins the temporary tabs).
+- **Restarts** keep them temporary.
 
 ## Routing
 
@@ -33,8 +92,8 @@ An `http-on-modify-request` observer looks at top-level document loads only.
 When a site rule (`lima.containers.rules`: site, subdomains or path; the most
 specific wins) names another container than the tab's, the channel is
 cancelled before it reaches the network and the address opens in the rule's
-container (`LimaContainers.openURL`, in its folder; in Mini Lima, a tab in
-that window). A tab that only existed for the load (no history, blank)
+container (`LimaContainers.openURL`, among its folder's temporary tabs; in Mini
+Lima, a tab in that window). A tab that only existed for the load (no history, blank)
 closes. Not routed: non-GET loads, Glance, tabs in a call, private windows.
 Each tab a route opens carries a chain count; a chain of three routes in ten
 seconds (a sign-in bouncing between two ruled sites) stops routing, so there

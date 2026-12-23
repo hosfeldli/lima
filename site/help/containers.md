@@ -15,7 +15,22 @@ It sits among your folders with a thin strip in its colour and a small box mark 
 - **Drag a tab in**, or right-click a tab and choose **Move to Folder**. A page can't change containers while it's open, so Lima reopens it in the container at the same address and says so, with **Undo** to put the original back where it was. You'll be signed in to the site with the container's account, not the one you had before.
 - **Open in Container:** right-click a link and choose **Open Link in Container**, or right-click a tab and choose **Open in Container**. The page opens again in the container you pick, and the original stays.
 
-Links you open from a container tab, sign-in windows and pop-ups, and the pages a site sends you on to all stay in the same container, so signing in with Google, Microsoft or Apple works as usual. An open container reads as one group in the sidebar: its folder and tabs sit together in a rounded panel washed in the container's colour, with a fine edge in it and the container mark on the folder's row. A container tab that's elsewhere in the sidebar (a link you opened from it, say) carries a thin strip in the colour instead. Containers come in eight colours: right-click the folder and choose **Container Color**.
+Links you open from a container tab, sign-in windows and pop-ups, and the pages a site sends you on to all stay in the same container, so signing in with Google, Microsoft or Apple works as usual. An open container reads as one group in the sidebar: its folder and tabs sit together in a rounded panel washed in the container's colour, with a fine edge in it and the container mark on the folder's row. A container tab that's elsewhere in the sidebar (one you dragged out of the folder, say) carries a thin strip in the colour instead. Containers come in eight colours: right-click the folder and choose **Container Color**.
+
+## Temporary tabs in a container
+Pages you open from a tab in a container stay in the container's group, below the tabs it keeps, under a small **Temporary** label. That's true however you open them: clicking a link that opens a new tab, ⌘-click, middle-click, **Open Link in New Tab**, a page opening a new tab itself, or a Glance you expand into a full tab. Pages Lima opens in a container go there too: **New Tab in Container**, **Open Link in Container**, and a site you told Lima always opens in a container.
+
+They're temporary tabs, like the ones under **Tabs**, so the container doesn't grow with every link:
+
+- **⌘W** and middle-click close one (the container's own tabs stay, as any folder's do).
+- **Clear All** closes them and **Undo** brings them back where they were; **Clean Up** can close duplicates and tabs you haven't used, but never moves them out of the container.
+- To keep one, right-click it and choose **Keep in Work**, or drag it above the tabs the container keeps.
+- Dragging one out of the container's folder makes it an ordinary tab (still in the container, with the colour strip).
+- In a closed container, a page you open in the background goes in without opening the folder, and the folder's row lights up once to show where it went.
+- If a site has a rule for a different container, the rule wins and the page opens among that container's temporary tabs.
+- Sync never sends them: a linked container on your other Macs gets only the tabs it keeps.
+
+Links from tabs that aren't in a container open as they always have.
 
 A tab in a call (camera, microphone or screen sharing) is never reopened, so the call carries on.
 
@@ -39,7 +54,7 @@ Right-click a container for **New Tab in Container**, **Rename**, **Change Icon�
 
 ## With Cleanup, Clear All and Browsing Rewind
 - **Cleanup** never moves tabs into or out of a container and never removes one. Duplicates count only within one container, so the same page signed in to two accounts stays open twice.
-- **Clear All** closes temporary tabs as usual, including ones opened from a container tab; the tabs in a container's folder are kept like any folder's. **Undo** brings cleared tabs back in their containers.
+- **Clear All** closes temporary tabs as usual, including a container's temporary tabs; the tabs a container keeps stay like any folder's. **Undo** brings cleared tabs back in their containers, temporary ones among the container's temporary tabs. The count beside **Tabs** includes them.
 - **Browsing Rewind**, **Reopen Closed Tab**, ⌘Z, **Snooze** and the **Reading List** bring a page back in the container it was in, as long as the container is still there.
 - **Forget on Close** works per container: closing a site's last tab in one container clears that container's cookies for the site, and its history goes once no container has the site open.
 - Quitting and reopening Lima keeps every tab in its container.

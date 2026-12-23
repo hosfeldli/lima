@@ -26,6 +26,10 @@ export const ZEN_WORKSPACES_API = Object.freeze({
 /** What a Space element must offer: the pinned and temporary containers. */
 export const ZEN_SPACE_API = Object.freeze({ pinnedTabsContainer: "object", tabsContainer: "object" });
 
+/** What Lima needs from Zen's Glance (gZenGlanceManager), by name and kind:
+ * a container's temporary tabs take a Glance you expand to a full tab. */
+export const ZEN_GLANCE_API = Object.freeze({ fullyOpenGlance: "function", getTabOrGlanceParent: "function" });
+
 /** What Lima needs from Zen's window sync (ZenWindowSync), by name and kind. */
 export const ZEN_WINDOW_SYNC_API = Object.freeze({ on_TabOpen: "function" });
 
@@ -56,6 +60,8 @@ export const LimaZen = {
     for (const [name, kind] of Object.entries(ZEN_SPACE_API)) if (typeof space?.[name] !== kind || !space[name]) wrong.push(`space.${name}`);
     const sync = windowSync();
     for (const [name, kind] of Object.entries(ZEN_WINDOW_SYNC_API)) if (typeof sync?.[name] !== kind) wrong.push(`ZenWindowSync.${name}`);
+    for (const [name, kind] of Object.entries(ZEN_GLANCE_API)) if (typeof win.gZenGlanceManager?.[name] !== kind) wrong.push(`gZenGlanceManager.${name}`);
+    if (typeof win.gZenWindowSync?.setPinnedTabState !== "function") wrong.push("gZenWindowSync.setPinnedTabState");
     return wrong;
   },
 
@@ -161,6 +167,41 @@ export const LimaZen = {
       return false;
     }
     return true;
+  },
+
+  /** The tab a Glance preview was opened over (Zen's own answer), or the
+   * tab itself when it isn't a Glance. */
+  glanceParent(win, tab) {
+    try { return win?.gZenGlanceManager?.getTabOrGlanceParent?.(tab) ?? tab; } catch { return tab; }
+  },
+
+  /** Calls `expanded(tab, parent)` each time Zen turns a Glance preview
+   * into a full tab of its own (not into a split view), right after Zen has
+   * put it beside the tab it was opened over. Zen sends no event for this,
+   * so its function is wrapped once per window. Returns whether it could. */
+  onGlanceExpanded(win, expanded) {
+    const glance = win?.gZenGlanceManager;
+    if (typeof glance?.fullyOpenGlance !== "function" || glance.limaExpanded) return !!glance?.limaExpanded;
+    const original = glance.fullyOpenGlance;
+    glance.limaExpanded = true;
+    glance.fullyOpenGlance = function (options = {}, ...rest) {
+      const tab = win.gBrowser.selectedTab;
+      const parent = tab?.hasAttribute?.("zen-glance-tab") ? LimaZen.glanceParent(win, tab) : null;
+      // Zen moves and prepares the tab before its first await.
+      const result = original.call(this, options, ...rest);
+      if (parent && parent !== tab && !options?.forSplit && !tab.hasAttribute("zen-glance-tab")) {
+        try { expanded(tab, parent); } catch (error) { Services.console.logStringMessage(`[lima] glance expanded: ${error}`); }
+      }
+      return result;
+    };
+    return true;
+  },
+
+  /** Makes the page a pinned tab shows now the one it's pinned to, as Zen's
+   * "Replace Pinned URL with Current" does (without its toast). */
+  async setPinnedPage(win, tab) {
+    try { await win?.gZenWindowSync?.setPinnedTabState?.(tab); } catch {}
+    try { win?.gZenPinnedTabManager?.resetPinChangedUrl?.(tab); } catch {}
   },
 
   /** Temporary tab groups (not split views) in the shown Space. */

@@ -158,6 +158,9 @@ function walk(home, path = [], skip = () => false, rows = [], space = null, vaul
       walk(node, path, skip, rows, space, vault);
     } else if (isTab(node)) {
       if (elsewhere(node) || (vault && node.userContextId === vault) || node.closing || node.hasAttribute("zen-empty-tab") || node.hasAttribute("zen-glance-tab") || node.hasAttribute("zen-essential")) continue;
+      // A container's temporary tabs (pages opened from it) stay on this Mac:
+      // not sent, and not removed for being missing from another Mac's tree.
+      if (node.hasAttribute("lima-container-temp")) continue;
       rows.push({ url: syncedURL(node), title: syncedTitle(node), path, container: containerName(node), node });
     }
   }

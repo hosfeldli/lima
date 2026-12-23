@@ -6,6 +6,8 @@
  *  - which folder is which container (a saved map, folder id → container id),
  *  - the colour a new container gets (the folder colours, least used first),
  *  - which pages move into a container (web pages; Lima's own pages don't),
+ *  - which new tabs join a container's temporary tabs, and how that
+ *    section keeps together at the end of the container's folder,
  *  - and the keys Forget on Close uses, one per site per container. */
 
 /** Container colours, in the order new containers take them. Each is both a
@@ -79,4 +81,51 @@ export function forgetPlan(site, userContextId, open) {
   const key = siteKey(site, userContextId);
   if (!site || open.includes(key)) return null;
   return { userContextId: Number(userContextId) || 0, history: !open.some(other => other.startsWith(`${site}|`)) };
+}
+
+/** A container's temporary tabs: pages opened from it (links, ⌘-click,
+ * middle-click, window.open, Open Link in New Tab, an expanded Glance, a
+ * site rule's route, New Tab in Container). They sit at the end of the
+ * container's folder, below the tabs you keep, marked with this attribute
+ * (and the same session value, so the mark survives a restart). */
+export const TEMPORARY_ATTR = "lima-container-temp";
+/** The first of them carries the section's label. */
+export const TEMPORARY_FIRST_ATTR = "lima-container-temp-first";
+
+/**
+ * Whether a tab that just opened joins its container's temporary tabs.
+ * `opener` is the container (its id) whose folder holds the tab it was
+ * opened from, or 0; `tab` is what the new tab is: its own container and
+ * whether it's a Glance preview, in a split view, pinned, an Essential, in
+ * a folder already, or in a private window. Only a tab running in the very
+ * container it was opened from joins: a site rule that sent the page to
+ * another container wins, and links from tabs outside a container (or from
+ * a container tab you took out of its folder) open as they always have.
+ */
+export function joinsTemporary(opener, { userContextId = 0, glance = false, split = false, pinned = false, essential = false, inFolder = false, privateWindow = false } = {}) {
+  const id = Number(opener) || 0;
+  return id > 0 && Number(userContextId) === id && !glance && !split && !pinned && !essential && !inFolder && !privateWindow;
+}
+
+/**
+ * Keeps the temporary section in one piece after a row moves inside a
+ * container's folder. `items` are the folder's own rows in order ({ id,
+ * temporary }: its tabs and subfolders), `moved` the row that moved.
+ *  - A temporary tab you drag above a tab you keep is kept: { keep: true }.
+ *  - A kept tab dropped among the temporary ones goes back just above them:
+ *    { before: <first temporary id> }.
+ * Otherwise null: nothing to do.
+ */
+export function afterMove(items, moved) {
+  const at = items.findIndex(item => item.id === moved);
+  if (at < 0) return null;
+  const row = items[at];
+  if (row.temporary) return items.slice(at + 1).some(item => !item.temporary) ? { keep: true } : null;
+  const first = items.findIndex(item => item.temporary);
+  return first >= 0 && first < at ? { before: items[first].id } : null;
+}
+
+/** The row that carries the section's label: the first temporary one. */
+export function firstTemporary(items) {
+  return items.find(item => item.temporary)?.id ?? null;
 }

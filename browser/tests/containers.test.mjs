@@ -2,8 +2,8 @@
 // Forget on Close kept per container.
 import assert from "node:assert/strict";
 import test from "node:test";
-import { CONTAINER_COLORS, containerColor, containerName, forgetPlan, movesIntoContainer, nextColor, parseContainers, siteKey }
-  from "../overlay/lima/ui/containers.sys.mjs";
+import { afterMove, CONTAINER_COLORS, containerColor, containerName, firstTemporary, forgetPlan, joinsTemporary, movesIntoContainer, nextColor,
+  parseContainers, siteKey } from "../overlay/lima/ui/containers.sys.mjs";
 import { isFolderColor } from "../overlay/lima/ui/folder-colors.sys.mjs";
 
 test("the saved map keeps folder ids with positive whole container ids", () => {
@@ -65,4 +65,38 @@ test("a new container's name is never one another container has", async () => {
   assert.equal(uniqueName("New Container", ["New Container"]), "New Container 2");
   assert.equal(uniqueName("New Container", ["new container", "New Container 2"]), "New Container 3");
   assert.equal(uniqueName("Work", ["New Container"]), "Work");
+});
+
+test("a tab opened from a container's folder joins its temporary tabs, and nothing else does", () => {
+  // A link, ⌘-click, middle-click or window.open from a tab in Alice's folder.
+  assert.equal(joinsTemporary(3, { userContextId: 3 }), true);
+  // Links from tabs outside a container (or a container tab out of its folder) open as before.
+  assert.equal(joinsTemporary(0, { userContextId: 0 }), false);
+  assert.equal(joinsTemporary(0, { userContextId: 3 }), false);
+  // A site rule that sent the page to another container wins.
+  assert.equal(joinsTemporary(3, { userContextId: 5 }), false);
+  assert.equal(joinsTemporary(3, { userContextId: 0 }), false);
+  // Glance previews and split views stay Zen's; pinned, Essential and filed tabs are already somewhere.
+  for (const kind of ["glance", "split", "pinned", "essential", "inFolder", "privateWindow"]) {
+    assert.equal(joinsTemporary(3, { userContextId: 3, [kind]: true }), false, kind);
+  }
+  assert.equal(joinsTemporary("3", { userContextId: "3" }), true);
+  assert.equal(joinsTemporary(undefined, { userContextId: 3 }), false);
+});
+
+test("the temporary section stays in one piece at the end of the container's folder", () => {
+  const rows = (...spec) => spec.map(([id, temporary]) => ({ id, temporary }));
+  // A temporary tab dragged above a kept one is kept.
+  assert.deepEqual(afterMove(rows(["a", false], ["t1", true], ["b", false], ["t2", true]), "t1"), { keep: true });
+  // Moving within the section, or to its very end, changes nothing.
+  assert.equal(afterMove(rows(["a", false], ["t2", true], ["t1", true]), "t2"), null);
+  assert.equal(afterMove(rows(["a", false], ["t1", true]), "t1"), null);
+  // A kept tab dropped among the temporary ones goes back above them.
+  assert.deepEqual(afterMove(rows(["a", false], ["t1", true], ["b", false], ["t2", true]), "b"), { before: "t1" });
+  assert.deepEqual(afterMove(rows(["t1", true], ["sub", false]), "sub"), { before: "t1" });
+  // Kept rows above the section, and rows that aren't there, are left alone.
+  assert.equal(afterMove(rows(["b", false], ["a", false], ["t1", true]), "b"), null);
+  assert.equal(afterMove(rows(["a", false]), "gone"), null);
+  assert.equal(firstTemporary(rows(["a", false], ["t1", true], ["t2", true])), "t1");
+  assert.equal(firstTemporary(rows(["a", false])), null);
 });

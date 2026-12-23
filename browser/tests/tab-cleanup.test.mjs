@@ -237,3 +237,31 @@ test("reviewing one folder finds its duplicates and its sites, and the preview s
   const one = analyze([inWork("x", "https://a.com/1"), inWork("y", "https://a.com/2")], { now: NOW, scope: "work" });
   assert.equal(one.suggestions.find(entry => entry.id === "related"), undefined);
 });
+
+test("a container's temporary tabs are tidied like loose tabs, and never leave the container", () => {
+  // In Alice's folder: a kept page, then tabs opened from it (its temporary section).
+  const inAlice = { folder: "Alice", folderId: "alice", keptFolder: true, grouped: true, containerId: 3 };
+  const temp = (id, url, extra = {}) => tab(id, url, { ...inAlice, temporary: true, containerTemp: true, ...extra });
+  const tabs = [
+    tab("kept", "https://mail.example/inbox", { ...inAlice }),
+    temp("copy-of-kept", "https://mail.example/inbox"),
+    temp("old", "https://docs.example/a", { lastAccessed: NOW - DAY }), temp("new", "https://docs.example/a", { lastAccessed: NOW - 1000 }),
+    temp("blank", "about:newtab", { blank: true }),
+    temp("stale", "https://stale.example", { lastAccessed: NOW - 30 * DAY }),
+    temp("g1", "https://github.com/a"), temp("g2", "https://github.com/b"), temp("g3", "https://github.com/c"),
+  ];
+  const found = groups(tabs);
+  // A copy of a page the container keeps closes, and so does the older of two temporary copies.
+  assert.deepEqual(found.duplicates.map(change => [change.tabId, change.keepTabId]).sort(), [["copy-of-kept", "kept"], ["old", "new"]]);
+  assert.match(found.duplicates.find(change => change.tabId === "copy-of-kept").reason, /Already open in Alice/);
+  assert.deepEqual(found.blank.map(change => change.tabId), ["blank"]);
+  assert.deepEqual(found.archive.map(change => change.tabId), ["stale"]);
+  // Never grouped, filed or renamed: that would take them out of Alice.
+  assert.equal(found.related, undefined);
+  assert.equal(found.file, undefined);
+  assert.equal(found.titles, undefined);
+  // The broom (one click) closes the same duplicates and new tabs.
+  assert.deepEqual(automaticChanges(tabs, { now: NOW }).map(change => change.tabId).sort(), ["blank", "copy-of-kept", "old"]);
+  // The same page in another container is never a duplicate.
+  assert.equal(groups([temp("a", "https://x.example"), tab("b", "https://x.example", { temporary: true, containerId: 4 })]).duplicates, undefined);
+});
