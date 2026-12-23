@@ -472,7 +472,7 @@ def main(app):
             check(failures, icon["transition"] == "0.1s" and icon["inAnimation"] == "0.1s", f"14 icons crossfade in 100 ms ({icon})")
             check(failures, tokens["frameRadius"] == f"{max(5, int(tokens['border'][:-2]) - int(tokens['separation'][:-2]))}px",
                   f"15 the page's corners follow the window's ({tokens['radius']}, frame {tokens['frameRadius']})")
-            check(failures, (out["shadow"]["selected"] == "none" or out["shadow"]["selected"].startswith("rgb") and " 0px 0px 0px " in out["shadow"]["selected"] + " ")
+            check(failures, (out["shadow"]["selected"] == "none" or out["shadow"]["selected"].startswith(("rgb", "oklab", "oklch", "color(")) and " 0px 0px 0px " in out["shadow"]["selected"] + " ")
                   and out["shadow"]["toast"] not in ("none", ""), f"16 rows sit flat; only floating layers cast shadows ({out['shadow']})")
             check(failures, out["tint"].startswith("0.15s"), f"17 the toolbar tint eases over 150 ms ({out['tint']})")
             grow = out["grow"]
