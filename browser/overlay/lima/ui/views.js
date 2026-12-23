@@ -288,7 +288,8 @@ export async function renderIntegrations(app, section) {
     }
     // Only the matching rows, under their card and section names, with the
     // words marked and the first one scrolled to.
-    narrowSettings(content, terms, panes.filter(item => !item.pane.hidden && !terms.every(term => item.label.toLowerCase().includes(term))).map(item => item.pane));
+    narrowSettings(content, terms, panes.filter(item => !item.pane.hidden && !terms.every(term => item.label.toLowerCase().includes(term)))
+      .map(item => ({ pane: item.pane, byWords: terms.every(term => item.words.toLowerCase().includes(term)) })));
     empty.hidden = panes.some(item => !item.pane.hidden);
     // Switching groups slides the new one in a few pixels and crossfades.
     const now = terms.length ? null : active;
@@ -1356,8 +1357,8 @@ const SEARCH_ROW = "label, .row, .settings-link-row, li, .browser-setting";
 const SEARCH_HEADING = "h1, h2, h3, summary, legend, .settings-pane-head";
 const SKIP_MARK = new Set(["BUTTON", "OPTION", "SELECT", "TEXTAREA", "INPUT", "SCRIPT", "STYLE", "KBD", "MARK"]);
 
-/** Settings' search: in each shown pane (`panes`, the ones shown for their
- * contents rather than their name), hides what doesn't match `terms` down
+/** Settings' search: in each shown pane (`panes`, [{ pane, byWords }], the
+ * ones shown for their contents rather than their name), hides what doesn't match `terms` down
  * to the row, keeping card titles and section names as headings; marks the
  * words in what's left and scrolls to the first. A pane that matches only
  * by its keywords shows whole. No terms: everything back. */
@@ -1372,22 +1373,35 @@ export function narrowSettings(content, terms, panes) {
     .map(child => `${child.getAttribute?.("aria-label") ?? ""} ${child.getAttribute?.("title") ?? ""} ${child.getAttribute?.("placeholder") ?? ""}`).join(" ")}`.toLowerCase();
   const matches = node => { const text = textOf(node); return terms.every(term => text.includes(term)); };
   const hasForced = node => [...forced].some(row => node === row || node.contains(row));
-  const narrow = node => {
+  // Shows `node` only as far as it holds the words, down to the row; false
+  // when nothing in it is left. A pane found only by its keywords shows whole.
+  const narrow = (node, top = false, byWords = false) => {
     const kids = [...node.children];
     const hits = kids.filter(kid => !kid.matches(SEARCH_HEADING) && (hasForced(kid) || matches(kid)));
-    // The words are spread over several children (or none): show it whole.
-    if (!hits.length) return;
+    // The words are spread over several settings: none of them matches.
+    // A paragraph or control holds them itself.
+    if (!hits.length) return top ? byWords : !node.querySelector(SEARCH_ROW);
+    let any = false;
     for (const kid of kids) {
       if (kid.matches(SEARCH_HEADING)) continue;
-      if (!hits.includes(kid)) { kid.setAttribute("data-search-hidden", ""); continue; }
-      const title = kid.querySelector(":scope > h2, :scope > summary");
-      // A row, or a card whose own title matches, shows whole.
-      if (forced.has(kid) || (kid.matches(SEARCH_ROW) && !kid.querySelector(SEARCH_ROW)) || (title && matches(title))) continue;
-      if (kid.localName === "details") kid.open = true;
-      narrow(kid);
+      let show = hits.includes(kid);
+      if (show) {
+        const title = kid.querySelector(":scope > h2, :scope > summary");
+        // A row, or a card whose own title matches, shows whole.
+        const whole = forced.has(kid) || (kid.matches(SEARCH_ROW) && !kid.querySelector(SEARCH_ROW)) || (title && matches(title));
+        if (!whole) show = narrow(kid);
+        if (show && kid.localName === "details") kid.open = true;
+      }
+      if (!show) kid.setAttribute("data-search-hidden", "");
+      any ||= show;
     }
+    if (!any && top && byWords) {
+      for (const kid of kids) kid.removeAttribute("data-search-hidden");
+      return true;
+    }
+    return any;
   };
-  for (const pane of panes) narrow(pane);
+  for (const { pane, byWords } of panes) if (!narrow(pane, true, byWords)) pane.hidden = true;
   // Mark the words in what's shown.
   const pattern = new RegExp(terms.map(term => term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|"), "gi");
   const walker = content.ownerDocument.createTreeWalker(content, NodeFilter.SHOW_TEXT, { acceptNode: text => {
