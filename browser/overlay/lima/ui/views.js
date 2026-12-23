@@ -1031,9 +1031,9 @@ function legalNotices() {
   return el("div", { class: "legal-notices" },
     el("ul", { class: "privacy-facts" }, notices.map(([title, text]) => el("li", {}, icon("check"), el("span", {}, el("strong", { text: title }), " ", text)))),
     el("div", { class: "row" },
-      link("Licenses", "about:license"),
+      link("Open-source licenses", "about:license"),
       link("Legal Center and PDFs", "https://lima.liamhosfeld.com/legal")),
-    policyLinks([["Terms of Service", "terms"], ["End User License Agreement", "eula"], ["Open-source licenses", "licenses"],
+    policyLinks([["Terms of Service", "terms"], ["End User License Agreement", "eula"],
       ["Connected Apps Policy", "ai-usage"], ["Partner Terms", "partner"]]));
 }
 
