@@ -177,7 +177,7 @@ private let folders = ["cooking": "Cooking", "work": "Work", "travel": "Travel"]
     #expect(snapshot.totals["taught"] == 2)
     // It encodes to JSON, the shape docs/architecture/learning.md describes.
     let json = try JSONSerialization.jsonObject(with: JSONEncoder().encode(snapshot)) as? [String: Any]
-    #expect(Set(json?.keys.map { $0 } ?? []) == ["version", "enabled", "models", "totals", "recent", "corrections"])
+    #expect(Set(json?.keys.map { $0 } ?? []) == ["version", "enabled", "models", "totals", "recent", "corrections", "lessons"])
 }
 
 @Test func theSnapshotSaysWhenEachHabitWasLearnedAndWhatEachActionTaught() throws {

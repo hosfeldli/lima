@@ -538,6 +538,9 @@ export class ResultSet {
     this.webLimit = webLimit;
     this.best = [];
     this.learning = {};
+    // What you taught Search: a function that moves rows you said Not This
+    // to below the rest (ui/search-teach.sys.mjs sinkRows), or null.
+    this.sink = null;
     this.pool = [];
     this.local = [];
     this.web = [];
@@ -564,6 +567,7 @@ export class ResultSet {
       EXPANDED_LIMIT + 2 * this.best.length + 4)
       // A row Best Match already shows (the open tab for a typed address) isn't repeated.
       .filter(item => !best.has(item.key) && !(item.url && bestURLs.has(normalizeURL(item.url))));
+    if (this.sink) this.local = this.sink(this.local);
   }
 
   setWeb(items) {

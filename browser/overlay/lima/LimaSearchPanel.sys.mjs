@@ -16,6 +16,9 @@ import {
   tryInstead,
 } from "resource://lima/ui/search-preview.sys.mjs";
 import { POLISH, middleTruncate } from "resource://lima/ui/polish.sys.mjs";
+import {
+  SINK_AT, isSunk, lessonFor, lessonMatch, offerTeach, pinFor, sinkRows, sunkFor, targetKey, targetOf, taughtText, teachable,
+} from "resource://lima/ui/search-teach.sys.mjs";
 
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
@@ -35,6 +38,7 @@ ChromeUtils.defineESModuleGetters(lazy, {
   transformsFor: "resource://lima/ui/text-transforms.sys.mjs",
   LimaTabs: "resource://lima/LimaTabs.sys.mjs",
   LimaUndoHistory: "resource://lima/LimaUndoHistory.sys.mjs",
+  showToast: "resource://lima/LimaToast.sys.mjs",
   LimaFind: "resource://lima/LimaFind.sys.mjs",
   LimaNotesBookmarks: "resource://lima/LimaNotesBookmarks.sys.mjs",
   LimaZen: "resource://lima/LimaZenAdapter.sys.mjs",
@@ -335,6 +339,11 @@ class Panel {
     // workspace it was opened from. A click switches.
     this.where = el(doc, "button", { id: "lima-search-where", type: "button", hidden: true, title: "Switch where pages open",
       onmousedown: event => event.preventDefault(), onclick: () => { this.cycleMode(); this.input.focus(); } });
+    // Teaching Search from a miss: the words you're teaching it, as a
+    // token before what you type to find the result. A click or esc goes
+    // back to the results.
+    this.teachChip = el(doc, "button", { id: "lima-search-teach-chip", type: "button", hidden: true, title: "Back to the results (esc)",
+      onmousedown: event => event.preventDefault(), onclick: () => { this.leaveTeach(); } });
     this.spinner = el(doc, "span", { id: "lima-search-spinner", hidden: true, "aria-hidden": "true" });
     // The container pages open in, from a container tab (LimaContainerRules).
     this.account = el(doc, "span", { id: "lima-search-account", hidden: true });
@@ -355,7 +364,7 @@ class Panel {
     this.body = el(doc, "div", { id: "lima-search-body" },
       el(doc, "div", { id: "lima-search-list" }, this.listTitle, this.results), this.preview);
     this.panel = el(doc, "div", { id: "lima-search", role: "dialog", "aria-label": "Lima Search" },
-      el(doc, "div", { id: "lima-search-field" }, this.mark, this.scope, this.input, this.spinner, this.account, this.where, this.escHint),
+      el(doc, "div", { id: "lima-search-field" }, this.mark, this.scope, this.teachChip, this.input, this.spinner, this.account, this.where, this.escHint),
       this.scopeHint, this.contextChip, this.status, this.body, this.live, this.foot);
     this.scrim = el(doc, "div", { id: "lima-search-scrim", hidden: true, onpointerdown: event => { if (event.target === this.scrim) this.close(); } }, this.panel);
     doc.documentElement.append(this.scrim);
@@ -443,6 +452,8 @@ class Panel {
     this.expanded = null;
     this.view = null;
     this.pctx = null;
+    this.teaching = null;
+    this.paintTeachChip();
     this.openGeneration = (this.openGeneration ?? 0) + 1;
     this.input.value = initial;
     this.selectedKey = null;
@@ -461,6 +472,20 @@ class Panel {
     // while you type, so notes and history are found by meaning too.
     if (!this.private) lazy.LimaBridge.request("search.prepare").catch(() => {});
     this.loadNoteFolders();
+    this.loadLessons();
+  }
+
+  /** What you taught Search, fresh from the runtime each time Search opens
+   * (Settings and Today may have forgotten some). Ranking reads the copy
+   * LimaLearning keeps, so row one never waits for it. */
+  loadLessons() {
+    if (this.private) return;
+    const generation = this.openGeneration;
+    const before = lazy.LimaLearning.lessonsStamp();
+    lazy.LimaLearning.loadLessons(this.win).then(() => {
+      if (generation !== this.openGeneration || !this.isOpen || lazy.LimaLearning.lessonsStamp() === before) return;
+      if (this.input.value && !this.view && !this.actionsFor && !this.set?.frozen) this.query();
+    }).catch(() => {});
   }
 
   /** Centred over the page area, 72 px below its top: 780 px with the
@@ -655,6 +680,8 @@ class Panel {
     this.actionsFor = null;
     this.expanded = null;
     this.view = null;
+    this.teaching = null;
+    this.paintTeachChip();
     this.confirming = null;
     this.spinner.hidden = true;
     this.previewKey = null;
@@ -690,17 +717,26 @@ class Panel {
     const target = this.scopeNow();
     const generation = ++this.generation;
     const started = this.win.performance.now();
+    // Finding what you meant, to teach Search (openTeach).
+    if (this.teaching) return this.teachQuery(this.input.value.trim(), generation);
     if (target === "page" && !this.context) this.setContext(this.currentPage());
     this.paintScopeHint();
     const remote = !this.private && Services.prefs.getBoolPref(PREFS.suggest, true);
     const webLimit = target === "web" ? 8 : Math.max(0, Math.min(8, Services.prefs.getIntPref(PREFS.webSuggestions, WEB_LIMIT)));
     const suggest = (!target || target === "web") && remote && webLimit > 0;
     this.set = new ResultSet(text, { webExpected: !!text && suggest, webLimit });
+    // What you taught Search (ui/search-teach.sys.mjs): a result you said
+    // Not This to sinks below the rest; a first place leads Best Match.
+    this.lessons = this.private ? [] : lazy.LimaLearning.lessons(this.win);
+    this.sunk = text && this.lessons.length ? sunkFor(text, this.lessons) : new Set();
+    if (this.sunk.size) this.set.sink = rows => sinkRows(rows, this.sunk);
     this.pending = 0;
     this.holdHeight();
     const local = rows => {
       if (generation !== this.generation) return;
       for (const row of rows) row.learningKey ??= `${row.kind}:${row.url ?? row.key}`;
+      // Best Match's taught first place already shows this result.
+      if (this.pinKey) rows = rows.filter(row => !this.samePin(row));
       this.set.addLocal(rows);
       this.metrics.local ??= this.win.performance.now() - started;
       this.paint();
@@ -883,7 +919,70 @@ class Panel {
       }
     }
     if (!url) rows.push(this.webRow(text));
-    return rows;
+    return this.taughtBest(text, rows, { taught: !url && !tool });
+  }
+
+  /** Best Match with what you taught Search: a result you said Not This to
+   * leaves it, and the first place you taught for these words (or close
+   * variants) leads it. An address you typed or an answer still comes first. */
+  taughtBest(text, rows, { taught = true } = {}) {
+    this.pinKey = null;
+    if (this.private || !this.lessons?.length) return rows;
+    let out = this.sunk?.size ? rows.filter(row => row.key === "web" || !isSunk(row, this.sunk)) : rows;
+    const pin = taught ? this.pinnedRow(text) : null;
+    if (pin) {
+      this.pinKey = targetKey(pin.lesson.target);
+      out = [pin, ...out.filter(row => !this.samePin(row))];
+    }
+    return out;
+  }
+
+  /** A row for the result Best Match's taught first place already shows. */
+  samePin(row) {
+    if (!this.pinKey) return false;
+    const target = targetOf(row);
+    return !!target && targetKey(target) === this.pinKey;
+  }
+
+  pinnedRow(text) {
+    const found = pinFor(text, this.lessons, { exists: lesson => !lesson.target.startsWith("command:")
+      || this.commandList().some(command => `command:${command.id}` === lesson.target) });
+    return found ? this.lessonRow(found.lesson) : null;
+  }
+
+  /** A taught result as a row, opening what it points at: an open tab with
+   * its address (switching to it), else the page, the note, the command,
+   * the file or the app. */
+  lessonRow(lesson) {
+    const type = lesson.target.slice(0, lesson.target.indexOf(":"));
+    const value = lesson.target.slice(type.length + 1);
+    const said = `Taught for “${lesson.query}”`;
+    const taught = { taught: lesson, lesson, why: "taught" };
+    if (type === "url") {
+      const key = targetKey(lesson.target);
+      const tab = this.tabRows("").find(row => /^https?:/i.test(row.url) && targetKey(`url:${row.url}`) === key);
+      if (tab) return { ...tab, ...taught, key: `taught:${lesson.id}`, switchTo: true, subtitle: `${said} · Switch to tab · ${tab.host || tab.url}` };
+      let host = value;
+      try { host = new URL(value).host.replace(/^www\./, ""); } catch {}
+      const kind = lesson.source === "bookmark" ? "bookmark" : "history";
+      return { key: `taught:${lesson.id}`, kind, icon: kind, title: lesson.title || value, url: value, subtitle: `${said} · ${host}`,
+        action: "Open", browser: true, ...taught, run: () => this.openURL(value) };
+    }
+    if (type === "note") {
+      const url = `about:lima?note=${encodeURIComponent(value)}`;
+      return { key: `taught:${lesson.id}`, kind: "note", icon: "note", title: lesson.title, noteId: value, folder: this.noteFolders?.get(value) || null, url,
+        subtitle: `${said} · ${lesson.place}`, action: "Open", ...taught, run: () => lazy.LimaTabs.openOrFocus(this.win, url) };
+    }
+    if (type === "command") {
+      const command = this.commandList().find(entry => entry.id === value);
+      return command ? { ...this.commandRow(command), ...taught, subtitle: said } : null;
+    }
+    if (type === "file") return { ...this.fileRow({ path: value, name: lesson.title }), ...taught, subtitle: `${said} · ${lesson.place}` };
+    if (type === "app") {
+      return { key: `taught:${lesson.id}`, kind: "app", icon: "app", image: macIcon(value), appPath: value, title: lesson.title, subtitle: said,
+        action: "Launch", ...taught, run: () => lazy.LimaBridge.request("system.openApp", { path: value }) };
+    }
+    return null;
   }
 
   /** The inline answer for `text` (a sum, a conversion, a time, a colour),
@@ -987,6 +1086,7 @@ class Panel {
           icon: command ? "bolt" : recipe ? "recipe" : source.icon, title: r.title, noteId, folder: folder || null, recipe,
           // Apps show their own icon, as in the Dock.
           image: r.action.type === "openApp" && r.action.payload?.path ? macIcon(r.action.payload.path) : undefined,
+          appPath: r.action.type === "openApp" ? r.action.payload?.path : undefined,
           subtitle: r.subtitle, score: r.score, learned: r.learned, nativeKey: r.key, command, why: r.matched === "meaning" ? "meaning" : null,
           url: r.action.type === "openNote" ? `about:lima?note=${encodeURIComponent(r.action.payload.id)}` : undefined,
           highlights: r.source === "note" ? text.match(/[\p{L}\p{N}]+/gu) : null,
@@ -1022,7 +1122,11 @@ class Panel {
   async fileRows(text) {
     if (this.private || text.length < 2) return [];
     const files = await lazy.LimaBridge.request("files.search", { query: text, limit: 20 }).catch(() => []);
-    return files.map(file => ({
+    return files.map(file => this.fileRow(file));
+  }
+
+  fileRow(file) {
+    return ({
       key: `file:${file.path}`, kind: "file", icon: file.directory ? "folder" : "file", title: file.name, image: macIcon(file.path), path: file.path, directory: !!file.directory,
       subtitle: file.path.replace(Services.dirsvc.get("Home", Ci.nsIFile).path, "~"), action: file.directory ? "Show" : "Open",
       run: () => {
@@ -1036,7 +1140,7 @@ class Panel {
         if (/\.(?:md|markdown)$/i.test(file.path)) return lazy.LimaTabs.openOrFocus(this.win, `view-source:${url}`);
         local.launch();
       },
-    }));
+    });
   }
 
   async webRows(text, limit) {
@@ -1998,6 +2102,9 @@ class Panel {
    * ui/search-preview.sys.mjs previewButtons), then what else it can do. */
   previewActions(item) {
     if (!item || item.info) return [];
+    // Finding what you meant: choosing a result teaches Lima.
+    if (item.teachFor) return [{ key: "pv:teach", icon: "spark", title: "Teach Lima", action: "Teach Lima", inline: true, primary: true, run: item.run }];
+    if (item.teach) return [{ key: "pv:find", icon: "search", title: "Find It", action: "Find it", inline: true, primary: true, run: item.run }];
     const own = previewButtons(item, { isPrivate: this.private }).map((button, index) => ({ ...this.previewAction(item, button), primary: index === 0 }))
       .filter(action => action.run);
     // What a button is about, so "Open in a new tab" and "Search in new tab"
@@ -2013,7 +2120,9 @@ class Panel {
       return true;
     });
     // A few more after the named ones; → in a narrow window lists them all.
-    return [...own, ...extra.slice(0, Math.max(0, 6 - own.length))];
+    // Not This (or Show Again, or Forget What You Taught) is always last.
+    const teach = this.teachActions(item);
+    return [...own, ...extra.slice(0, Math.max(0, 6 - own.length - teach.length)), ...teach];
   }
 
   /** One of the preview's named buttons, wired to what it does. */
@@ -2191,6 +2300,10 @@ class Panel {
       const state = this.noResults ? `none:${text}` : this.set?.loading ? "loading" : `empty:${text}`;
       return this.showPreview(state, () => this.marked(this.noResults ? noResultsLine(text, { scope: this.target ? scopeLabel(this.target) : "" })
         : this.set?.loading || this.pending ? "" : text ? "No matches" : "Search, go anywhere or run any command"));
+    }
+    if (item.teach) {
+      return this.showPreview(`teach:${this.text()}`, () => this.marked("Find what you meant in every open tab, all your history, Browsing Rewind and your notes. "
+        + "Choose it and Lima puts it first when you search this again. It stays on this Mac."));
     }
     const actions = this.actionsFor?.preview ? this.actionsFor.actions : this.previewActions(item);
     const state = `${item.key}|${item.title}|${item.subtitle ?? ""}|${item.toggle ?? ""}|${item.valueLabel ?? ""}|${actions.map(action => action.key).join(",")}`;
@@ -2483,7 +2596,9 @@ class Panel {
       onmousedown: event => { event.preventDefault(); this.activate(item); } },
       el(doc, "span", { class: "lima-s-icon", "data-kind": kind, title: KIND_NAME[kind] ?? null }, icon, badge),
       el(doc, "span", { class: "lima-s-text" }, title,
-        item.why === "meaning" ? el(doc, "span", { class: "lima-s-why", title: "Found by what your words mean, on this Mac", text: "by meaning" }) : null,
+        item.why === "meaning" ? el(doc, "span", { class: "lima-s-why", title: "Found by what your words mean, on this Mac", text: "by meaning" })
+          : item.taught ? el(doc, "span", { class: "lima-s-why", "data-why": "taught", title: `You taught Lima this for “${item.taught.query}”`, text: "taught" })
+            : item.sunk ? el(doc, "span", { class: "lima-s-why", "data-why": "sunk", title: "You said Not This for this search", text: "not this" }) : null,
         item.subtitle ? el(doc, "span", { class: "lima-s-sub" }, this.highlight(item.subtitle, item.highlights)) : null),
       thumb,
       trailing,
@@ -2505,10 +2620,17 @@ class Panel {
       headings = true;
       this.noResults = true;
     }
+    // The quiet last row, once everything has answered and nothing waits
+    // below: teach Search what you meant (ui/search-teach.sys.mjs offerTeach).
+    if (!this.view && offerTeach({ text, settled: this.settled(), hidden: this.noResults ? 0 : hidden, isPrivate: this.private, target: this.target,
+      address: !!navigationURL(text) })) {
+      sections = this.noResults ? sections.map(section => ({ ...section, items: [...section.items, this.teachRow(text)] }))
+        : [...sections, { id: "teach", title: "Not what you’re looking for?", items: [this.teachRow(text)] }];
+    }
     // A chosen scope titles the list with its count ("Notes · 3").
     const count = sections.reduce((sum, section) => sum + section.items.length, 0) + (hidden || 0);
-    this.listTitle.hidden = !this.target || this.noResults || !!this.view?.calculator;
-    this.listTitle.textContent = this.target ? listTitle(scopeLabel(this.target), this.set?.loading && !this.view ? 0 : count) : "";
+    this.listTitle.hidden = !(this.target || this.view?.teach) || this.noResults || !!this.view?.calculator;
+    this.listTitle.textContent = this.view?.teach ? this.view.title : this.target ? listTitle(scopeLabel(this.target), this.set?.loading && !this.view ? 0 : count) : "";
     if (this.target && sections.length === 1 && !this.noResults) headings = false;
     const before = this.results.querySelector('[aria-selected="true"]');
     const from = before ? { key: before.dataset.key, top: before.offsetTop } : null;
@@ -2520,7 +2642,7 @@ class Panel {
     let index = 0;
     for (const section of sections) {
       const label = `lima-s-group-${section.id}`;
-      const showHeading = headings || (section.id === "best" && this.set?.titles && section.items.length);
+      const showHeading = (headings && section.id !== "teach") || (section.id === "best" && this.set?.titles && section.items.length);
       nodes.push(el(doc, "div", { role: "group", "aria-labelledby": showHeading ? label : null, "aria-label": showHeading ? null : section.title, class: "lima-s-section", "data-section": section.id },
         showHeading ? el(doc, "div", { id: label, class: "lima-s-group", role: "presentation", text: section.title }) : null,
         section.items.flatMap(item => {
@@ -2534,7 +2656,7 @@ class Panel {
       space.style.height = `${reserve * 36}px`;
       nodes.push(space);
     }
-    if (!this.items.length && !(this.set?.loading && !this.view)) {
+    if (!this.items.length && !(this.set?.loading && !this.view) && !this.view?.loading) {
       const hint = this.view?.calculator ? "Type a calculation, like 15% of 80 or 5 km to mi"
         : this.target === "commands" && text ? "No commands or settings match" : text ? "No matches"
         : this.target ? `Type to search ${scopeLabel(this.target).toLowerCase()}` : EMPTY_HINT;
@@ -2580,6 +2702,232 @@ class Panel {
         subtitle: "Only pages read with Remember what you read on are kept", info: true, inline: true, run: () => {} }] }], text, frozen: false };
     this.selectedKey = null;
     this.paint();
+  }
+
+  // MARK: Teaching Search from a miss
+
+  /** The quiet last row: "Not what you're looking for?" (ui/search-teach.sys.mjs offerTeach). */
+  teachRow(text) {
+    return { key: "teach", kind: "teach", icon: "search", teach: true, inline: true, title: "Not what you’re looking for?",
+      subtitle: "Find it and teach Lima", action: "Find it", run: () => this.openTeach(text) };
+  }
+
+  /** Find what you meant, wider than Search looks by default (every open
+   * tab in every window and Space, all history and bookmarks, Browsing
+   * Rewind, notes by meaning, pages Remember what you read kept, or an
+   * address you paste or drop), and choose it to teach Lima that it's what
+   * these words mean. The field starts with the words; change them to find
+   * it. Esc goes back. */
+  openTeach(query) {
+    const words = String(query ?? "").trim();
+    if (this.private || !words) return;
+    this.teaching = { query: words, back: this.input.value };
+    this.actionsFor = null;
+    this.expanded = null;
+    this.selectedKey = null;
+    this.clearStatus();
+    this.paintTeachChip();
+    this.input.value = words;
+    this.input.focus();
+    this.input.select();
+    this.crossfade();
+    this.query();
+  }
+
+  /** Back to the results for the words you were teaching (or `query`). */
+  leaveTeach({ query = null } = {}) {
+    if (!this.teaching) return;
+    const back = query ?? this.teaching.back;
+    this.teaching = null;
+    this.view = null;
+    this.selectedKey = null;
+    this.paintTeachChip();
+    this.input.value = back;
+    this.input.focus();
+    this.crossfade();
+    this.query();
+  }
+
+  paintTeachChip() {
+    const teaching = this.teaching;
+    this.teachChip.hidden = !teaching;
+    this.scrim.toggleAttribute("lima-teaching", !!teaching);
+    if (!teaching) {
+      this.teachChip.replaceChildren();
+      if (!this.target) this.input.placeholder = PLACEHOLDER;
+      return;
+    }
+    const words = teaching.query.length > 28 ? `${teaching.query.slice(0, 27)}…` : teaching.query;
+    this.teachChip.replaceChildren(glyph(this.doc, "spark"), el(this.doc, "span", { text: `Teach “${words}”` }));
+    this.teachChip.setAttribute("aria-label", `Teaching Lima Search what “${teaching.query}” means. Back to the results`);
+    this.input.placeholder = "Find it: other words, an address or a link";
+  }
+
+  /** The list changes in place: a short crossfade (only a fade under Reduce Motion). */
+  crossfade() {
+    const reduce = this.win.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    try {
+      this.body.animate(reduce ? [{ opacity: 0.35 }, { opacity: 1 }] : [{ opacity: 0.35, translate: "0 3px" }, { opacity: 1, translate: "0 0" }],
+        { duration: reduce ? 140 : 180, easing: SETTLE });
+    } catch {}
+  }
+
+  /** The teach view's rows, ranked as Search ranks, every one a result
+   * Lima could put first. */
+  teachQuery(text, generation) {
+    const query = this.teaching.query;
+    const set = new ResultSet(text, { webExpected: false, limit: 40, webLimit: 0 });
+    set.expand();
+    this.set = set;
+    this.lessons = lazy.LimaLearning.lessons(this.win);
+    this.sunk = new Set();
+    this.pinKey = null;
+    this.pending = 0;
+    const address = navigationURL(text);
+    if (address && /^https?:/i.test(address)) {
+      let host = address;
+      try { host = new URL(address).host.replace(/^www\./, ""); } catch {}
+      set.setBest([{ key: `addr:${address}`, kind: "history", icon: "globe", title: host, url: address, subtitle: `This address · ${address}`, browser: true,
+        run: () => this.openURL(address) }], 1);
+    }
+    const show = () => {
+      if (generation !== this.generation || !this.teaching) return;
+      const rows = (text ? [...set.best, ...set.local] : this.everyTabRow().sort((a, b) => (b.lastUsed ?? 0) - (a.lastUsed ?? 0)))
+        .filter(teachable).slice(0, 40).map(row => ({ ...row, teachFor: row, action: "Teach Lima", inline: true, toggle: undefined, valueLabel: null,
+          shortcut: null, closeTab: undefined, run: () => this.teachFrom(row) }));
+      const title = text ? `What did you mean by “${query}”?` : "Open tabs";
+      const items = rows.length || this.pending ? rows : [{ key: "teach:none", icon: "search", title: "Nothing here either",
+        subtitle: "Try other words, or paste the page’s address", info: true, inline: true, run: () => {} }];
+      this.view = { teach: true, title: text ? `What did you mean by “${query}”?` : `What did you mean by “${query}”? Your open tabs`, text, frozen: false,
+        loading: !items.length, sections: items.length ? [{ id: "teach", title, items }] : [] };
+      this.paint();
+    };
+    const add = rows => {
+      if (generation !== this.generation || !this.teaching) return;
+      set.addLocal((rows ?? []).filter(teachable));
+      show();
+    };
+    const wait = promise => {
+      this.pending++;
+      this.spinner.hidden = false;
+      Promise.resolve(promise).then(add).catch(() => {}).finally(() => {
+        if (generation !== this.generation) return;
+        if (--this.pending === 0) { this.spinner.hidden = true; show(); }
+      });
+    };
+    if (text) {
+      add(this.everyTabRow());
+      add(this.commandRows(text));
+      wait(lazy.LimaBridge.request("search.query", { query: text, limit: 30, source: "note" }).then(response => this.limaRows(text, "notes", response)));
+      wait(this.historyRows(text, { limit: 30 }));
+      wait(this.relatedHistoryRows(text, { limit: 8 }));
+      wait(this.rewindRows(text));
+      wait(lazy.LimaRecall.searchRows(this, text));
+      if (sourceOn("files")) wait(this.fileRows(text));
+    }
+    show();
+  }
+
+  /** Every open tab: this window's, in every Space, and other windows'. */
+  everyTabRow() {
+    const rows = this.tabRows("", { includeSelected: true });
+    let index = 0;
+    for (const win of Services.wm.getEnumerator("navigator:browser")) {
+      index++;
+      if (win === this.win || win.closed || !win.gBrowser || lazy.PrivateBrowsingUtils.isWindowPrivate(win)) continue;
+      for (const tab of win.gBrowser.tabs) {
+        if (tab.closing || tab.hasAttribute("zen-empty-tab")) continue;
+        const url = lazy.tabURL(tab) ?? tab.linkedBrowser?.currentURI?.spec ?? "";
+        let host = "";
+        try { host = /^https?:/.test(url) ? new URL(url).host.replace(/^www\./, "") : ""; } catch {}
+        rows.push({ key: `tab:w${index}:${tab.linkedPanel ?? url}`, kind: "tab", icon: "tab", title: tab.label, url, host, tab, lastUsed: tab.lastAccessed,
+          subtitle: ["Tab in another window", host].filter(Boolean).join(" · "), action: "Switch to tab",
+          run: () => { win.gBrowser.selectedTab = tab; win.focus(); } });
+      }
+    }
+    return rows;
+  }
+
+  /** Pages Browsing Rewind keeps (closed and cleared ones, 30 days). */
+  async rewindRows(text) {
+    if (this.private) return [];
+    const entries = await lazy.LimaBridge.request("browsing.list", { query: text, limit: 10 }).catch(() => []);
+    return (Array.isArray(entries) ? entries : []).filter(entry => /^https?:/i.test(entry?.url ?? "")).map(entry => {
+      let host = "";
+      try { host = new URL(entry.url).host.replace(/^www\./, ""); } catch {}
+      return { key: `rewind:${entry.id}`, kind: "history", icon: "history", title: entry.title || entry.url, url: entry.url,
+        subtitle: `Browsing Rewind · ${host}`, lastUsed: ms(entry.at), browser: true, action: "Open", run: () => this.openURL(entry.url) };
+    });
+  }
+
+  /** You chose what you meant: Lima keeps it as the first place for these
+   * words (and close variants), and you're back at the results with it
+   * first and selected, so ↩ opens it. The toast has Undo. */
+  async teachFrom(row) {
+    const query = this.teaching?.query;
+    const lesson = query && lessonFor(row, query, { folder: row.folder ?? (row.noteId ? this.noteFolders?.get(row.noteId) : null) });
+    if (!lesson) return;
+    let result;
+    try { result = await lazy.LimaLearning.teach(this.win, lesson); }
+    catch (error) { this.setStatus("bad", "Couldn’t teach Lima", friendlyError(error)); return; }
+    if (!result?.lesson || !this.isOpen) return;
+    this.leaveTeach({ query });
+    this.toastLesson(result, "It comes first when you search this again");
+  }
+
+  /** Not This: the result sinks below the rest for these words. */
+  async notThis(item) {
+    const query = this.text();
+    const lesson = lessonFor(item, query, { kind: "not", folder: item.folder ?? (item.noteId ? this.noteFolders?.get(item.noteId) : null) });
+    if (!lesson) return;
+    let result;
+    try { result = await lazy.LimaLearning.teach(this.win, lesson); }
+    catch (error) { this.setStatus("bad", "Couldn’t teach Lima", friendlyError(error)); return; }
+    if (!result?.lesson) return;
+    this.toastLesson(result, "It goes below the rest when you search this");
+    this.requery();
+  }
+
+  /** Forgets a lesson (a taught first place, or a Not This), with Undo. */
+  async forgetLesson(lesson) {
+    if (!lesson) return;
+    try { await lazy.LimaLearning.unteach(this.win, lesson.id); }
+    catch (error) { this.setStatus("bad", "Couldn’t forget it", friendlyError(error)); return; }
+    lazy.showToast(this.win, { title: `Forgot: ${taughtText(lesson)}`, undo: async () => {
+      await lazy.LimaLearning.unteach(this.win, null, [lesson]);
+      this.requery();
+    } });
+    this.requery();
+  }
+
+  toastLesson(result, detail) {
+    lazy.showToast(this.win, { title: taughtText(result.lesson), detail, undo: async () => {
+      await lazy.LimaLearning.unteach(this.win, result.lesson.id, result.replaced ?? []);
+      this.requery();
+    } });
+  }
+
+  /** The results again, after a lesson changed (keeps the panel as it is otherwise). */
+  requery() {
+    if (!this.isOpen || this.teaching || this.view?.calculator) return;
+    this.actionsFor = null;
+    this.selectedKey = null;
+    this.view = null;
+    this.query();
+  }
+
+  /** Not This, Show Again or Forget What You Taught, for a result. */
+  teachActions(item) {
+    const query = this.text();
+    if (this.private || this.view || this.teaching || !query || !teachable(item)) return [];
+    const words = query.length > 24 ? `${query.slice(0, 23)}…` : query;
+    if (item.taught) return [{ key: "act:forget-taught", icon: "undo", title: "Forget What You Taught", action: "Forget", inline: true, run: () => this.forgetLesson(item.taught) }];
+    if (item.sunk) {
+      const key = targetKey(targetOf(item));
+      const lesson = (this.lessons ?? []).find(entry => entry.kind === "not" && targetKey(entry.target) === key && lessonMatch(query, entry.query) >= SINK_AT);
+      return lesson ? [{ key: "act:show-again", icon: "undo", title: `Show Again for “${words}”`, action: "Show Again", inline: true, run: () => this.forgetLesson(lesson) }] : [];
+    }
+    return [{ key: "act:not-this", icon: "eye-off", title: `Not This for “${words}”`, action: "Not This", inline: true, run: () => this.notThis(item) }];
   }
 
   /** The highlight glides from the row it left (120 ms; none under Reduce Motion). */
@@ -2633,6 +2981,8 @@ class Panel {
       parts.push(hint("⇥", "Next field"), hint("esc", "Cancel"));
     } else if (this.expanded?.result) {
       parts.push(hint("⌘C", "Copy"), hint("esc", "Done"));
+    } else if (this.teaching && !this.actionsFor) {
+      parts.push(hint("↑↓", "Move"), hint("↩", "Teach Lima"), hint("esc", "Back to the results"));
     } else if (this.actionsFor?.preview) {
       parts.push(hint("↑↓", "Move"), hint("↩", "Choose"), hint("←", "Back to the list"));
     } else if (this.actionsFor) {
@@ -2790,6 +3140,7 @@ class Panel {
       if (this.expanded) this.collapse();
       else if (this.actionsFor) this.leavePreview();
       else if (this.confirming) { this.confirming = null; this.clearStatus(); }
+      else if (this.teaching) this.leaveTeach();
       else if (input.value) {
         input.value = "";
         this.selectedKey = null;
@@ -2797,6 +3148,9 @@ class Panel {
         this.clearStatus();
         this.query();
       } else this.close();
+    } else if (event.key === "Backspace" && !event.metaKey && caretAtStart && this.teaching) {
+      event.preventDefault();
+      this.leaveTeach();
     } else if (event.key === "Backspace" && !event.metaKey && caretAtStart && this.target) {
       event.preventDefault();
       this.setTarget(null);
@@ -2817,6 +3171,8 @@ class Panel {
       else this.expanded.node.querySelector("button, pre")?.focus();
     } else if (event.key === "Tab" && !event.altKey && !event.metaKey && !event.ctrlKey) {
       event.preventDefault();
+      // Finding what you meant looks everywhere already.
+      if (this.teaching) return;
       if (this.scopeMatches?.length) { this.completeScope(this.scopeMatches[event.shiftKey ? this.scopeMatches.length - 1 : 0]); return; }
       this.cycleTarget(event.shiftKey);
     } else if (event.key === "ArrowRight" && !event.altKey && !event.metaKey && !this.actionsFor && caretAtEnd && item) {

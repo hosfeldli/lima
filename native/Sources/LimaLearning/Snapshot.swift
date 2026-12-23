@@ -56,6 +56,23 @@ public struct LearningSnapshot: Codable, Equatable, Sendable {
         public var associations: [Reference]
     }
 
+    /// What you taught Search on purpose, newest first. Listed whether or
+    /// not learning is on, because they work either way.
+    public struct Lesson: Codable, Equatable, Sendable {
+        public var id: Int
+        /// `first` or `not`.
+        public var kind: String
+        public var query: String
+        public var target: String
+        public var title: String
+        public var place: String
+        public var source: String
+        /// Milliseconds since 1970.
+        public var at: Double
+        /// "Taught: “tax” → Notes ▸ 2026 taxes".
+        public var text: String
+    }
+
     public var version: Int
     public var enabled: Bool
     public var models: [Model]
@@ -64,6 +81,7 @@ public struct LearningSnapshot: Codable, Equatable, Sendable {
     public var recent: [Event]
     /// The most recent corrections, newest first.
     public var corrections: [Event]
+    public var lessons: [Lesson]
 }
 
 extension LearningEngine {
@@ -106,8 +124,12 @@ extension LearningEngine {
         }
         return LearningSnapshot(version: state.version, enabled: state.enabled, models: models,
                                 totals: ["associations": associationsTotal, "taught": state.taught, "corrected": state.corrected,
-                                         "journal": state.journal.count],
-                                recent: Array(events.prefix(recent)), corrections: Array(events.filter { $0.kind == "corrected" }.prefix(recent)))
+                                         "journal": state.journal.count, "lessons": state.lessons?.count ?? 0],
+                                recent: Array(events.prefix(recent)), corrections: Array(events.filter { $0.kind == "corrected" }.prefix(recent)),
+                                lessons: (state.lessons ?? []).reversed().map { lesson in
+                                    LearningSnapshot.Lesson(id: lesson.id, kind: lesson.kind.rawValue, query: lesson.query, target: lesson.target, title: lesson.title,
+                                                            place: lesson.place, source: lesson.source, at: (lesson.at * 1000).rounded(), text: lesson.text)
+                                })
     }
 
     private func target(_ model: LearningModel, _ label: String, state: LearningState) -> String {

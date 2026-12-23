@@ -77,3 +77,36 @@ private func result(_ response: BridgeResponse) -> JSONValue? { response.result 
     #expect(await call(runtime, "learning.route", ["url": .string("https://nytimes.com/b")], origin: .mcp).error?.code == .notAuthorized)
     #expect(await call(runtime, "learning.miniMode", ["url": .string("https://nytimes.com/b")], origin: .shortcuts).error?.code == .notAuthorized)
 }
+
+@Test(.timeLimit(.minutes(1))) func searchLessonsAreKeptWithLearningOffAndOnlyLimaReachesThem() async throws {
+    let dir = TestEnvironment.freshDirectory()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let runtime = try await Runtime.open(paths: paths(dir))
+    let teach: [String: JSONValue] = ["kind": .string("first"), "query": .string("tax"), "target": .string("note:n1"),
+                                      "title": .string("2026 taxes"), "place": .string("Notes ▸ 2026 taxes"), "source": .string("note")]
+    // Learning is off, and an explicit lesson is still kept.
+    #expect(runtime.learning.enabled == false)
+    let taught = result(await call(runtime, "learning.teach", teach))
+    #expect(taught?["lesson"]?["text"] == .string("Taught: “tax” → Notes ▸ 2026 taxes"))
+    let id = try #require(taught?["lesson"]?["id"])
+    // Apps connected over MCP and Shortcuts can't teach, read or forget lessons.
+    for method in ["learning.teach", "learning.lessons", "learning.unteach"] {
+        #expect(await call(runtime, method, teach, origin: .mcp).error?.code == .notAuthorized)
+        #expect(await call(runtime, method, teach, origin: .shortcuts).error?.code == .notAuthorized)
+    }
+    // Kept, encrypted, across restarts.
+    let reopened = try await Runtime.open(paths: paths(dir))
+    #expect(result(await call(reopened, "learning.lessons"))?.arrayValue?.count == 1)
+    // A second first place replaces it; Undo puts it back.
+    var other = teach
+    other["target"] = .string("url:https://www.irs.gov/")
+    let second = result(await call(reopened, "learning.teach", other))
+    let replaced = try #require(second?["replaced"])
+    #expect(replaced.arrayValue?.first?["id"] == id)
+    let undone = result(await call(reopened, "learning.unteach", ["id": try #require(second?["lesson"]?["id"]), "restore": replaced]))
+    #expect(undone?.arrayValue?.map { $0["target"]?.stringValue } == ["note:n1"])
+    // Settings forgets it through learning.forget, and the snapshot says so.
+    let snapshot = result(await call(reopened, "learning.forget", ["lesson": id]))
+    #expect(snapshot?["lessons"]?.arrayValue?.isEmpty == true && snapshot?["totals"]?["lessons"] == .number(0))
+    #expect(await call(reopened, "learning.teach", ["query": .string("x"), "target": .string("url:javascript:1")]).error != nil)
+}

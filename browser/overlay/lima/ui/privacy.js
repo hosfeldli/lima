@@ -153,6 +153,9 @@ export function learningSettings() {
   const count = el("p", { class: "learning-count" });
   const habits = el("div", { class: "learning-habits" });
   const recent = el("div", { class: "learning-recent" });
+  // What you taught Lima Search on purpose: kept and used whether or not
+  // learning is on, so they're listed either way.
+  const taught = el("div", { class: "learning-taught" });
   const reset = el("button", { type: "button", class: "ghost danger", disabled: true }, "Reset Everything It Learned…");
   let snapshot = null;
   const act = async (method, params, done) => {
@@ -161,7 +164,14 @@ export function learningSettings() {
   };
   function paint() {
     const view = learnedHabits(snapshot);
-    reset.disabled = !view.habits && !view.recent.length;
+    const lessons = snapshot?.lessons ?? [];
+    reset.disabled = !view.habits && !view.recent.length && !lessons.length;
+    taught.replaceChildren(...(lessons.length ? [el("h3", { text: "What you taught Search" }),
+      el("p", { class: "muted", text: "Results you put first, or said Not This to, from “Not what you’re looking for?” in Lima Search. They work whether or not learning is on, until you forget them." }),
+      el("ul", { class: "learning-items" }, lessons.map(lesson => el("li", { class: "learning-item", "data-lesson": String(lesson.id) },
+        el("span", { class: "learning-words" }, el("span", { class: "learning-habit", text: lesson.text }), el("small", { class: "muted", text: relativeTime(lesson.at) })),
+        el("button", { type: "button", class: "ghost", "aria-label": `Forget: ${lesson.text}`,
+          onclick: () => act("learning.forget", { lesson: lesson.id }, `Forgot: ${lesson.text}.`) }, "Forget"))))] : []));
     count.replaceChildren(view.habits
       ? el("span", {}, el("strong", { text: `${view.habits} ${view.habits === 1 ? "habit" : "habits"}` }),
         ` learned from ${view.actions} ${view.actions === 1 ? "thing" : "things"} you did. All of it is below, and all of it stays on this Mac.`)
@@ -184,12 +194,13 @@ export function learningSettings() {
   box.addEventListener("change", async () => {
     try {
       await bridge.browser("browsingPrefs", { key: "learnFromOrganizing", value: box.checked });
-      status.textContent = box.checked ? "On. Lima learns from what you do from now on." : "Off. Lima stops learning and stops using what it learned. Reset deletes it.";
+      status.textContent = box.checked ? "On. Lima learns from what you do from now on."
+        : "Off. Lima stops learning and stops using what it learned. What you taught Search keeps working. Reset deletes it all.";
       setTimeout(load, 300);
     } catch (error) { status.textContent = errorText(error); }
   });
   reset.addEventListener("click", () => {
-    if (confirm("Reset what Lima learned? Everything it learned is deleted. Your folders, notes and rules stay as they are.")) {
+    if (confirm("Reset what Lima learned? Everything it learned, and what you taught Search, is deleted. Your folders, notes and rules stay as they are.")) {
       act("learning.reset", {}, "Reset. Lima has forgotten everything it learned.");
     }
   });
@@ -204,7 +215,7 @@ export function learningSettings() {
       promise("rule", "Only what you do on purpose", "Filing, choosing a result or command, bringing a page back."),
       promise("folder", "Your rules win", "Folder Rules come first. It never closes, moves or deletes anything by itself."),
       promise("eye-off", "Never private windows", "Nothing you do in a private window teaches it.")),
-    el("h3", { class: "learning-heading", text: "What Lima has learned" }), count, habits, recent,
+    el("h3", { class: "learning-heading", text: "What Lima has learned" }), count, habits, taught, recent,
     el("div", { class: "row learning-reset" }, reset), status);
 }
 

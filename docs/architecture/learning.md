@@ -32,6 +32,20 @@ Every weight halves over its model's half-life unless you act on it again, and i
 - **Suggestions, not moves.** Where links open (`LimaRouting.sys.mjs`) only ever asks: the container chip in the address field shows "Glance?", "Mini Lima?" or a folder ("Cooking?", from `placement`, for a loose tab with no container to suggest). Choosing it moves the page, with Undo in the toast; **Not for This Site** stops it asking (`lima.routing.dismissed`). Containers keep their own suggestion, which comes first. Mini Lima's `miniMode` only ever opens a page *Kept* (it never opens one Quick against a Kept setting, because Quick can put a page away), and the Keep button says it was learned.
 - **Rollback.** The last 300 actions are journalled with the exact change each made; `learning.rollback` takes back the newest (or one by id), as far as decay hasn't already.
 
+## Teaching Search from a miss (lessons)
+
+Learning only helps with what Search already showed. When what you wanted isn't in the list at all, or is far down, Lima Search ends its results with a quiet row, **Not what you're looking for?** (`offerTeach` in `ui/search-teach.sys.mjs`: only once every source has answered and nothing waits below, never for an address, a calculation, a command, a scope or a private window). Choosing it opens the teach view in the same panel (⌘K, ⌘T and the address field are one panel): a "Teach “tax”" token before the field, which starts with your words, and a wider search than Search runs by default: every open tab in every window and Space, history and bookmarks (30, not 12), history by meaning, Browsing Rewind (`browsing.list`), notes (30, hybrid), Remember what you read (when on), commands and settings, files (when on), and an address you paste or drop. With nothing typed it lists the open tabs. ↩ on a result is **Teach Lima**: you're back at the results with it first, marked "taught", so ↩ opens it; the toast says "Taught: “tax” → Notes ▸ 2026 taxes" with Undo (which also waits in Lima Search's Undo history). esc, ⌫ at the start or a click on the token goes back. **Not This** (→ on any place, the last action) sinks a result below everything for those words, marked "not this", and keeps it out of Best Match; **Show Again** and **Forget What You Taught** take a lesson back, each with Undo.
+
+A lesson is **an instruction, not a weight**, so it isn't a model in the table above:
+
+- **It works with learning off.** You asked for it explicitly, the way you set a Folder Rule or a website shortcut, and neither waits for "Learn from how I organize". Refusing it (or asking you to turn learning on first) would add a concept to the moment you're stuck. Turning learning off keeps lessons working and says so; Reset deletes them with everything else; Reset learned ranking (Settings → Search, the `search` model) leaves them.
+- **It doesn't decay.** You said what the words mean; it stays until you forget it. At most 500; the oldest go first.
+- **It's explainable and forgettable.** One sentence per lesson (`SearchLesson.text`), listed in Settings → Privacy → **What you taught Search** with Forget, in Today's "What Lima learned" (those since yesterday, first, with Forget, even while learning is off), and reachable from ⌘K (**What You Taught Search**).
+- **Close variants count** (`lessonMatch`): the same words (1), the same words in another order or as plurals, with small words like "my" and "the" dropped (0.95), one slip in a word of five or more letters (0.8), and the words while you're still typing them (all but the last, and at least three letters and two fifths of the last; 0.7). A first place shows from 0.7; Not This only from 0.8, so it never hides something while you're still typing. Not This for the words themselves beats a first place a variant gave.
+- **Where it ranks.** The first place leads Best Match (row one, so ↩ is predictable and it never jumps in late: the browser keeps the lessons in memory, refreshed when Search opens), after only an address you typed, a search or bookmark keyword, or an answer like `2 + 2`. The same result elsewhere in the list is dropped. It opens the open tab with that address if there is one (switching to it), else the page, note, command, file or app. A sunk result moves below the rest (`ResultSet.sink`).
+- **What it points at** (`targetOf`): `url:` (http and https only; the same page with or without `www` and the trailing slash), `note:`, `command:` (settings as `command:setting:…`; a connected app's tool is never taught), `file:` or `app:`. A taught command that's gone is skipped.
+- **Same rules otherwise.** Kept encrypted with the models (`learning/model`, `LearningState.lessons`), only from Lima's own windows (MCP and Shortcuts are refused by `SecurityPolicy` and `browserOnly`), never from or for private windows, nothing runs but your action and a lookup when Search opens. Lessons don't sync between Macs.
+
 ## Hybrid search
 
 Notes are searched three ways and merged by reciprocal rank fusion (`SearchIndex.query`, k = 60):
@@ -77,11 +91,12 @@ While the models are loaded, a note's **Related** list also suggests up to three
 - `models` always lists all nine, in the order above; `items` holds the 12 strongest associations of each.
 - `strength` is `1 − e^(−weight/2)`, 0–1. `actions` counts your actions behind an item. `learnedAt` and `confirmedAt` (ms) say when your actions first and last taught it, from the journal (null once those actions are older than the journal keeps); Today marks what's new since yesterday by them.
 - `recent` and `corrections` list at most 10, newest first. `kind` is `taught` or `corrected`. Each event's `associations` lists (up to twelve) the `{ model, context, label }` it taught, so Today can offer Forget beside it.
+- `lessons` lists what you taught Search, newest first, whether or not learning is on: `{ id, kind: "first" | "not", query, target, title, place, source, at, text }` (`at` in ms); `totals.lessons` counts them.
 - Nothing in it is a page's content: titles appear only in `summary`, as you'd see them in Settings.
 
 ## Methods
 
-All browser only (`SecurityPolicy`), never from private windows. Lima pages reach `learning.snapshot`, `learning.forget`, `learning.rollback`, `learning.reset` only from Settings, and `learning.record` only for `noteFiled`, `noteTagged` and `restored`.
+All browser only (`SecurityPolicy`), never from private windows. Lima pages reach `learning.snapshot`, `learning.forget` (a lesson too), `learning.rollback`, `learning.reset` only from Settings, never `learning.teach` or `learning.unteach`, and `learning.record` only for `noteFiled`, `noteTagged` and `restored`.
 
 | Method | Params | Result |
 |---|---|---|
@@ -95,7 +110,10 @@ All browser only (`SecurityPolicy`), never from private windows. Lima pages reac
 | `learning.revisitScores` | `urls` | `{ url: 0–1 }` |
 | `learning.sessionRelevance` | `sessions` [{ key, hosts }] | `{ key: 0–1 }` |
 | `learning.noteSuggestions` | `noteId`, `folder?` | `{ folder: { name, confidence } \| null, tags: [{ name, confidence }] }` |
-| `learning.forget` | `model`, `context`, `label?` (or `model`, `label`) | snapshot |
+| `learning.forget` | `model`, `context`, `label?` (or `model`, `label`; or `lesson`: a lesson's id) | snapshot |
+| `learning.teach` | `kind` `first`\|`not`, `query`, `target`, `title?`, `place?`, `source?` (works with learning off) | `{ lesson, replaced }` |
+| `learning.lessons` | — | every lesson, newest first |
+| `learning.unteach` | `id?`, `restore?` (lessons a teach replaced: Undo) | every lesson |
 | `learning.rollback` | `id` or `count` | snapshot |
 | `learning.reset` | — | snapshot |
 | `search.prepare` | — | `{ ready }`; loads the language models in the background |
@@ -106,7 +124,9 @@ Earlier versions' search selection counts (`settings/search.selections`) move in
 ## Tests
 
 - Swift: `LimaLearningTests` (learning, corrections, decay, rollback, forget and reset, confidence fallback, every use, snapshot shape, saving) `LearningRuntimeTests` (opt-in, kept across restarts, MCP and Shortcuts refused, related notes by meaning) and `HybridSearchTests` (meaning finds what words miss, never outranks a word match, under 50 ms; search learns only while on).
-- Node: `browser/tests/learning.test.mjs` (rules win, unloading only waits longer, ⌘K boosts, the readable view, Rewind marks).
+- Swift: `LessonTests` (a lesson works with learning off and isn't a weight, replacing and Undo, what it refuses, the limit, saving, older states, Reset) and `searchLessonsAreKeptWithLearningOffAndOnlyLimaReachesThem` (kept across restarts, MCP and Shortcuts refused, Undo and Forget through the bridge).
+- Node: `browser/tests/learning.test.mjs` (rules win, unloading only waits longer, ⌘K boosts, the readable view, Rewind marks, taught lines in Today) and `browser/tests/search-teach.test.mjs` (close variants and what doesn't match, first place and Not This, sinking in `ResultSet`, what can be taught, the words, when the row shows).
+- Packaged: `browser/tests/search_teach.py` — with learning off, a query that misses shows "Not what you're looking for?" last; the teach view finds a note by its other words and a closed page in Browsing Rewind; Teach Lima puts it first for the words and a variant, with Undo in the toast; Not This sinks a result and Show Again brings it back; Settings' snapshot lists the lesson and Forget removes it; private windows offer nothing and use nothing; MCP can't teach.
 - Packaged: `browser/tests/learning.py` — off by default; turned on, the broom groups two recipes, you move one into Cooking with Move to Folder, and the next Cleanup files a similar tab (same words, other site) and a same-site tab into Cooking, leaves unrelated tabs and lets a Folder Rule win; Undo is a correction; search by meaning; chosen results and commands rise; private windows teach nothing; off stops it; Reset forgets.
 
 ## Evaluation harness
