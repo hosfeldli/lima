@@ -56,7 +56,7 @@ const ALLOW = [
   { value: /var\(--(lima-tab-font|preview-font)\b/, rule: /type/, why: "tab text follows the density the user picked" },
   // A glyph drawn on a 16 px icon (a count, a "!", a note, a letter for a
   // site without an icon) is sized to the icon, not to the text ramp.
-  { selector: /::(before|after)|badge|count|favicon-letter|learned-label|lima-music-time/, value: /^(\d|10)(\.5)?px$|\b(\d|10)(\.5)?px\//, rule: /type/, why: "a glyph sized to a 16 px icon" },
+  { selector: /::(before|after)|badge|count|percent|favicon-letter|learned-label|lima-music-time/, value: /^(\d|10)(\.5)?px$|\b(\d|10)(\.5)?px\//, rule: /type/, why: "a glyph sized to a 16 px icon" },
   // Firefox's own dialogs open without Lima's theme attribute, so they
   // can't read the tokens.
   { selector: /#commonDialogWindow/, rule: /colour|type|radius/, why: "Firefox dialogs have no Lima theme" },

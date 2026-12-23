@@ -19,7 +19,7 @@
   transition: opacity var(--lima-duration-fast) var(--lima-ease), scale var(--lima-duration-fast) var(--lima-ease);
 }
 #lima-downloads > .lima-download-percent {
-  font: 650 var(--lima-text-xs)/1 var(--lima-font); font-variant-numeric: tabular-nums; letter-spacing: -.02em;
+  font: 650 8.5px/1 var(--lima-font); font-variant-numeric: tabular-nums; letter-spacing: -.02em;
   color: currentColor; opacity: 0; transition: opacity var(--lima-duration-fast) var(--lima-ease); pointer-events: none;
 }
 #lima-downloads > .lima-download-ring {
@@ -50,7 +50,7 @@
 }
 .lima-download-badge {
   position: absolute; inset: 1px 1px auto auto; min-inline-size: 13px; block-size: 13px; padding: 0 3px; box-sizing: border-box; border-radius: var(--lima-radius);
-  background: var(--lima-fg); color: var(--lima-bg); font: 700 var(--lima-text-xs)/13px var(--lima-font); font-variant-numeric: tabular-nums; text-align: center;
+  background: var(--lima-fg); color: var(--lima-bg); font: 700 8.5px/13px var(--lima-font); font-variant-numeric: tabular-nums; text-align: center;
 }
 .lima-download-badge[hidden] { display: none; }
 

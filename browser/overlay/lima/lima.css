@@ -661,7 +661,7 @@
 @keyframes lima-reveal { from { opacity: 0; transform: translateY(-3px); } }
 .lima-music-timeline { display: flex; align-items: center; gap: 5px; min-width: 0; }
 .lima-music-timeline[hidden] { display: none; }
-.lima-music-time { min-inline-size: 22px; color: var(--lima-muted); font-size: var(--lima-text-xs); font-variant-numeric: tabular-nums; }
+.lima-music-time { min-inline-size: 28px; color: var(--lima-muted); font-size: var(--lima-text-xs); font-variant-numeric: tabular-nums; }
 .lima-music-time:last-child { text-align: end; }
 #lima-music input[type="range"] { flex: 1; inline-size: 0; min-inline-size: 0; margin: 0; accent-color: var(--lima-secondary); }
 #lima-music input[type="range"]:hover { accent-color: var(--lima-fg); }
