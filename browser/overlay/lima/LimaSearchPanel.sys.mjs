@@ -1964,7 +1964,7 @@ class Panel {
     } else if (item.cmd || item.setting) {
       const command = item.cmd ?? { id: `setting:${item.setting.id}`, setting: item.setting };
       actions.push({ key: "act:run", icon: item.icon, title: item.setting ? item.action : `Run ${item.title}`, action: item.action, inline: true, run: () => { this.actionsFor = null; this.paint(); return item.run(); } });
-      if (item.cmd?.openFull || item.setting) actions.push({ key: "act:full", icon: "sliders", title: item.setting ? "Open in Settings" : "Open the Full Tool", action: "Open", inline: true, run: () => this.openFull(command) });
+      if (item.cmd?.openFull || item.setting) actions.push({ key: "act:full", icon: "settings", title: item.setting ? "Open in Settings" : "Open the Full Tool", action: "Open", inline: true, run: () => this.openFull(command) });
       if (item.cmd) {
         const pinned = lazy.LimaCommands.isPinned(item.cmd.id);
         actions.push({ key: "act:pin", icon: "star", title: pinned ? "Unpin" : "Pin to the Top", action: pinned ? "Unpin" : "Pin", inline: true,
