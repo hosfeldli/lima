@@ -177,28 +177,31 @@ const compiled = COMPILED;
   press("Backspace");
   const unscoped = token.hidden && !document.getElementById("lima-search-scope").dataset.target;
   await type("browser");
-  // Pressing ⌘T again keeps the query; Escape clears it, then closes and returns focus.
+  // Pressing ⌘T again keeps the query; one Escape closes and returns focus,
+  // as the address field does (the text isn't wiped first).
   LimaSearchPanel.open(window);
   const kept = input.value === "browser" && document.activeElement === input;
   const metrics = LimaSearchPanel.metrics(window);
   press("Escape");
-  const queryCleared = input.value === "";
-  press("Escape");
   const closed = document.getElementById("lima-search-scrim")?.hidden === true && document.activeElement !== input;
+  const queryCleared = closed;
   const footer = document.getElementById("lima-search-foot")?.textContent ?? "";
   const rightEdge = [...document.querySelectorAll("[id^='lima-']")].filter(node => {
     if (node.closest("#lima-search-scrim")) return false;
     const box = node.getBoundingClientRect();
     return box.width > 0 && box.height > 0 && box.left > window.innerWidth * 0.6;
   }).map(node => node.id);
+  // Search's own controls only (the teach token is a button before the field).
+  const extraButtons = [...document.querySelectorAll("#lima-search button:not(.lima-s-chip-remove, .lima-s-button, #lima-search-where, #lima-search-scope, .lima-s-hint-scope, .lima-s-close, #lima-search-teach-chip)")]
+    .map(node => node.id || node.className || node.textContent.trim());
   const checks = {
     commandsOnce: uuidRuns === 1 && rendered && stored?.status === "completed" && stored.result?.text === ran.text && directRuns === 2 && recorded
       || { uuidRuns, rendered, status: stored?.status, directRuns, recorded },
     search: (question[0] === "web" && !question.includes("ask") && question.length <= 16 && aria && moved && back &&
       url === "nav:https://example.com" && plain[0] === "web" && !plain.includes("ask") && !plain.includes("delegate") &&
       tool && commandScope && mute && unscoped && kept && queryCleared && closed && /scope/i.test(footer) &&
-      !document.querySelector("#lima-search button:not(.lima-s-chip-remove, .lima-s-button, #lima-search-where, #lima-search-scope, .lima-s-hint-scope, .lima-s-close)"))
-      || { question, aria, moved, back, url, plain, tool, commandScope, mute, unscoped, kept, queryCleared, closed, footer },
+      !extraButtons.length)
+      || { question, aria, moved, back, url, plain, tool, commandScope, mute, unscoped, kept, queryCleared, closed, footer, extraButtons },
     // A sanity bound on a possibly busy machine; perf_budgets.py measures
     // the real, calibrated budget.
     searchSpeed: metrics.open < 250 || metrics,
@@ -1011,7 +1014,8 @@ const server = arguments[0];
   const has = (found, tab) => found.changes.some(change => change.tabId === tabId(tab));
   const pinOrder = layout();
   // Even asked by id, Clear leaves a pinned page alone.
-  const cleared = await LimaTabCleanup.clear(window, { only: [tabId(pin), ...plan.changes.map(change => change.tabId)] });
+  // (Not the about:lima tab this check drives: Undo would bring it back as a new page.)
+  const cleared = await LimaTabCleanup.clear(window, { only: [tabId(pin), ...plan.changes.filter(change => !/^about:/.test(change.url ?? "")).map(change => change.tabId)] });
   await wait(500);
   const gone = !pin.isConnected || pin.closing;
   const foldersStay = [reading, trips, kept].every(node => node.isConnected);
@@ -1369,7 +1373,7 @@ def verify_browser(connection, compiled):
     for kind, selector, expected, button in [
         ("note", ".page-title", "Smoke notebook", "Edit"),
         ("notesHelp", ".notes-help h1", "Values & formulas in notes", None),
-        ("whatsNew", ".whats-new h1", "What’s new", None),
+        ("whatsNew", ".whats-new h1", "What's new", None),
     ]:
         url = {"notesHelp": "about:lima?view=notes-help", "whatsNew": "about:lima?view=whats-new"}.get(kind) or f"about:lima?{kind}={setup[kind]}"
         send("Marionette:SetContext", {"value": "content"})

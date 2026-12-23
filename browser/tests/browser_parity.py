@@ -139,6 +139,10 @@ KEYS = COMMON + r"""
 const bindings = BINDINGS;
 run(async () => {
   await ready();
+  // Keys are checked from an ordinary tab: first launch now shows Welcome in
+  // front, a Lima page that handles ⌘K itself (ui/app.js).
+  gBrowser.selectedTab = gBrowser.addTrustedTab("about:blank");
+  await wait(300);
   const seen = [];
   const trap = event => {
     const target = event.target;

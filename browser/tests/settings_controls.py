@@ -139,7 +139,9 @@ const done = arguments[arguments.length - 1];
     case "notes": return (await p.query("zebra note", { settle: 2500, until: kinds => kinds.includes("note") })).includes("note");
     case "files": return (await p.calls(() => p.query("zebra file", { settle: 600 }))).includes("files.search");
     case "tools": return (await p.query("12*12", { settle: 400 })).includes("tool");
-    case "recent": return (await p.query("", { settle: 1200, until: kinds => kinds.length > 0 })).length > 0;
+    // Recent places only: the empty panel's first steps and commands show either way.
+    case "recent": { const place = kind => ["tab", "history", "bookmark", "note", "web"].includes(kind);
+      return (await p.query("", { settle: 1200, until: kinds => kinds.some(place) })).some(place); }
     case "suggest": return await p.suggestions("zebra");
     case "dimming": {
       LimaSearchPanel.open(window, "");
