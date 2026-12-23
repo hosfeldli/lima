@@ -333,7 +333,8 @@ function tabHistory(tab) {
   return { stops, index: history.index };
 }
 
-/** The Rewind pop-up: this tab's pages on a scrollable timeline. */
+/** Tab History, the pop-up: this tab's pages on a scrollable timeline.
+ * "Rewind" is only Browsing Rewind, the timeline of every tab. */
 async function openRewindPanel(win, anchor) {
   const doc = win.document;
   const tab = win.gBrowser.selectedTab;
@@ -345,7 +346,7 @@ async function openRewindPanel(win, anchor) {
     panel.id = "lima-rewind-panel";
     panel.setAttribute("type", "arrow");
     panel.setAttribute("role", "dialog");
-    panel.setAttribute("aria-label", "Rewind this tab");
+    panel.setAttribute("aria-label", "Tab History");
     (doc.getElementById("mainPopupSet") ?? doc.documentElement).append(panel);
   }
   const { stops } = tabHistory(tab);
@@ -388,12 +389,12 @@ async function openRewindPanel(win, anchor) {
   });
   const body = h(doc, "div", { class: "rw-panel" },
     h(doc, "div", { class: "rw-head" },
-      h(doc, "div", {}, h(doc, "strong", { text: "Rewind this tab" }),
-        h(doc, "span", { class: "rw-sub", text: stops.length > 1 ? `${back ? `${back} page${back === 1 ? "" : "s"} back` : "You're at the start"} · ${stops.length} in this tab` : "Nothing to rewind in this tab yet" })),
+      h(doc, "div", {}, h(doc, "strong", { text: "Tab History" }),
+        h(doc, "span", { class: "rw-sub", text: stops.length > 1 ? `${back ? `${back} page${back === 1 ? "" : "s"} back` : "You're at the start"} · ${stops.length} in this tab` : "Nothing in this tab's history yet" })),
       h(doc, "button", { class: "rw-link", onclick: () => {
         close();
         import("resource://lima/LimaTabs.sys.mjs").then(({ LimaTabs }) => LimaTabs.openOrFocus(win, "about:lima?view=rewind"));
-      } }, "Timeline →")),
+      } }, "Browsing Rewind →")),
     stops.length ? strip : null);
   panel.replaceChildren(body);
   panel.addEventListener("popupshown", () => {
@@ -404,15 +405,15 @@ async function openRewindPanel(win, anchor) {
   panel.openPopup(anchor, "bottomleft topleft", 0, 0, false);
 }
 
-/** The Rewind button, always just left of Back: this tab's Rewind timeline. */
+/** The Tab History button, always just left of Back. */
 function addToolbarButton(win) {
   const doc = win.document;
   if (!doc.getElementById("back-button") || doc.getElementById("lima-rewind-button")) return;
   const button = doc.createXULElement("toolbarbutton");
   button.id = "lima-rewind-button";
   button.className = "toolbarbutton-1 chromeclass-toolbar-additional";
-  button.setAttribute("label", "Rewind");
-  button.setAttribute("tooltiptext", "Rewind this tab: every page it visited");
+  button.setAttribute("label", "Tab History");
+  button.setAttribute("tooltiptext", "Tab History: every page this tab visited");
   button.setAttribute("removable", "false");
   button.setAttribute("overflows", "false");
   button.addEventListener("command", () => openRewindPanel(win, button).catch(error => console.error("Lima rewind", error)));
@@ -493,6 +494,12 @@ async function placesIcon(url) {
 }
 
 export const LimaBrowsingRewind = {
+  /** Tab History for the tab you're on, under its button (⌘K → Tab History). */
+  openTabHistory(win) {
+    const anchor = win.document.getElementById("lima-rewind-button") ?? win.document.getElementById("back-button");
+    return openRewindPanel(win, anchor);
+  },
+
   install(win) {
     if (win.limaRewind) return;
     win.limaRewind = true;

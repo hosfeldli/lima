@@ -366,6 +366,14 @@ const BUILTINS = [
   { id: "keyboard-shortcuts", title: "Keyboard Shortcuts", description: "Lima's shortcuts, and the ones you can change", icon: "keyboard", group: "Settings",
     private: true, aliases: ["shortcuts", "hotkeys", "key bindings", "keys", "keyboard"],
     run: open("about:lima?view=integrations&section=shortcuts") },
+  { id: "tab-history", title: "Tab History", description: "Every page this tab visited, with pictures; choose one to go back to it", icon: "history",
+    group: "Tabs", order: 6.05, private: true, aliases: ["this tab's history", "back history", "pages in this tab", "go back to"],
+    available: ctx => !ctx || realTab(selectedTab(ctx)),
+    run: ctx => {
+      ctx.close();
+      ctx.win.setTimeout(() => ChromeUtils.importESModule("resource://lima/LimaBrowsingRewind.sys.mjs").LimaBrowsingRewind.openTabHistory(ctx.win)
+        .catch(error => console.error("Lima tab history", error)), 0);
+    } },
   { id: "rewind", title: "Browsing Rewind", description: "History, recently closed and recently cleared tabs in one timeline", icon: "history",
     group: "Tabs", order: 6, aliases: ["history", "recently closed", "recently cleared", "closed tabs", "restore tabs", "timeline"], leadsFor: ["history"],
     run: open("about:lima?view=rewind") },

@@ -1675,11 +1675,11 @@
 #lima-teach button { appearance: none; height: 20px; padding: 0 9px; border: 0; border-radius: 999px; background: var(--lima-ink); color: var(--lima-bg); font: 600 11.5px/1 -apple-system, sans-serif; }
 #lima-teach button.ghost { background: transparent; color: var(--lima-ink-2); }
 @media (prefers-reduced-motion: reduce) { .lima-teach-dot { animation: none; } }
-/* Browsing Rewind, left of Back: Back's own arrow with one more chevron. An
+/* Tab History, left of Back: Back's own arrow with one more chevron. An
    ordinary toolbar icon, so its size, colour and hover are always Back's. */
 #lima-rewind-button { list-style-image: url("resource://lima-ui/marks/rewind.svg") !important; }
 
-/* Rewind this tab: a filmstrip timeline under the ⏪ button. */
+/* Tab History: a filmstrip timeline under its button. */
 #lima-rewind-panel { --panel-padding: 0; --arrowpanel-padding: 0; }
 #lima-rewind-panel .rw-panel { width: min(620px, 92vw); padding: 14px 0 6px; color: var(--arrowpanel-color, CanvasText); font: menu; font-size: 13px; }
 #lima-rewind-panel .rw-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 0 16px 10px; }
