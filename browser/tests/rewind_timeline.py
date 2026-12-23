@@ -190,8 +190,14 @@ CLICK_CARD = """
 const card = document.querySelector(`.rw-card [data-media="r${args.id}"]`)?.closest(".rw-card");
 if (!card) return { clicked: false };
 card.click();
-for (let i = 0; i < 40 && !document.querySelector(".toast"); i++) await wait(50);
-return { clicked: true, toast: document.querySelector(".toast")?.textContent ?? null };
+return { clicked: true };
+"""
+
+# A Lima page's toast is the window's (LimaToast).
+TOAST = """
+for (let i = 0; i < 40 && !document.getElementById("lima-action-notice"); i++) await wait(50);
+await wait(300);
+return { toast: document.getElementById("lima-action-notice")?.textContent ?? null };
 """
 
 TABS_WITH = """
@@ -290,6 +296,7 @@ def main(app, shots=None):
             header = content(FOCUS_STATE)
             check(header.get("toggle"), f"↑ from the first card didn't return to the session: {header}")
             clicked = content(CLICK_CARD, id=captured.get("id"))
+            clicked.update(chrome(TOAST))
             check(clicked.get("clicked") and "Restored" in (clicked.get("toast") or ""), f"restoring a card failed: {clicked}")
             reopened = chrome(TABS_WITH, url=captured.get("closedUrl"))
             check(reopened.get("open"), "the restored page didn't open")

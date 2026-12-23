@@ -25,12 +25,12 @@ export function storageBytesLabel(bytes) {
 
 /** Settings' line about the last cleanup and the total so far. */
 export function storageCleanupSummary(report, now = Date.now()) {
-  if (!report?.at) return "Lima hasn't cleaned up yet.";
+  if (!report?.at) return "Lima hasn't freed up any space yet.";
   const minutes = Math.max(0, Math.round((now - report.at) / 60_000));
   const when = minutes < 1 ? "just now" : minutes < 60 ? `${minutes} ${minutes === 1 ? "minute" : "minutes"} ago`
     : minutes < 1440 ? `${Math.round(minutes / 60)} ${Math.round(minutes / 60) === 1 ? "hour" : "hours"} ago`
       : `${Math.round(minutes / 1440)} ${Math.round(minutes / 1440) === 1 ? "day" : "days"} ago`;
-  return `Last cleaned up ${when}: ${storageBytesLabel(report.bytes)} reclaimed. ${storageBytesLabel(report.total)} in all.`;
+  return `Last freed up ${when}: ${storageBytesLabel(report.bytes)} reclaimed. ${storageBytesLabel(report.total)} in all.`;
 }
 
 /** The parts that removed anything, as short lines. */

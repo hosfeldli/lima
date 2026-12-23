@@ -32,6 +32,7 @@ import { setFolderColor } from "resource://lima/LimaFolderIcons.sys.mjs";
 import { callProtection } from "resource://lima/LimaCallProtection.sys.mjs";
 import { LimaZen } from "resource://lima/LimaZenAdapter.sys.mjs";
 
+import { failureWords } from "resource://lima-ui/failure-words.sys.mjs";
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
   ContextualIdentityService: "moz-src:///toolkit/components/contextualidentity/ContextualIdentityService.sys.mjs",
@@ -58,7 +59,7 @@ const log = message => Services.console.logStringMessage(`[lima] containers: ${m
 /** A failed action says so where it started, as every sidebar action does. */
 const failure = win => (label, error) => {
   log(`${label}: ${error}`);
-  lazy.showToast(win, { title: "Couldn't complete this action.", detail: `${label}: ${error?.message ?? error}`, tone: "bad" });
+  lazy.showToast(win, { ...failureWords(label, error), tone: "bad" });
 };
 
 function saved() {

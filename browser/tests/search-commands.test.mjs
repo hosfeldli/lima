@@ -108,7 +108,7 @@ function visibleActions() {
 const ON_A_TARGET = {
   "Add to the bar": "A heading in More's menu over the tools you took out, not an action",
   "Archive": "Archive a folder from its menu; ⌘K → Clean Up Tabs archives what's done",
-  "Close Folder": "Folder-only; ⌘K → Clear All Tabs closes temporary tabs",
+  "Close Folder and Tabs": "Folder-only; ⌘K → Clear All Tabs closes temporary tabs",
   "Delete Container…": "Container-only: asks, from the container's own menu",
   "Flatten": "Folder-only structure edit",
   "Folder Color": "Folder-only appearance",

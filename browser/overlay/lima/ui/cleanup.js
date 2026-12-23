@@ -1,10 +1,15 @@
-/* Review Cleanup (about:lima?view=cleanup): what the broom's arrow offers.
- * Suggestions start unticked; ticking one shows it in the After column, next
- * to the sidebar as it is now. Lima checks each change again before applying
- * it, and the whole set is one Undo. Clear Tabs and recent runs sit below. */
+/* Review Cleanup (about:lima?view=cleanup): the full page for what the
+ * broom's arrow offers, with the same model as the side panel
+ * (LimaCleanupPanel): each suggestion has ✓ to make it and ✕ to dismiss it,
+ * and Approve All makes the rest. Next to them, Now is the sidebar as it is
+ * and After is the sidebar once the suggestions still listed are made.
+ * Lima checks each change again before making it; every approval is one
+ * Cleanup run with its toast and Undo (LimaToast, so ⌘Z and ⌘K's undo
+ * history have it too). Clear, below, is Clear All for this window: its
+ * temporary tabs only, with what it would close and keep listed first. */
 import { bar, bridge, el, errorText, icon, relativeTime, setPage } from "./lib.js";
-import { skeleton } from "./components.js";
-import { SUGGESTION_ORDER, actionLabel, cleanupSummary, previewLayout } from "./tab-cleanup.sys.mjs";
+import { skeleton, toast } from "./components.js";
+import { SUGGESTION_ORDER, cleanupSummary, panelItems, previewLayout } from "./tab-cleanup.sys.mjs";
 
 const count = (number, noun) => `${number} ${noun}${number === 1 ? "" : "s"}`;
 /** Rows shown per column before "and N more". */
@@ -12,15 +17,17 @@ const COMPARE_ROWS = 48;
 /** The order Review lists suggestions in: the brief's offers first. */
 const ORDER = SUGGESTION_ORDER;
 
+/** Suggestions you dismissed on this page, per scope, until it closes. */
+const dismissed = new Map();
+
 export async function renderCleanup(app, start) {
   setPage("Review Cleanup", "broom");
   const status = el("span", { class: "muted", role: "status" });
-  const apply = el("button", { class: "primary", disabled: true }, "Apply");
+  const approveAll = el("button", { class: "primary", disabled: true }, "Approve All");
   const scopes = el("select", { "aria-label": "What to clean up" });
-  const message = el("div", { class: "cleanup-message", role: "status", tabindex: "-1", hidden: true });
   const groups = el("div", { class: "cleanup-groups" });
   const now = el("div", { class: "cleanup-side", "aria-label": "Your sidebar now" });
-  const after = el("div", { class: "cleanup-side", "aria-label": "Your sidebar after these changes" });
+  const after = el("div", { class: "cleanup-side", "aria-label": "Your sidebar after the suggestions listed" });
   const compare = el("section", { class: "cleanup-compare", "aria-label": "Before and after" },
     el("div", { class: "cleanup-compare-head" }, el("h2", { text: "Now" }), el("h2", { text: "After" })),
     el("div", { class: "cleanup-compare-body" }, now, after));
@@ -28,33 +35,38 @@ export async function renderCleanup(app, start) {
   const body = el("main", { class: "page cleanup-page" },
     // The bar names the page; the heading reads as what you're doing: "Clean up [Current window]".
     el("div", { class: "cleanup-scope" }, el("label", {}, el("span", { text: "Clean up" }), scopes)),
-    el("p", { class: "muted cleanup-intro", text: "Tick a change to see it on the right. Suggestions come from your tabs' titles, addresses, folders and when you last used them, worked out on this Mac." }),
-    message,
+    el("p", { class: "muted cleanup-intro", text: "✓ makes a change and ✕ dismisses it, as in the panel beside the sidebar. After shows your sidebar once the suggestions still listed are made. They come from your tabs' titles, addresses, folders and when you last used them, worked out on this Mac." }),
     el("div", { class: "cleanup-review" }, groups, compare),
     side);
-  app.replaceChildren(bar("Review Cleanup", status, el("button", { class: "ghost", onclick: () => analyze() }, "Check again"), apply), body);
+  app.replaceChildren(bar("Review Cleanup", status, el("button", { class: "ghost", onclick: () => analyze() }, "Check again"), approveAll), body);
   let result;
+  let items = [];
+  let busy = false;
   let scope = start === "" ? null : start ?? undefined;
-  const chosen = new Set();
   const same = value => value === null ? "" : value;
+  const hiddenHere = () => {
+    const key = same(scope);
+    if (!dismissed.has(key)) dismissed.set(key, new Set());
+    return dismissed.get(key);
+  };
+  const listed = () => items.filter(item => !hiddenHere().has(item.id));
 
-  function say(text, undo = null, tone = "ok") {
-    const button = undo && el("button", { class: "cleanup-undo", onclick: () => undoRun(undo, button) }, "Undo");
-    message.className = `cleanup-message notice${tone === "bad" ? " bad" : ""}`;
-    message.replaceChildren(el("span", { text }), button ?? "");
-    message.hidden = false;
-    (button ?? message).focus({ preventScroll: true });
-    message.scrollIntoView({ block: "nearest" });
+  /** "3 tabs closed · Undo", in the window's toast. */
+  function done(result, fallback = "Nothing changed") {
+    const text = cleanupSummary(result);
+    const skipped = result.skipped ? `Lima left ${count(result.skipped, "tab")} as ${result.skipped === 1 ? "it was" : "they were"}: in use now, or changed since you looked` : "";
+    if (text) toast(text, "ok", "check", { detail: skipped, undo: () => undoRun(result.id) });
+    else toast(fallback, "ok", "check", { detail: skipped || "Those tabs are in use now, or changed since" });
   }
-  async function undoRun(id, button) {
-    button.disabled = true;
+  async function undoRun(id) {
     try {
-      const { kept } = await bridge.browser("cleanupUndo", { id });
+      const { restored = 0, kept } = await bridge.browser("cleanupUndo", { id });
       await analyze();
-      say(kept ? `Undone. ${count(kept, "thing")} you've changed since stayed as ${kept === 1 ? "it is" : "they are"}.` : "Undone. Everything is back where it was.");
+      toast(restored ? `${count(restored, "tab")} back` : "Undone", "ok", "undo",
+        { detail: kept ? `${count(kept, "thing")} you've changed since stayed as ${kept === 1 ? "it is" : "they are"}` : "" });
     } catch (error) {
       await analyze();
-      say(`Some of this couldn't be undone: ${errorText(error)}`, id, "bad");
+      toast("Couldn't undo all of it", "bad", "warning", { detail: errorText(error) });
     }
   }
   async function analyze() {
@@ -65,16 +77,15 @@ export async function renderCleanup(app, start) {
     }
     result.suggestions.sort((a, b) => ORDER.indexOf(a.id) - ORDER.indexOf(b.id));
     scope = result.scope;
-    chosen.clear();
+    items = panelItems(result.suggestions);
     draw();
     await drawClear();
   }
-  const allChanges = () => result.suggestions.flatMap(suggestion => suggestion.changes);
   function tally() {
-    const total = allChanges().length;
-    status.textContent = total ? `${chosen.size} of ${total} selected` : "";
-    apply.disabled = !chosen.size;
-    apply.textContent = chosen.size ? `Apply ${count(chosen.size, "change")}` : "Apply";
+    const left = listed().length;
+    status.textContent = left ? count(left, "suggestion") : "";
+    approveAll.disabled = busy || !left;
+    approveAll.textContent = left > 1 ? `Approve All (${left})` : "Approve All";
     drawCompare();
   }
 
@@ -89,7 +100,7 @@ export async function renderCleanup(app, start) {
       const state = marks?.get(item.id) ?? (marks ? null : item.made ? "new" : item.changed ? "changed" : null);
       const favicon = typeof item.icon === "string" && /^(data:image\/|resource:\/\/lima-ui\/)/.test(item.icon)
         ? el("img", { src: item.icon, alt: "" }) : el("span", { class: "cleanup-dot", "aria-hidden": "true" });
-      return el("li", { class: "cleanup-row", "data-state": state, style: depth ? `--depth:${depth}` : null },
+      return el("li", { class: "cleanup-row", "data-state": state, "data-tab": item.id, style: depth ? `--depth:${depth}` : null },
         item.unloaded ? el("span", { class: "cleanup-unloaded", "aria-label": "Unloaded" }) : null, favicon,
         el("span", { class: "cleanup-row-title", title: item.title, text: item.title || "New Tab" }));
     };
@@ -111,58 +122,75 @@ export async function renderCleanup(app, start) {
     const layout = result?.layout;
     compare.hidden = !layout;
     if (!layout) return;
-    const changes = allChanges().filter(change => chosen.has(change.key));
-    // In Now, mark what a ticked change will close, move or rename.
+    const keys = new Set(listed().flatMap(item => item.keys));
+    const changes = result.suggestions.flatMap(suggestion => suggestion.changes).filter(change => keys.has(change.key));
+    // In Now, mark what the listed suggestions would close, move or rename.
     const marks = new Map(changes.map(change => [change.tabId ?? change.folderId ?? change.groupId,
       ["close", "archive", "removeFolder", "removeGroup"].includes(change.action) ? "gone" : "changed"]));
     column(now, layout, marks);
     column(after, previewLayout(layout, changes));
   }
+  /** Pointing at a suggestion outlines its tabs in Now, as the panel outlines them in the sidebar. */
+  function point(item) {
+    for (const node of now.querySelectorAll("[data-pointed]")) node.removeAttribute("data-pointed");
+    for (const id of item?.tabIds ?? []) now.querySelector(`[data-tab="${CSS.escape(id)}"]`)?.setAttribute("data-pointed", "");
+  }
 
   function draw() {
     scopes.replaceChildren(...result.scopes.map(item => el("option", { value: same(item.id), selected: item.id === scope,
       text: item.kind === "window" ? item.label : `Folder: ${item.label}` })));
-    groups.replaceChildren(...result.suggestions.length ? result.suggestions.map(group) : [el("div", { class: "cleanup-tidy" },
+    const shown = listed();
+    const sections = result.suggestions.map(suggestion => [suggestion, shown.filter(item => item.group === suggestion.id)]).filter(([, rows]) => rows.length);
+    groups.replaceChildren(...sections.length ? sections.map(([suggestion, rows]) => group(suggestion, rows)) : [el("div", { class: "cleanup-tidy" },
       icon("check"), el("h2", { text: `${result.scopeTitle} is tidy` }),
       el("p", { class: "muted", text: result.scopes.length > 1 && scope !== null ? "Nothing to suggest here. Choose Current window to look at all tabs." : "Lima has nothing to suggest." }))]);
     tally();
-    side.replaceChildren(...[clearing, recent(), protectedList(result.protected, "Left alone")].filter(Boolean));
+    side.replaceChildren(...[scope === null ? clearing : null, recent(), protectedList(result.protected, "Left alone")].filter(Boolean));
   }
-  function group(suggestion) {
+  function group(suggestion, rows) {
     const heading = `cleanup-${suggestion.id}`;
-    const boxes = suggestion.changes.map(change => {
-      const box = el("input", { type: "checkbox", onchange: () => {
-        if (box.checked) chosen.add(change.key); else chosen.delete(change.key);
-        update();
-      } });
-      return box;
-    });
-    const all = el("input", { type: "checkbox", onchange: () => {
-      suggestion.changes.forEach((change, index) => {
-        boxes[index].checked = all.checked;
-        if (all.checked) chosen.add(change.key); else chosen.delete(change.key);
-      });
-      update();
-    } });
-    const update = () => {
-      const ticked = boxes.filter(box => box.checked).length;
-      all.checked = ticked === boxes.length;
-      all.indeterminate = ticked > 0 && ticked < boxes.length;
-      tally();
-    };
     return el("section", { class: "cleanup-group", "data-group": suggestion.id, "aria-labelledby": heading },
-      el("header", {}, el("label", {}, all, el("h2", { id: heading, text: suggestion.title })), el("span", { class: "num", text: String(boxes.length) })),
+      el("header", {}, el("h2", { id: heading, text: suggestion.title }), el("span", { class: "num", text: String(rows.length) })),
       el("p", { class: "muted", text: suggestion.detail }),
-      el("ul", {}, suggestion.changes.map((change, index) => el("li", {}, el("label", {}, boxes[index],
-        el("span", { class: "cleanup-copy" }, el("span", { class: "cleanup-title", title: change.url ?? change.title, text: change.title }),
-          el("span", { class: "muted", text: change.reason })),
-        el("span", { class: "cleanup-action", text: actionLabel(change) }))))));
+      el("ul", { onmouseleave: () => point(null) }, rows.map(item => el("li", { "data-id": item.id, onmouseenter: () => point(item), onfocusin: () => point(item) },
+        el("div", { class: "cleanup-item" },
+          el("span", { class: "cleanup-copy" }, el("span", { class: "cleanup-title", title: item.title, text: item.title }),
+            item.detail ? el("span", { class: "muted", text: item.detail }) : null),
+          el("span", { class: "cleanup-action", text: item.action }),
+          el("span", { class: "cleanup-choice" },
+            el("button", { type: "button", class: "cleanup-approve", title: item.action, "aria-label": `Approve: ${item.action}, ${item.title}`, onclick: () => approve([item]) }, icon("check")),
+            el("button", { type: "button", class: "cleanup-dismiss", title: "Dismiss", "aria-label": `Dismiss: ${item.title}`, onclick: () => dismiss(item) }, icon("close"))))))));
   }
-  function protectedList(items, title) {
-    if (!items.length) return null;
+  function dismiss(item) {
+    hiddenHere().add(item.id);
+    // Focus moves on to the next suggestion, as in the panel.
+    const row = groups.querySelector(`li[data-id="${CSS.escape(item.id)}"]`);
+    const nextId = (row?.nextElementSibling ?? row?.previousElementSibling)?.dataset.id;
+    point(null);
+    draw();
+    const next = nextId && groups.querySelector(`li[data-id="${CSS.escape(nextId)}"] .cleanup-approve`);
+    (next || groups.querySelector(".cleanup-approve") || approveAll).focus({ preventScroll: true });
+  }
+  async function approve(chosen) {
+    if (busy || !chosen.length) return;
+    busy = true;
+    tally();
+    for (const item of chosen) groups.querySelector(`li[data-id="${CSS.escape(item.id)}"]`)?.setAttribute("data-working", "");
+    try {
+      const applied = await bridge.browser("cleanupApply", { scope, keys: chosen.flatMap(item => item.keys), reviewedAt: result.reviewedAt });
+      done(applied);
+    } catch (error) {
+      toast(chosen.length > 1 ? "Couldn't make those changes" : "Couldn't make that change", "bad", "warning", { detail: errorText(error) });
+    } finally {
+      busy = false;
+      await analyze();
+    }
+  }
+  function protectedList(entries, title) {
+    if (!entries.length) return null;
     const reasons = new Map();
-    for (const item of items) reasons.set(item.reason, [...reasons.get(item.reason) ?? [], item.title]);
-    return el("details", { class: "cleanup-protected" }, el("summary", {}, `${title} (${items.length})`),
+    for (const item of entries) reasons.set(item.reason, [...reasons.get(item.reason) ?? [], item.title]);
+    return el("details", { class: "cleanup-protected" }, el("summary", {}, `${title} (${entries.length})`),
       el("p", { class: "muted", text: "Tabs in use, tabs you arranged by hand and private windows are never changed." }),
       el("dl", {}, [...reasons].flatMap(([reason, titles]) => [el("dt", { text: reason }), el("dd", {}, el("ul", {}, titles.map(text => el("li", { text }))))])));
   }
@@ -172,26 +200,24 @@ export async function renderCleanup(app, start) {
       el("p", { class: "muted", text: "You can undo these until this window closes. Closed tabs stay in History after that." }),
       el("ul", {}, result.recent.map(run => {
         const text = cleanupSummary(run.done);
-        const button = el("button", { class: "cleanup-undo", "aria-label": `Undo: ${text}`, onclick: () => undoRun(run.id, button) }, "Undo");
+        const button = el("button", { class: "cleanup-undo", "aria-label": `Undo: ${text}`, onclick: () => { button.disabled = true; undoRun(run.id); } }, "Undo");
         return el("li", {}, el("span", { text }), el("span", { class: "muted", text: relativeTime(run.at) }), button);
       })));
   }
 
-  // Clear, for the same scope. It says exactly what would close first.
-  const pinned = el("input", { type: "checkbox", checked: true });
-  const clear = el("button", { disabled: true }, "Clear tabs");
+  // Clear: Clear All for this window, with what it would close and keep listed first.
+  const clear = el("button", { disabled: true }, "Clear Tabs");
   const clearStatus = el("p", { class: "muted", role: "status" });
   const clearList = el("div");
-  const clearing = el("section", { class: "cleanup-clear", "aria-labelledby": "cleanup-clear-title" }, el("h2", { id: "cleanup-clear-title", text: "Clear tabs" }),
-    el("p", { class: "muted", text: "Closes web pages only. Notes and folders stay. You can undo this." }),
-    el("label", { class: "row" }, pinned, "Keep pinned pages"), clearStatus, clearList, clear);
+  const clearing = el("section", { class: "cleanup-clear", "aria-labelledby": "cleanup-clear-title" }, el("h2", { id: "cleanup-clear-title", text: "Clear temporary tabs" }),
+    el("p", { class: "muted", text: "Clear All for this window: it closes the tabs below the Tabs header. Pinned tabs, folders and Essentials stay, and so do the tab you're on, calls, and tabs playing, downloading or with something you've typed. You can undo this." }),
+    clearStatus, clearList, clear);
   let clearable = [];
   async function drawClear() {
-    const name = result.scopes.find(item => item.id === scope)?.label ?? result.scopeTitle;
-    clearing.querySelector("h2").textContent = `Clear tabs in ${name}`;
     clear.disabled = true;
+    if (scope !== null) return;
     let found;
-    try { found = await bridge.browser("cleanupClearable", { scope, pinned: !pinned.checked }); } catch (error) {
+    try { found = await bridge.browser("cleanupClearable", { scope }); } catch (error) {
       clearable = [];
       clearStatus.textContent = errorText(error);
       clearList.replaceChildren();
@@ -199,33 +225,25 @@ export async function renderCleanup(app, start) {
     }
     clearable = found.changes;
     clear.disabled = !clearable.length;
-    clear.textContent = clearable.length ? `Clear ${count(clearable.length, "tab")}` : "Clear tabs";
-    clearStatus.textContent = clearable.length ? `${count(clearable.length, "page")} would close${found.protected.length ? ` and ${found.protected.length} would stay` : ""}.`
-      : found.total ? "Every page here is in use or protected." : "There are no web pages here.";
+    clear.textContent = clearable.length ? `Clear ${count(clearable.length, "Tab")}` : "Clear Tabs";
+    clearStatus.textContent = clearable.length ? `${count(clearable.length, "tab")} would close${found.protected.length ? ` and ${found.protected.length} would stay` : ""}.`
+      : found.total ? "Every temporary tab here is in use." : "There are no temporary tabs in this window.";
     clearList.replaceChildren(...[clearable.length ? el("details", { class: "cleanup-protected" }, el("summary", {}, `Would close (${clearable.length})`),
-      el("ul", {}, clearable.map(item => el("li", { text: item.folder ? `${item.title} (in ${item.folder})` : item.title })))) : null,
+      el("ul", {}, clearable.map(item => el("li", { text: item.title })))) : null,
     protectedList(found.protected, "Would stay")].filter(Boolean));
   }
-  pinned.addEventListener("change", drawClear);
   clear.addEventListener("click", async () => {
     clear.disabled = true;
     try {
-      const done = await bridge.browser("cleanupClear", { scope, pinned: !pinned.checked, tabIds: clearable.map(item => item.tabId) });
-      await analyze();
-      say(done.closed ? `${count(done.closed, "tab")} cleared.` : "Nothing closed: those tabs are in use now.", done.closed ? done.id : null);
-    } catch (error) { await analyze(); say(errorText(error), null, "bad"); }
+      const cleared = await bridge.browser("cleanupClear", { scope, tabIds: clearable.map(item => item.tabId) });
+      if (cleared.closed) toast(`${count(cleared.closed, "tab")} cleared`, "ok", "check", { undo: () => undoRun(cleared.id) });
+      else toast("Nothing to clear", "ok", "check", { detail: "Those tabs are in use now" });
+    } catch (error) { toast("Couldn't clear tabs", "bad", "warning", { detail: errorText(error) }); }
+    await analyze();
   });
-  scopes.addEventListener("change", () => { scope = scopes.value || null; message.hidden = true; analyze(); });
-  apply.addEventListener("click", async () => {
-    apply.disabled = true;
-    try {
-      const done = await bridge.browser("cleanupApply", { scope, keys: [...chosen], reviewedAt: result.reviewedAt });
-      await analyze();
-      const text = cleanupSummary(done);
-      say(`${text || "Nothing changed"}.${done.skipped ? ` Lima left ${count(done.skipped, "tab")} as ${done.skipped === 1 ? "it was" : "they were"}: in use now, or changed since you looked.` : ""}`, text ? done.id : null);
-    } catch (error) { await analyze(); say(errorText(error), null, "bad"); }
-  });
-  // Your tabs may have changed while you were elsewhere. What you've ticked stays.
-  document.addEventListener("visibilitychange", () => { if (!document.hidden && !chosen.size && result) analyze(); });
+  scopes.addEventListener("change", () => { scope = scopes.value || null; analyze(); });
+  approveAll.addEventListener("click", () => approve(listed()));
+  // Your tabs may have changed while you were elsewhere.
+  document.addEventListener("visibilitychange", () => { if (!document.hidden && !busy && result) analyze(); });
   await analyze();
 }

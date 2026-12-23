@@ -63,7 +63,7 @@
   animation: lima-reminder-pop var(--lima-duration-spring) var(--lima-ease-spring) both;
   transform-origin: 50% 100%;
 }
-.lima-downloads-panel[hidden], .lima-download-toast[hidden] { display: none !important; }
+.lima-downloads-panel[hidden] { display: none !important; }
 .lima-downloads-panel > header { display: flex; align-items: center; gap: 6px; min-block-size: 26px; padding: 0 2px 2px 8px; }
 .lima-downloads-panel > header strong { font-size: var(--lima-text-label); font-weight: 600; }
 .lima-downloads-summary { flex: 1; min-inline-size: 0; color: var(--lima-muted); font-size: var(--lima-text-section); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -73,7 +73,7 @@
 }
 .lima-downloads-panel button:hover { background: var(--lima-state-hover); }
 .lima-downloads-panel button:focus-visible { outline: none; box-shadow: var(--lima-focus-ring); }
-.lima-downloads-panel .lima-glyph, .lima-download-toast .lima-glyph {
+.lima-downloads-panel .lima-glyph {
   inline-size: 14px; block-size: 14px; background: currentColor; mask: center / contain no-repeat; display: inline-block;
 }
 .lima-downloads-clear { color: var(--lima-secondary) !important; font-size: var(--lima-text-section) !important; font-weight: 600 !important; }
@@ -131,16 +131,6 @@
 .lima-download:hover .lima-download-actions { transition-delay: 40ms; }
 .lima-downloads-empty { padding: 14px 8px 16px; }
 .lima-downloads-empty[hidden] { display: none; }
-/* The notice when a file arrives with the panel closed. */
-.lima-download-toast {
-  display: flex; align-items: center; gap: 7px; min-block-size: 38px; box-sizing: border-box; padding: 5px 6px 5px 8px;
-  border: 1px solid var(--lima-hairline); border-radius: var(--lima-radius-sheet); box-shadow: var(--lima-sheet-shadow);
-  background: var(--lima-toast-bg); font: var(--lima-text-meta)/1.35 var(--lima-font); overflow: clip; transform-origin: 50% 100%;
-}
-.lima-download-toast-file { inline-size: 20px; block-size: 20px; flex: none; }
-.lima-download-toast-name { flex: 1; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
-.lima-download-toast button { appearance: none; border: 0; border-radius: var(--lima-radius-inner); padding: 3px 8px; background: var(--lima-state-hover); color: inherit; font: inherit; font-weight: 500; }
-.lima-download-toast button:hover { background: var(--lima-state-pressed); }
 
 @media (prefers-reduced-motion: reduce) {
   #lima-downloads > *, .lima-download-ring-bar, .lima-download, .lima-download-actions { transition-property: opacity, color, background-color, border-color, outline-color, box-shadow, fill, stroke, visibility !important; }

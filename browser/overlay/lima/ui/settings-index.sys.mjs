@@ -26,8 +26,6 @@ const LIMA_SETTINGS = [
     default: 28, choices: [[22, "Compact"], [28, "Balanced"], [34, "Comfortable"]], aliases: ["row height", "compact tabs", "tab size"] },
   { id: "tint-toolbar", title: "Tint the Toolbar to Match the Page", description: "The toolbar takes on the colour at the top of the page",
     section: "appearance", pref: "lima.toolbar.tint", type: "bool", default: true, aliases: ["toolbar color", "tinted toolbar", "theme color", "page color"] },
-  { id: "lazy-rows", title: "Render Large Tab Lists on Demand", description: "Draw rows outside the sidebar only when needed at 80+ tabs",
-    section: "appearance", pref: "lima.sidebar.lazyRows", type: "bool", default: true, aliases: ["lazy rows", "performance"] },
 
   // General
   { id: "continue-where-left-off", title: "Open on the Tab You Were On", description: "When Lima opens, go back to your last tab instead of a new one",
@@ -63,8 +61,6 @@ const LIMA_SETTINGS = [
     section: "browsing", pref: "lima.handoff.enabled", type: "bool", default: false, aliases: ["continuity", "iphone", "ipad", "continue on", "other devices"] },
   { id: "cleanup-similar", title: "Group Tabs by Meaning", description: "Cleanup uses your Mac's on-device language model to group related tabs",
     section: "organization", pref: "lima.cleanup.similar", type: "bool", default: true, aliases: ["cleanup", "broom", "group tabs", "machine learning", "on-device"] },
-  { id: "clear-all-keep-typed", title: "Keep Pages You've Typed Into", description: "Clear All leaves pages you've typed into open",
-    section: "organization", pref: "lima.clearAll.keepTyped", type: "bool", default: false, aliases: ["clear all", "forms", "unsaved", "typing", "protect"] },
   // Settings → Organization → Advanced → Live folders (LimaLiveTabs).
   { id: "live-interval", title: "Live Folders Check Every", description: "How often live folders look for new items", section: "organization",
     pref: "lima.liveTabs.intervalMinutes", type: "choice", default: 30, choices: [[15, "15 minutes"], [30, "30 minutes"], [60, "1 hour"], [120, "2 hours"], [360, "6 hours"]],

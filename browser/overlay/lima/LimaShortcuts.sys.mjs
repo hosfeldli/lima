@@ -16,11 +16,14 @@
  *   ⌘J      Downloads: Lima's panel in the sidebar, not the Library window
  *   ⌥⌘F     Find in all tabs (LimaFind; ⌘F, ⌘G and ⇧⌘G keep Firefox's
  *           keys and open Lima's find pill instead of the find bar)
+ *   ⌘D      Bookmark This Page, Lima's own (LimaBookmarkPage): bookmarked
+ *           at once, with a toast and Undo, no dialog
+ *   ⌘Y      History: Lima Search looking in your history
  *
- * ⌘K, ⌥⌘N and ⌥⌘S are taken from Zen or Firefox. The keys that open
- * Firefox's bookmark dialogs, bookmark sidebar and toolbar, and Library
- * window (⌘D, ⌘B, ⇧⌘B, ⇧⌘O, ⌘Y, ⇧⌘H) do nothing in Lima; their menu items
- * stay. Shortcuts you changed in about:keyboard are left alone.
+ * ⌘K, ⌥⌘N and ⌥⌘S are taken from Zen or Firefox. ⌘D and ⌘Y no longer open
+ * Firefox's Add Bookmark dialog or Library window; the other keys that open
+ * Firefox's bookmark sidebar and toolbar and Library window (⌘B, ⇧⌘B, ⇧⌘O,
+ * ⇧⌘H) do nothing in Lima; their menu items stay. Shortcuts you changed in about:keyboard are left alone.
  * See docs/architecture/browser-overrides.md. */
 
 const lazy = {};
@@ -32,6 +35,7 @@ ChromeUtils.defineESModuleGetters(lazy, {
   LimaOps: "resource://lima/LimaOps.sys.mjs",
   LimaPastePlain: "resource://lima/LimaPastePlain.sys.mjs",
   LimaFind: "resource://lima/LimaFind.sys.mjs",
+  LimaBookmarkPage: "resource://lima/LimaBookmarkPage.sys.mjs",
   LimaSearchPanel: "resource://lima/LimaSearchPanel.sys.mjs",
   PrivateBrowsingUtils: "resource://gre/modules/PrivateBrowsingUtils.sys.mjs",
   failed: "resource://lima/LimaSidebar.sys.mjs",
@@ -62,7 +66,7 @@ export const YIELDED_KEYS = {
 };
 
 /** Keys the Lima Settings and the shortcuts help say are gone. */
-export const REMOVED_SHORTCUTS = ["⌘D", "⌘B", "⇧⌘B", "⇧⌘O", "⌘Y", "⇧⌘H"];
+export const REMOVED_SHORTCUTS = ["⌘B", "⇧⌘B", "⇧⌘O", "⇧⌘H"];
 
 /** Lima's own shortcuts. `command: null` means "whatever ⌘T runs". */
 export const LIMA_KEYS = [
@@ -75,6 +79,8 @@ export const LIMA_KEYS = [
   { id: "lima-key-new-tab", command: null, key: " ", modifiers: "accel" },
   { id: "lima-key-downloads", command: "cmd_limaDownloads", key: "J", modifiers: "accel" },
   { id: "lima-key-find-tabs", command: "cmd_limaFindTabs", key: "F", modifiers: "accel,alt" },
+  { id: "lima-key-bookmark", command: "cmd_limaBookmark", key: "D", modifiers: "accel" },
+  { id: "lima-key-history", command: "cmd_limaHistory", key: "Y", modifiers: "accel" },
 ];
 
 /** ⌘J: the sidebar's Downloads panel; with the sidebar hidden, about:downloads in a tab. */
@@ -122,6 +128,9 @@ function addLimaKeys(win) {
     },
     cmd_limaDownloads: () => openDownloads(win),
     cmd_limaFindTabs: () => lazy.LimaFind.open(win, { allTabs: true }),
+    cmd_limaBookmark: () => lazy.LimaBookmarkPage.run(win),
+    // Lima Search, looking in history (a private window has none: all of Search).
+    cmd_limaHistory: () => lazy.LimaSearchPanel.open(win, "", { target: "history" }),
   };
   const commands = doc.createXULElement("commandset");
   commands.id = "limaCommands";
@@ -133,7 +142,7 @@ function addLimaKeys(win) {
     if (command) {
       const node = doc.createXULElement("command");
       node.id = command;
-      if (isPrivate && !["cmd_limaCommands", "cmd_limaCensor", "cmd_limaPastePlain", "cmd_limaDownloads", "cmd_limaFindTabs"].includes(command)) node.setAttribute("disabled", "true");
+      if (isPrivate && !["cmd_limaCommands", "cmd_limaCensor", "cmd_limaPastePlain", "cmd_limaDownloads", "cmd_limaFindTabs", "cmd_limaBookmark", "cmd_limaHistory"].includes(command)) node.setAttribute("disabled", "true");
       // Named in hang reports (LimaHangWatch), never what it acted on.
       node.addEventListener("command", event => {
         lazy.LimaHangWatch.note("shortcut", command);

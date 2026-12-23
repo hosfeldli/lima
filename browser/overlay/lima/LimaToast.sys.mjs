@@ -231,6 +231,11 @@ export function openSheet(win, { tone = "ask", label = "" } = {}) {
   return { notice: toast, paint, close, closed, popIn: () => { if (!added) added = add(win, toast); } };
 }
 
+/** Dismisses one toast, as its close button does. */
+export function dismissToast(toast) {
+  dismiss(toast);
+}
+
 /** Dismisses every toast in the window (used when the window's tabs change wholesale). */
 export function dismissToasts(win) {
   const host = win.document.getElementById("lima-toasts");

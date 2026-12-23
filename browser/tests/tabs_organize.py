@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Tab management on a real sidebar, with pages served from this Mac:
 
-- Clear All keeps the tab you're on (and calls); with "Keep pages you've
-  typed into" on, it keeps a page with typed text too; a double click
-  clears once.
+- Clear All keeps the tab you're on, calls and a page with typed text
+  (Cleanup's rule), and its toast says what stayed; a double click clears
+  once.
 - Duplicate copies a folder and the folders inside it without loading a
   page, and Undo removes the copy. Copy Links copies a Markdown list and a
   formatted one.
@@ -68,25 +68,18 @@ run(async () => {
   const result = {};
   const here = gBrowser.selectedTab;
 
-  // Clear All, with typed-page protection off (the default) and on.
-  const typedOff = await loaded(BASE + "form.html");
-  const plainOff = await loaded(BASE + "plain.html");
+  // Clear All keeps a page you've typed into (the rule Cleanup uses too),
+  // and its toast says so; a double click clears once.
+  const typed = await loaded(BASE + "form.html");
+  const plain = await loaded(BASE + "plain.html");
   await wait(1200);
   gBrowser.selectedTab = here;
   // A double click clears once: the second click gets the same run.
   const [a, b] = [window.limaClearTemporaryTabs(), window.limaClearTemporaryTabs()];
   result.doubleClick = a === b;
   await a;
-  result.clearDefault = { typedClosed: !live(typedOff), plainClosed: !live(plainOff), hereKept: live(here), toast: toast() };
-  Services.prefs.setBoolPref("lima.clearAll.keepTyped", true);
-  const typedOn = await loaded(BASE + "form.html");
-  const plainOn = await loaded(BASE + "plain.html");
-  await wait(1200);
-  gBrowser.selectedTab = here;
-  const kept = await LimaTabCleanup.clear(window);
-  result.clearKeepTyped = { typedKept: live(typedOn), plainClosed: !live(plainOn), typed: kept.typed };
-  Services.prefs.clearUserPref("lima.clearAll.keepTyped");
-  gBrowser.removeTab(typedOn, { animate: false, skipPermitUnload: true });
+  result.clearTyped = { typedKept: live(typed), plainClosed: !live(plain), hereKept: live(here), toast: toast() };
+  gBrowser.removeTab(typed, { animate: false, skipPermitUnload: true });
 
   // Duplicate a folder with a folder inside it; nothing loads; Undo removes the copy.
   const outer = gZenFolders.createFolder([lazyTab("https://example.com/dup/a", "Dup A"), lazyTab("https://example.com/dup/b", "Dup B")],
@@ -250,8 +243,8 @@ def main(app):
             first = lima.run(FIRST.replace("__BASE__", base))
             checks = {
                 "double click clears once": first.get("doubleClick") is True,
-                "Clear All closes typed pages by default": first.get("clearDefault", {}).get("typedClosed") and first["clearDefault"].get("plainClosed") and first["clearDefault"].get("hereKept"),
-                "Clear All keeps typed pages when asked": first.get("clearKeepTyped", {}).get("typedKept") and first["clearKeepTyped"].get("plainClosed") and first["clearKeepTyped"].get("typed") == 1,
+                "Clear All keeps typed pages and says so": first.get("clearTyped", {}).get("typedKept") and first["clearTyped"].get("plainClosed")
+                    and first["clearTyped"].get("hereKept") and "1 with typing kept" in first["clearTyped"].get("toast", ""),
                 "duplicate copies nested folders without loading": first.get("duplicate", {}).get("tabs") == 3 and first["duplicate"].get("nested") == ["Inner"]
                     and first["duplicate"].get("notLoaded") and first["duplicate"].get("below") and first["duplicate"].get("titles") == ["Dup A", "Dup B", "Dup C"],
                 "Undo removes the copy": first.get("duplicateUndo") is True,

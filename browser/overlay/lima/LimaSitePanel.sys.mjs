@@ -439,8 +439,10 @@ function actions(win) {
     const result = found ? await found.run(ctx) : null;
     if (result?.notice) lazy.showToast(win, { title: result.notice });
   }), { disabled: !web });
-  const bookmark = action("lima-site-bookmark", "bookmark", starred ? "Bookmarked" : "Bookmark", starred ? "Edit this bookmark" : "Bookmark this page",
-    event => { closePanel(win); win.BookmarkingUI?.onStarCommand?.(event); }, { disabled: !web, pressed: starred, shortcut: "⌘D" });
+  // Lima's own Bookmark This Page (LimaBookmarkPage), as ⌘D: a toast with
+  // Undo, or Remove Bookmark when it's already there. No Firefox star panel.
+  const bookmark = action("lima-site-bookmark", "bookmark", starred ? "Bookmarked" : "Bookmark", starred ? "Already bookmarked" : "Bookmark this page",
+    () => { closePanel(win); ChromeUtils.importESModule("resource://lima/LimaBookmarkPage.sys.mjs").LimaBookmarkPage.run(win); }, { disabled: !web, pressed: starred, shortcut: "⌘D" });
   const note = action("lima-site-note", "note", "Notebook", "Save page to Notebook", thenClose(win, "Couldn't save the page", () => lazy.LimaNotebook.capturePage(win)),
     { disabled: !web || privately, shortcut: "⌥⌘S" });
   const inspect = action("lima-site-inspect", "outline", "Inspect", "Inspect page", thenClose(win, "Couldn't inspect the page", () => lazy.LimaPageInspector.open(win)),
@@ -552,7 +554,7 @@ function adsRow(win) {
   return row(doc, { id: "lima-site-ads", icon: "block", label: "Ads and trackers", detail: words.detail, control: open, tone: words.off ? "off" : null });
 }
 
-/** Search-page cleanup on this page (LimaSiteInfo), when it applies. */
+/** Hide on Pages (search-page cleanup, LimaSiteInfo) on this page, when it applies. */
 function cleanupRow(win) {
   const doc = win.document;
   const node = row(doc, { id: "lima-site-cleanup", icon: "broom", label: "", detail: "" });
@@ -565,13 +567,13 @@ function cleanupRow(win) {
     const label = node.querySelector(".lima-sp-row-label");
     const detail = node.querySelector(".lima-sp-row-detail");
     const paint = on => {
-      label.textContent = on ? summary ?? "Search-page cleanup is on for this site" : "Search-page cleanup is off for this site";
+      label.textContent = on ? summary ?? "Hide on Pages is on for this site" : "Hide on Pages is off for this site";
       detail.textContent = on ? "Turn off to show them on this site." : "AI answers, ads and Shorts show here.";
       detail.hidden = false;
       node.toggleAttribute("off", !on);
     };
     paint(!state.off);
-    node.append(toggle(doc, { label: "Search-page cleanup on this site", pressed: !state.off, onToggle: on => {
+    node.append(toggle(doc, { label: "Hide on Pages on this site", pressed: !state.off, onToggle: on => {
       lazy.setCleanup(browser, on);
       paint(on);
     } }));

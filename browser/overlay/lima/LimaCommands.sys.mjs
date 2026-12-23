@@ -221,17 +221,9 @@ const BUILTINS = [
       if (ctx.win.limaClearTemporaryTabs) ctx.win.limaClearTemporaryTabs();
       else ctx.win.document.getElementById("cmd_zenCloseUnpinnedTabs")?.doCommand();
     } },
-  { id: "clear-all-windows", title: "Close Temporary Tabs in All Windows…", description: "Clear All in every regular window, after you confirm", icon: "broom",
+  { id: "clear-all-windows", title: "Close Temporary Tabs in All Windows", description: "Clear All in every regular window, with one Undo", icon: "broom",
     group: "Tabs", order: 2, aliases: ["clear every window", "clear all windows", "close temporary tabs everywhere"],
-    confirm: () => {
-      const windows = [...Services.wm.getEnumerator("navigator:browser")].filter(win => !win.closed && !lazy.PrivateBrowsingUtils.isWindowPrivate(win));
-      return `Close temporary tabs in ${windows.length === 1 ? "this window" : `all ${windows.length} windows`}? Each window offers Undo.`;
-    },
-    run: async () => {
-      for (const win of Services.wm.getEnumerator("navigator:browser")) {
-        if (!win.closed && !lazy.PrivateBrowsingUtils.isWindowPrivate(win)) await win.limaClearTemporaryTabs?.(true);
-      }
-    } },
+    run: ctx => ctx.win.limaCloseTemporaryTabsInAllWindows ? void ctx.win.limaCloseTemporaryTabsInAllWindows() : { notice: "Open a Lima window first." } },
   { id: "undo-cleanup", title: "Undo Last Cleanup or Clear All", description: "Bring back what the last Cleanup or Clear All changed, even after a restart",
     icon: "undo", group: "Tabs", order: 2.5, aliases: ["restore last clear all", "restore cleared tabs", "undo clear all", "bring back cleared tabs"],
     available: ctx => !ctx?.isPrivate,
@@ -301,8 +293,9 @@ const BUILTINS = [
     group: "Tabs", order: 6, aliases: ["history", "recently closed", "recently cleared", "closed tabs", "restore tabs", "timeline"], run: open("about:lima?view=rewind") },
   { id: "find", title: "Find in Page", description: "Search the text of this page", icon: "search", shortcut: "⌘F", group: "Window", private: true, contexts: ["page"],
     aliases: ["search page", "find text", "find on page"], run: ctx => { ctx.win.gLazyFindCommand?.("onFindCommand") ?? ctx.win.gBrowser.getFindBar().then(bar => bar.onFindCommand()); } },
-  { id: "bookmark", title: "Bookmark This Page", description: "Add the current page to your bookmarks", icon: "bookmark", group: "Window", contexts: ["page"],
-    aliases: ["add bookmark", "save bookmark", "favorite"], available: ctx => /^https?:/.test(ctx?.context?.url ?? "https:"), run: ctx => { ctx.win.PlacesCommandHook?.bookmarkPage(); } },
+  { id: "bookmark", title: "Bookmark This Page", description: "Add the current page to your bookmarks, with Undo", icon: "bookmark", shortcut: "⌘D", group: "Window", contexts: ["page"],
+    aliases: ["add bookmark", "save bookmark", "favorite"], available: ctx => /^https?:/.test(ctx?.context?.url ?? "https:"),
+    run: ctx => { ChromeUtils.importESModule("resource://lima/LimaBookmarkPage.sys.mjs").LimaBookmarkPage.run(ctx.win); } },
   { id: "import-bookmarks", title: "Import Bookmarks", description: "Bring bookmarks from Safari, Chrome, Arc, Firefox and others", icon: "bookmark",
     group: "Window", aliases: ["import", "import from chrome", "import from safari", "import from arc", "move from another browser"],
     run: open("about:lima?view=import") },
@@ -345,7 +338,7 @@ const BUILTINS = [
       const word = String(values.word).trim().toLowerCase();
       return { notice: `Type ${word} to open ${shortAddress(next[word])}`, undo: async () => Services.prefs.setStringPref(SHORTCUTS_PREF, before) };
     } },
-  { id: "reset-site", title: "Reset Site Settings", description: "This site's permissions, zoom and page cleanup back to their defaults",
+  { id: "reset-site", title: "Reset Site Settings", description: "This site's permissions, zoom and Hide on Pages back to their defaults",
     icon: "undo", group: "Settings", contexts: ["page"], aliases: ["site permissions", "forget site settings", "reset permissions", "reset zoom"],
     available: ctx => /^https?:/.test(lazy.tabURL(ctx?.win?.gBrowser?.selectedTab) ?? ""),
     run: async ctx => { await lazy.LimaSiteSettings.resetWithToast(ctx.win, ctx.win.gBrowser.selectedTab); } },

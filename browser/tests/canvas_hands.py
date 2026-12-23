@@ -212,9 +212,10 @@ def canvas(session, client, failures, results, shots):
     session.keys(BACKSPACE)
     time.sleep(0.5)
     gone = len(session.get(made["id"])["connections"])
-    undo = session.content("await wait(100); const button = document.querySelector('.toast-undo'); if (!button) return null; const r = button.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2];")
+    # The page's toast is the window's (LimaToast); its Undo reaches the board.
+    undo = session.chrome("await new Promise(r => setTimeout(r, 100)); const b = document.querySelector('#lima-action-notice .lima-toast-undo'); b?.click(); return !!b;")
+    session.send("Marionette:SetContext", {"value": "content"})
     if undo:
-        click(session, undo)
         time.sleep(0.5)
     back = len(session.get(made["id"])["connections"])
     check(gone == 1 and back == 2 and undo, f"deleting a connector shows Undo, which brings it back: {gone} → {back}", failures)
@@ -414,9 +415,9 @@ def research(session, failures, results, shots):
         menu_item(session, "Delete Connector")
         time.sleep(0.5)
         removed = len(session.get(board["id"])["connections"])
-        undo = session.content("await wait(100); const b = document.querySelector('.toast-undo'); if (!b) return null; const r = b.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2];")
+        undo = session.chrome("await new Promise(r => setTimeout(r, 100)); const b = document.querySelector('#lima-action-notice .lima-toast-undo'); b?.click(); return !!b;")
+        session.send("Marionette:SetContext", {"value": "content"})
         if undo:
-            click(session, undo)
             time.sleep(0.5)
         check(removed == 0 and len(session.get(board["id"])["connections"]) == 1, "a board's connector can be deleted from its menu, and Undo brings it back", failures)
     if shots:

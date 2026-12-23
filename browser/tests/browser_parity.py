@@ -127,11 +127,11 @@ BINDINGS = [
     ("⌘J", "j", ["meta"], "cmd_limaDownloads"),
     # No key opens Firefox's bookmark dialogs, sidebar, toolbar or Library
     # window (Liam, round 7): these run nothing.
-    ("⌘D (no bookmark dialog)", "d", ["meta"], None),
+    ("⌘D (Lima's Bookmark This Page, no dialog)", "d", ["meta"], "cmd_limaBookmark"),
     ("⌘B (no bookmarks sidebar)", "b", ["meta"], None),
     ("⇧⌘B (no bookmarks toolbar)", "b", ["meta", "shift"], None),
     ("⇧⌘O (no Library)", "o", ["meta", "shift"], None),
-    ("⌘Y (no Library history)", "y", ["meta"], None),
+    ("⌘Y (Lima Search in history, no Library)", "y", ["meta"], "cmd_limaHistory"),
     ("⇧⌘H (no history sidebar)", "h", ["meta", "shift"], None),
 ]
 

@@ -171,15 +171,26 @@ def main(app):
             code = enabled.get("code") if isinstance(enabled, dict) else None
             check(bool(code) and len(code.replace("-", "")) == 26, f"turning sync on gave no code: {enabled}")
             check(chrome(lima, "return (await LimaNotebookSync.status()).enabled;") is True, "sync didn't stay on")
-            # Settings → Data shows the switch on and the code.
+            # The Notebook's switch is in Settings → Sync, once: on, and it can be turned off.
+            lima.send("Marionette:SetContext", {"value": "content"})
+            lima.send("WebDriver:Navigate", {"url": "about:lima?view=settings&section=sync"})
+            lima.send("Marionette:SetContext", {"value": "chrome"})
+            time.sleep(2)
+            shown = content(lima, """const box = document.querySelector('input[data-kind=notebook]');
+              return { on: box?.checked, enabled: !!box && !box.disabled };""")
+            results["settings"] = shown
+            check(shown and shown.get("on") is True and shown.get("enabled") is True, f"Settings → Sync doesn't show the Notebook syncing: {shown}")
+            # Data & Backup keeps Move a Notebook by hand and points to Sync, with no second switch.
             lima.send("Marionette:SetContext", {"value": "content"})
             lima.send("WebDriver:Navigate", {"url": "about:lima?view=integrations&section=data"})
             lima.send("Marionette:SetContext", {"value": "chrome"})
             time.sleep(2)
-            shown = content(lima, """const label = [...document.querySelectorAll('label')].find(l => l.textContent.includes('Sync the Notebook between your Macs'));
-              return { on: label?.querySelector('input')?.checked, code: document.querySelector('.notebook-sync-code code')?.textContent };""")
-            results["settings"] = shown
-            check(shown and shown.get("on") is True and shown.get("code") == code, f"Settings → Data doesn't show sync on with its code: {shown}")
+            data = content(lima, """return { twice: [...document.querySelectorAll('label')].some(l => l.textContent.includes('Sync the Notebook between your Macs')),
+              link: document.querySelector('.notebook-sync-link')?.getAttribute('href') ?? null,
+              move: [...document.querySelectorAll('button')].some(b => b.textContent === 'Export Notebook…') };""")
+            results["data"] = data
+            check(data and not data.get("twice") and data.get("move") and data.get("link") == "about:lima?view=settings&section=sync",
+                  f"Settings → Data still has its own Notebook sync, or lost Move a Notebook: {data}")
         finally:
             lima.shut_down()
 

@@ -12,13 +12,14 @@ export function sidebarFeatureCards() {
   const [previews, previewRow] = checkbox("Tab previews", "A picture of a tab when the pointer rests on it.");
   const [domains, domainRow] = checkbox("Show tab domains", "Show the website below its title when the row is tall enough.");
   const [guides, guideRow] = checkbox("Show folder guides");
-  const [lazy, lazyRow] = checkbox("Render large tab lists on demand", "When 80 or more tabs are open, defer drawing rows outside the sidebar viewport.");
+  // Drawing long tab lists on demand (lima.sidebar.lazyRows) is a hidden
+  // preference now: always on unless set in about:config.
   const close = el("select", { disabled: true }, [
     ["hover", "On hover or keyboard focus"], ["always", "Always"], ["never", "Never"],
   ].map(([value, text]) => el("option", { value, text })));
   const width = el("input", { type: "number", min: 200, max: 360, step: 1, disabled: true });
   // Tab height is the Tab size card above, with its preview.
-  const controls = { width, tabPreviews: previews, showDomains: domains, showGuides: guides, lazyRows: lazy, closeButtons: close };
+  const controls = { width, tabPreviews: previews, showDomains: domains, showGuides: guides, closeButtons: close };
   const showStatus = message => {
     status.textContent = message;
     status.hidden = !message;
@@ -62,6 +63,6 @@ export function sidebarFeatureCards() {
   } }, "Restore defaults");
   return [
     ["Sidebar appearance", el("div", {}, el("label", { class: "row" }, "Sidebar width", width, "px"),
-      previewRow, domainRow, guideRow, el("label", { class: "row" }, "Tab close buttons", close), lazyRow, restore, status)],
+      previewRow, domainRow, guideRow, el("label", { class: "row" }, "Tab close buttons", close), restore, status)],
   ];
 }

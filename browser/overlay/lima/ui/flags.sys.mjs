@@ -24,7 +24,7 @@ export const FLAGS = [
   { name: "site-fix-sharing", title: "Offer to share which site fix worked", default: true },
   { name: "slow-traces", title: "Record a short trace when Lima starts or switches tabs slowly", default: true },
   { name: "error-boundaries", title: "Switch off a feature that keeps failing", default: true },
-  { name: "filter-switches", title: "Remote switch for cleanup rules", default: true },
+  { name: "filter-switches", title: "Remote switch for Hide on Pages rules", default: true },
   { name: "beta-preview", title: "Beta: features still being tried", default: false, beta: true },
 ];
 

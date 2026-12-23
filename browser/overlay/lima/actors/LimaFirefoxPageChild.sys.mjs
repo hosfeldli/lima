@@ -47,7 +47,7 @@ export class LimaFirefoxPageChild extends JSWindowActorChild {
       return {
         dressed: !!doc.getElementById("lima-firefox-page"), page: doc.documentElement.getAttribute("lima-firefox-page"),
         kind: doc.documentElement.getAttribute("lima-error-kind"), theme: doc.documentElement.getAttribute("lima-theme"),
-        title: text("#lima-firefox-page h1"), label: text(".lima-page-label"),
+        title: text("#lima-firefox-page h1"), label: text(".lima-page-label"), hint: text("#lima-page-search kbd"),
         buttons: [...doc.querySelectorAll("button")].filter(button => !button.hidden && button.getClientRects().length).map(button => button.id || button.textContent.trim()),
         actions: [...doc.querySelectorAll("#lima-error-actions button")].filter(button => button.getClientRects().length).map(button => button.id),
         insights: [...doc.querySelectorAll("#lima-error-insights li")].map(item => item.textContent),
@@ -129,7 +129,7 @@ export class LimaFirefoxPageChild extends JSWindowActorChild {
       info.title ? this.el("h1", { text: info.title }) : null,
       info.body ? this.el("p", { class: "lima-page-body", text: info.body }) : null,
       info.start ? this.el("button", { type: "button", class: "lima-page-search", id: "lima-page-search",
-        onclick: () => this.sendAsyncMessage("search") }, this.el("span", { text: "Search or enter an address" }), this.el("kbd", { text: "⌘L" })) : null);
+        onclick: () => this.sendAsyncMessage("search") }, this.el("span", { text: "Search or enter an address" }), this.el("kbd", { text: "⌘L", title: "Lima Search, opening what you choose in this tab" })) : null);
     const body = doc.body;
     if (info.start) {
       // The new-tab and private pages: Lima's start, over Firefox's own (kept, hidden).

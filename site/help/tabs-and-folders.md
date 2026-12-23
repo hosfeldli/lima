@@ -39,11 +39,13 @@ Right-click a folder for a short menu in groups:
 - **Rename**, **Change Icon…** and **Folder Color**
 - **Move to Folder** (your folders, nested as in the sidebar) and **Make Temporary**
 - **Save to Notebook**, **Copy Links**, **Clean Up This Folder…** and **Folder Rules…**
-- **Close Folder**, and **More** for Duplicate, Merge Into, Flatten, Unload Tabs and Archive
+- **Close Folder and Tabs**, and **More** for Duplicate, Merge Into, Flatten, Unload Tabs and Archive
 
 **Copy Links** copies the folder's pages as a list: with links when you paste into Mail, Notes or a document, and as Markdown in plain text. Folders inside it become nested lists. **Duplicate** makes a copy of the folder, and the folders inside it, just below it. The copies don't load until you open them.
 
 Every change shows a short message with **Undo**.
+
+To remove several folders at once, ⌘-click their names, then right-click and choose **Delete N Selected**, or press Delete. Their tabs close with them, and so do any tabs you selected too. Nothing asks first: **Undo** brings back the folders, with their names, icons, colours and the folders inside them, and their tabs, in place. Tabs in a call, playing sound, downloading or with something you've typed stay open, and so does the folder they're in.
 
 ## Folder Rules (optional)
 A rule files matching tabs into a folder when you run Cleanup.
@@ -103,7 +105,7 @@ Lima does a few things so pages come up sooner. None of them changes how you bro
 - **Instant restore (off until you turn it on).** With **Instant Restore for Unloaded Tabs** in Settings → Browsing, Lima keeps an encrypted still copy of a page when its tab unloads, and shows it the moment you go back while the page loads again; it fades away when the page is ready. The copy is a picture made of the page's own text, styles and images: no script runs and nothing loads in it. Never for private windows, the vault's container, or sign-in, bank, mail, health or checkout pages. A tab's copy is deleted when you close it.
 - **Large downloads in parallel.** A large file from a server that allows it downloads over four connections at once, and picks up where it stopped after sleep or a Wi-Fi change. Anything unusual falls back to an ordinary download.
 - **Back on the network.** After a Wi-Fi change, a VPN or waking the Mac, Lima drops connections left from the old network and reloads tabs that showed "can't connect", the one in front first. A page that was a form answer is never sent again.
-- **Background work waits.** Housekeeping (storage cleanup, compacting the Notebook's sync log, sync pulls nobody asked for, due page-watch checks, reading text in pictures for Remember what you read) runs only once you've left the Mac alone for a minute, on power and with a charged battery, and stops at your first key or click. **Sync Now**, **Clean Up Now** and checking a watch by hand still run at once.
+- **Background work waits.** Housekeeping (freeing up space, compacting the Notebook's sync log, sync pulls nobody asked for, due page-watch checks, reading text in pictures for Remember what you read) runs only once you've left the Mac alone for a minute, on power and with a charged battery, and stops at your first key or click. **Sync Now**, **Free Up Space Now** and checking a watch by hand still run at once.
 
 ## When a tab crashes
 If the page in front crashes, Lima reloads that one tab and says **This page crashed and was reloaded**. Other tabs are untouched. If the same page crashes again within a minute, Lima leaves the crashed page with **Try Again** instead. Settings → Help lists the sites whose tabs crashed this session, and the sites that Back couldn't restore instantly, by name only, never the address.
@@ -130,7 +132,7 @@ To compare two pages side by side, right-click a tab in a split view and choose 
 Turn on **Tab Previews** (Settings → Appearance, or "tab previews" in Lima Search) to see a picture of a tab when the pointer rests on it. As you leave a tab, Lima keeps one small picture of it as it was, so every tab you've looked at has a preview, even after it unloads, and showing it never loads the tab. Lima Search and Recent tabs use the same pictures. They stay in memory only (a few hundred at most), go when you close the tab or clear History, and are never kept for private windows, the vault, sites you exclude, or sign-in, bank, mail, health or checkout pages. Under the title, one small line says when you last looked at the tab, how much energy its page is using (low, some or high, from your Mac's own counters) and whether it just came back from snooze. Private windows don't show pictures of unloaded tabs.
 
 ## Site settings
-The site controls at the end of the address field show the site's permissions. Its ⋯ menu has **Reset Site Settings**, which puts this site's permissions, zoom and search-page cleanup back to their defaults, with Undo. Cookies and site data stay; **Clear Cookies and Site Data** in the same menu removes them. **Reset Site Settings** is in Lima Search too.
+The site controls at the end of the address field show the site's permissions. Its ⋯ menu has **Reset Site Settings**, which puts this site's permissions, zoom and Hide on Pages back to their defaults, with Undo. Cookies and site data stay; **Clear Cookies and Site Data** in the same menu removes them. **Reset Site Settings** is in Lima Search too.
 
 ## Live folders
 A live folder fills itself: Zen's live folders show the latest items from an RSS feed, or your GitHub pull requests or issues, as tabs that load when you open them. Make one from Zen's **Live Folder** menu (right-click an empty part of the sidebar); right-click the folder for its own options (the feed, how many items, which pull requests). Lima adds options for every live folder in Settings → Organization → Advanced → **Live folders**:

@@ -3,7 +3,7 @@
  * each container is linked with (changed in the Sync window, LimaSyncMap),
  * tabs in use on your other Macs (LimaTabHandoff), and Turn Off Sync.
  * Through Lima's relay, sealed.
- * Settings → Data → Storage cleanup: automatic cleanup and Clean Up Now
+ * Settings → Data → Free Up Space: freeing up space automatically, and Free Up Space Now
  * (LimaAutoCleanup, AutoCleanup.swift). */
 import { bridge, call, el, errorText } from "./lib.js";
 import { OFF_BY_DEFAULT, SYNC_KINDS, syncStatusText } from "./sync-kinds.sys.mjs";
@@ -45,7 +45,8 @@ export function syncSettings() {
       if (!records.paired) offRow.hidden = true;
       kinds.replaceChildren(...SYNC_KINDS.map(kind => {
         const on = kind.id === "notebook" ? !!notebook.enabled : records.kinds?.[kind.id] ?? !OFF_BY_DEFAULT.includes(kind.id);
-        const input = el("input", { type: "checkbox", checked: on, disabled: !records.paired, "data-kind": kind.id, onchange: () => setKind(kind.id, input) });
+        // A Notebook synced before it moved here (from Data & Backup) can still be turned off.
+        const input = el("input", { type: "checkbox", checked: on, disabled: !records.paired && !(kind.id === "notebook" && on), "data-kind": kind.id, onchange: () => setKind(kind.id, input) });
         return el("label", { class: "row appearance-checkbox setting-check sync-kind" }, input,
           el("span", {}, el("strong", { text: kind.title }), el("small", { class: "muted", text: kind.detail })));
       }));
@@ -151,7 +152,7 @@ export function storageCleanupSettings() {
   const automatic = el("input", { type: "checkbox", checked: true, "aria-describedby": "cleanup-detail" });
   const summary = el("p", { class: "muted cleanup-summary", role: "status" });
   const lines = el("ul", { class: "list cleanup-lines", "aria-label": "What the last cleanup removed" });
-  const now = el("button", { type: "button", class: "cleanup-now" }, "Clean Up Now");
+  const now = el("button", { type: "button", class: "cleanup-now" }, "Free Up Space Now");
   const show = (report, on) => {
     if (typeof on === "boolean") automatic.checked = on;
     summary.textContent = storageCleanupSummary(report);
@@ -161,7 +162,7 @@ export function storageCleanupSettings() {
   automatic.addEventListener("change", () => bridge.browser("cleanupNow", { action: "automatic", on: automatic.checked }).catch(error => { summary.textContent = errorText(error); }));
   now.addEventListener("click", async () => {
     now.disabled = true;
-    summary.textContent = "Cleaning up…";
+    summary.textContent = "Freeing up space…";
     try {
       const report = await bridge.browser("cleanupNow", { action: "run" });
       show(report);
@@ -169,7 +170,7 @@ export function storageCleanupSettings() {
     } catch (error) { summary.textContent = errorText(error); } finally { now.disabled = false; }
   });
   return [
-    el("label", { class: "row appearance-checkbox setting-check" }, automatic, el("span", {}, el("strong", { text: "Clean up automatically" }),
+    el("label", { class: "row appearance-checkbox setting-check" }, automatic, el("span", {}, el("strong", { text: "Free up space automatically" }),
       el("small", { id: "cleanup-detail", class: "muted", text: "Once a day, while you're away from your Mac: expired Browsing Rewind pages, unused thumbnails and files, and leftovers in Lima's caches. Never tabs, notes, bookmarks, history, sign-ins or backups." }))),
     summary, lines, el("div", { class: "row" }, now),
   ];
