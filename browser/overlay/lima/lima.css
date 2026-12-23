@@ -1273,6 +1273,8 @@
 .lima-tour-title { margin: 0 0 6px; font-size: 15px; font-weight: 650; letter-spacing: -.005em; }
 .lima-tour-lines { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; color: var(--lima-secondary); }
 .lima-tour-actions { display: flex; justify-content: flex-end; gap: 6px; margin-top: 12px; }
+.lima-tour-more { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.lima-tour-more[hidden] { display: none; }
 .lima-tour-card button {
   appearance: none;
   height: 26px;

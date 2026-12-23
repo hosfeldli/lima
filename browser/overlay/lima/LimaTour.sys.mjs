@@ -2,9 +2,9 @@
  * plans it). Each callout points at one control (or sits in the middle),
  * dims the rest of the window slightly, and has Back, Next and Skip; it
  * glides to the next control, or crossfades under Reduce Motion. "Try It"
- * opens or does the thing for real (Lima Search, a note, Rewind, Mini
- * Lima…); when you do a card's thing yourself (pin a tab, save a note, lock
- * Lima), it ticks itself off and moves on. The dots along the
+ * opens or does the thing for real (Lima Search, a note, Rewind); when you
+ * do a card's thing yourself (pin a tab, save a note), it ticks itself off
+ * and moves on. "More to try" lists the rest, each opening Lima Search. The dots along the
  * bottom fill in as you go, and the last card says how much you tried.
  *
  * It runs after the walkthrough's Import, from Settings → About Lima → Help and
@@ -170,11 +170,12 @@ class Tour {
     this.try = el(doc, "button", { type: "button", class: "lima-tour-try", onclick: () => this.tryIt() });
     this.title = el(doc, "h2", { class: "lima-tour-title", id: "lima-tour-title" });
     this.lines = el(doc, "ul", { class: "lima-tour-lines" });
+    this.more = el(doc, "div", { class: "lima-tour-more", role: "group", "aria-label": "More to try", hidden: true });
     this.back = el(doc, "button", { type: "button", class: "lima-tour-back", onclick: () => this.go(this.index - 1) }, "Back");
     this.next = el(doc, "button", { type: "button", class: "lima-tour-next", onclick: () => this.advance() }, "Next");
     this.skip = el(doc, "button", { type: "button", class: "lima-tour-skip", onclick: () => this.end() }, "Skip");
     this.card = el(doc, "div", { class: "lima-tour-card", role: "dialog", "aria-modal": "false", "aria-labelledby": "lima-tour-title" },
-      el(doc, "div", { class: "lima-tour-head" }, this.count, this.check, this.skip), this.title, this.lines,
+      el(doc, "div", { class: "lima-tour-head" }, this.count, this.check, this.skip), this.title, this.lines, this.more,
       el(doc, "div", { class: "lima-tour-actions" }, this.dots, this.back, this.try, this.next));
     this.root = el(doc, "div", { id: "lima-tour", "data-reduce": this.reduce ? "" : null }, this.spot, this.card);
     this.root.setAttribute("lima-theme", lazy.LimaAppearance.theme());
@@ -241,17 +242,25 @@ class Tour {
     }
     this.tried = true;
     this.completed(step.id);
+    return this.searchFor("", { next: true });
+  }
+
+  /** Lima Search over the tour, with `text` typed; the tour steps aside and
+   * carries on when it closes, to the next card (`next`) or this one. */
+  searchFor(text, { next = false } = {}) {
     this.root.hidden = true;
-    lazy.LimaSearchPanel.open(this.win, "");
+    lazy.LimaSearchPanel.open(this.win, text);
     const scrim = this.doc.getElementById("lima-search-scrim");
-    if (!scrim) { this.root.hidden = false; return this.go(this.index + 1); }
+    const after = () => this.go(this.index + (next ? 1 : 0));
+    if (!scrim) { this.root.hidden = false; return after(); }
+    this.watch?.disconnect();
     this.watch = new this.win.MutationObserver(() => {
       if (!scrim.hidden) return;
       this.watch.disconnect();
       this.watch = null;
       if (!this.root?.isConnected) return;
       this.root.hidden = false;
-      this.go(this.index + 1);
+      after();
     });
     this.watch.observe(scrim, { attributes: true, attributeFilter: ["hidden"] });
     return undefined;
@@ -272,6 +281,10 @@ class Tour {
     const last = this.index === this.plan.length - 1;
     const lines = last ? [tourSummary(this.done, this.plan), ...step.lines] : step.lines;
     this.lines.replaceChildren(...lines.map(line => el(doc, "li", { text: line })));
+    // More to try: each opens Lima Search with its name typed.
+    this.more.hidden = !step.more?.length;
+    this.more.replaceChildren(...(step.more ?? []).map(item => el(doc, "button", { type: "button", class: "lima-tour-more-item",
+      "data-query": item.query, onclick: () => this.searchFor(item.query) }, item.label)));
     this.back.hidden = this.index === 0;
     this.next.textContent = last ? "Done" : "Next";
     this.try.textContent = step.tryIt ?? "";
