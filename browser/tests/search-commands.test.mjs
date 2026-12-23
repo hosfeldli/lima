@@ -164,7 +164,8 @@ test("everyday browser words find their command or setting", () => {
     "add to shelf": "Add to Shelf", "print": "Print…", "zoom in": "Zoom In", "zoom out": "Zoom Out", "actual size": "Actual Size",
     "extensions": "Extensions and Themes", "clear history": "Clear Recent History…", "clear browsing data": "Clear Recent History…",
     "keyboard shortcuts": "Keyboard Shortcuts", "default browser": "Default Browser", "search engine": "Search Engine",
-    "duckduckgo": "Search Engine", "downloads folder": "Save Downloads To",
+    "duckduckgo": "Search Engine", "downloads folder": "Save Downloads To", "spaces": "Spaces Are Folders and Containers",
+    "workspace": "Spaces Are Folders and Containers", "tab history": "Tab History",
   };
   for (const [query, title] of Object.entries(expected)) {
     const scored = names.map(command => ({ title: command.title, score: commandScore(query, command).score }));

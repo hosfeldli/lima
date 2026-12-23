@@ -184,7 +184,7 @@ export const BROWSER_SETTINGS = [
   // Browsing → Containers (Advanced)
   bool("containers-new-tab", "privacy.userContext.newTabContainerOnLeftClick.enabled", "Choose a Container for New Tabs", "Clicking New Tab asks which container", containers),
   bool("containers-external", "browser.link.force_default_user_context_id_for_external_opens", "Links from Other Apps Open Outside Containers", "Even when you're in a container tab", containers),
-  bool("containers-hide-default", "zen.workspaces.hide-default-container-indicator", "Hide the Default Container's Mark", "Spaces with a default container don't mark their tabs", { ...containers, from: Z }, { default: true }),
+  bool("containers-hide-default", "zen.workspaces.hide-default-container-indicator", "Hide the Default Container's Mark", "Zen's Spaces with a default container don't mark their tabs (Lima uses folders and containers instead of Spaces)", { ...containers, from: Z }, { default: true }),
   // Browsing → Passwords and forms (Advanced)
   bool("save-passwords", "signon.rememberSignons", "Offer to Save Passwords", "Lima's own password manager offers to save sign-ins", passwords, { default: true, aliases: ["passwords", "logins"] }),
   bool("fill-passwords", "signon.autofillForms", "Fill Saved Passwords", "Fill sign-in forms with what Lima saved", passwords, { default: true, aliases: ["autofill"] }),
@@ -196,7 +196,7 @@ export const BROWSER_SETTINGS = [
 
   // Organization → Pinned tabs, the Shelf and windows (Advanced, Zen)
   bool("pinned-reset", "zen.pinned-tab-manager.restore-pinned-tabs-to-pinned-url", "Pinned Tabs Return to Their Page", "When Lima opens, pinned tabs go back to the page you pinned", pinned, { aliases: ["pinned tabs"] }),
-  bool("separate-essentials", "zen.workspaces.separate-essentials", "Separate Shelf for Each Space", "Each space keeps its own Shelf (takes effect when Lima restarts)", pinned, { aliases: ["essentials", "spaces"] }),
+  bool("separate-essentials", "zen.workspaces.separate-essentials", "Separate Shelf for Each Space", "Each of Zen's Spaces keeps its own Shelf; Lima shows one sidebar, so this matters only for Spaces kept from Zen (takes effect when Lima restarts)", pinned, { aliases: ["essentials"] }),
   bool("sync-pinned-only", "zen.window-sync.sync-only-pinned-tabs", "Share Only Pinned Tabs Between Windows", "Other tabs stay in their own window (takes effect when Lima restarts)", pinned, { aliases: ["window sync"] }),
 
   // Shortcuts → Page shortcuts (Advanced, Zen)
@@ -291,8 +291,8 @@ export const BROWSER_SETTINGS = [
   bool("sync-cards", "services.sync.engine.creditcards", "Sync Payment Methods", "With Firefox Sync", sync),
   bool("sync-addons", "services.sync.engine.addons", "Sync Add-ons", "With Firefox Sync", sync, { default: true }),
   bool("sync-settings", "services.sync.engine.prefs", "Sync Settings", "With Firefox Sync", sync, { default: true }),
-  bool("sync-spaces", "services.sync.engine.spaces", "Sync Spaces", "Zen's spaces, with Firefox Sync", { ...sync, from: Z }, { default: true }),
-  bool("sync-space-tabs", "zen.spaces-sync.normal-tabs", "Sync Tabs in Spaces", "Not only pinned tabs", { ...sync, from: Z }),
+  bool("sync-spaces", "services.sync.engine.spaces", "Sync Spaces", "Zen's Spaces, with Firefox Sync (Lima shows one sidebar; Lima's own Sync links containers between your Macs)", { ...sync, from: Z }, { default: true }),
+  bool("sync-space-tabs", "zen.spaces-sync.normal-tabs", "Sync Tabs in Spaces", "Zen's Spaces with Firefox Sync: not only pinned tabs", { ...sync, from: Z }),
 ].map(setting => ({ advanced: false, aliases: [], ...setting }));
 
 /** Settings that aren't one plain preference: a picker or a button. */
