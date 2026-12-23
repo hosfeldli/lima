@@ -1061,7 +1061,8 @@ const done = arguments[arguments.length - 1];
     !!document.getElementById(section.getAttribute("aria-labelledby"));
   const seen = node => { const box = node?.getBoundingClientRect(); return !!box && box.width > 10 && box.height > 10; };
   const parts = [section, section.querySelector(".cleanup-title"), section.querySelector(".cleanup-action"), one, document.querySelector(".cleanup-clear button"), document.querySelector(".cleanup-clear h2")];
-  const visible = parts.every(seen);
+  const unseen = parts.map((node, index) => seen(node) ? null : `${index}:${node?.className ?? "missing"}:${JSON.stringify(node?.getBoundingClientRect())}`).filter(Boolean);
+  const visible = !unseen.length;
   one?.click();
   // The change is made (its toast, with Undo, is the window's), and Recent changes can undo it.
   const removed = !!(await until(() => !document.querySelector('[data-group="empty"]')));
@@ -1072,7 +1073,7 @@ const done = arguments[arguments.length - 1];
   const clearText = document.querySelector(".cleanup-clear").innerText;
   const clear = !/Keep pinned pages/.test(clearText) && /Pinned tabs, folders and Essentials stay/.test(clearText) && /would close/.test(clearText);
   const result = { unticked, blocked, focusable, counted, named, visible, focused, removed, back, clear };
-  return Object.values(result).every(Boolean) || result;
+  return Object.values(result).every(Boolean) || { ...result, unseen };
 })().then(done, error => done(String(error)));
 """
 

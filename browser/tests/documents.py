@@ -242,20 +242,31 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 })().then(done, error => done({ error: String(error) }));
 """
 
-# ⌘S, then what the page shows: a card's heading, or the toast.
+# ⌘S, then what the page shows: a card's heading, or that it saved. The
+# toast is the window's (LimaToast), read with TOAST.
 SAVE = """
 const [answer, done] = arguments;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+const saved = () => document.querySelector(".doc-edited").hidden;
 (async () => {
-  document.querySelector(".toasts")?.replaceChildren();
   document.dispatchEvent(new KeyboardEvent("keydown", { key: "s", metaKey: true, bubbles: true, cancelable: true }));
   let card = null;
-  for (let i = 0; i < 50 && !card && !document.querySelector(".toast"); i++) { await sleep(100); card = document.querySelector("dialog.doc-ask[open]"); }
+  for (let i = 0; i < 50 && !card && !saved(); i++) { await sleep(100); card = document.querySelector("dialog.doc-ask[open]"); }
   const heading = card?.querySelector("h2")?.textContent ?? null;
-  if (card && answer) { card.querySelector(`[data-choice=${answer}]`).click(); for (let i = 0; i < 50 && !document.querySelector(".toast"); i++) await sleep(100); }
-  await sleep(100);
-  return { card: heading, toast: document.querySelector(".toast span")?.textContent ?? null, dirty: !document.querySelector(".doc-edited").hidden };
+  if (card && answer) { card.querySelector(`[data-choice=${answer}]`).click(); for (let i = 0; i < 50 && !saved(); i++) await sleep(100); }
+  await sleep(400);
+  return { card: heading, dirty: !saved() };
 })().then(done, error => done({ error: String(error) }));
+"""
+
+# The window's newest toast (a Lima page's toast is LimaToast's): its title,
+# and with `undo`, clicks its Undo.
+TOAST = """
+const [undo, done] = arguments;
+const card = document.getElementById("lima-action-notice");
+const title = card?.querySelector(".lima-toast-copy strong")?.textContent ?? null;
+if (undo) card?.querySelector(".lima-toast-undo")?.click();
+done(title);
 """
 
 
@@ -279,6 +290,7 @@ def editing(send, folder):
     typed = content(TYPE, ["# Edit me\n\nchanged line\n"])
     check(typed == {"dirty": True, "saveEnabled": True}, "An edit marks the file as changed", typed)
     saved = content(SAVE, [None])
+    saved["toast"] = run_script(send, "chrome", TOAST, [False])
     check(saved["toast"] == "Saved edit.md" and not saved["dirty"], "⌘S saves", saved)
     check(note.read_bytes() == b"# Edit me\r\n\r\nchanged line\r\n", "The file holds the edit, with its own line endings", note.read_bytes().decode())
     check(not [p for p in folder.iterdir() if ".lima-saving-" in p.name], "No temporary file is left behind", [p.name for p in folder.iterdir()])
@@ -286,9 +298,10 @@ def editing(send, folder):
     kept = subprocess.run(["xattr", "-p", "com.apple.quarantine", str(note)], capture_output=True, text=True).stdout.strip()
     check(kept == quarantine and "com.apple.metadata:_kMDItemUserTags" in attributes,
           "Saving keeps the file's quarantine and Finder tags", [kept, attributes])
+    # Undo in the window's toast (it's in ⌘K's undo history too) reaches the page.
+    run_script(send, "chrome", TOAST, [True])
     undone = content("""const done = arguments[0];
-      document.querySelector(".toast-undo").click();
-      setTimeout(() => done({ dirty: !document.querySelector(".doc-edited").hidden }), 600);""", [])
+      setTimeout(() => done({ dirty: !document.querySelector(".doc-edited").hidden }), 900);""", [])
     check(note.read_bytes() == b"# Edit me\r\n\r\nfirst line\r\n" and undone["dirty"], "Undo puts the file back, and the edit stays unsaved", [note.read_bytes().decode(), undone])
     content(SAVE, [None])
     # Another app changes the file: saving asks, and Save Mine keeps yours.
@@ -360,8 +373,10 @@ const [done] = arguments;
         await sleep(50);
         [...document.querySelectorAll(".doc-cell-menu button")].find(b => b.textContent === "Delete Row").click();
         await sleep(50);
-        done({ rows: document.querySelectorAll(".doc-table tbody tr").length, toast: document.querySelector(".toast span")?.textContent });
+        await sleep(400);
+        done({ rows: document.querySelectorAll(".doc-table tbody tr").length });
       })();""", [])
+    edited["toast"] = run_script(send, "chrome", TOAST, [False])
     check(edited == {"rows": 2, "toast": "Deleted a row"}, "CSV cells and rows edit", edited)
     content(SAVE, [None])
     check(table.read_text() == 'Name,Amount\nkiwi,10\n"cherry, red",33\n', "CSV saves with its quoting", table.read_text())
