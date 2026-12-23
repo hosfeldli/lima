@@ -504,7 +504,7 @@ function clipboardSettings() {
 }
 
 /** Settings → Data → Notebook sync: your notes on every Mac you use, through
- * iCloud Drive, sealed with a code only your Macs know (LimaNotebookSync).
+ * Lima's relay, sealed with a code only your Macs know (LimaNotebookSync).
  * Off until you turn it on. */
 function notebookSyncSettings() {
   const ask = (action, details = {}) => bridge.browser("noteHistory", { action, ...details });
@@ -524,8 +524,8 @@ function notebookSyncSettings() {
       const state = await ask("status");
       toggle.checked = !!state.enabled;
       toggle.disabled = !state.available && !state.enabled;
-      if (!state.available) status.textContent = "Turn on iCloud Drive in System Settings → Apple Account → iCloud to sync your Notebook.";
-      else if (state.enabled) status.textContent = state.otherMacs ? `Syncing with ${state.otherMacs} other ${state.otherMacs === 1 ? "Mac" : "Macs"}.` : "On. Turn it on on your other Mac with the code below.";
+      // The runtime always says available now: the code is all sync needs.
+      if (state.enabled) status.textContent = state.otherMacs ? `Syncing with ${state.otherMacs} other ${state.otherMacs === 1 ? "Mac" : "Macs"}.` : "On. Turn it on on your other Mac with the code below.";
       else status.textContent = "";
       showCode(state.enabled ? await ask("code") : null);
       joinRow.hidden = state.enabled || !state.configured;
@@ -553,7 +553,7 @@ function notebookSyncSettings() {
   paint();
   return [
     el("label", { class: "row appearance-checkbox setting-check" }, toggle, el("span", {}, el("strong", { text: "Sync the Notebook between your Macs" }),
-      el("small", { id: "notebook-sync-detail", class: "muted", text: "Through iCloud Drive, sealed with a code only your Macs know: Apple sees only encrypted data. Edits made on two Macs at once both stay. Locked notes don't sync." }))),
+      el("small", { id: "notebook-sync-detail", class: "muted", text: "Through Lima's sync server, sealed on your Mac with a code only your Macs know: the server sees only encrypted data. Edits made on two Macs at once both stay. Locked notes don't sync." }))),
     status, codeRow, joinRow,
     el("details", {}, el("summary", { text: "Move a Notebook by hand" }),
       el("p", { class: "muted", text: "Export every note's full history to one sealed file for AirDrop or a disk, and import it on another Mac with its code. Importing merges; it never replaces a note." }),
