@@ -570,10 +570,10 @@ const done = arguments[arguments.length - 1];
       Downloads.getList = async () => ({ getAll: async () => [{ stopped: false, source: { url: "https://cdn.example.net/file.zip",
         referrerInfo: { originalReferrer: Services.io.newURI("https://example.com/clear-loading") } } }] });
       result = await LimaTabCleanup.clear(window);
-      // A download in progress no longer keeps its page; the tab you're on,
-      // pinned tabs and folders stay.
-      kept = [saved, filed, selected].every(tab => tab.isConnected && !tab.closing) && filed.group === folder &&
-        [one, two, loading].every(tab => !tab.isConnected || tab.closing);
+      // A download in progress keeps its page (work in progress, as in
+      // Cleanup), and so do the tab you're on, pinned tabs and folders.
+      kept = [saved, filed, selected, loading].every(tab => tab.isConnected && !tab.closing) && filed.group === folder &&
+        [one, two].every(tab => !tab.isConnected || tab.closing) && result.keptKinds?.downloading === 1;
     } finally { Downloads.getList = getList; monitor.disconnect(); }
     const urls = () => [...gBrowser.tabs].filter(tab => !tab.closing).map(tabURL);
     // Exercise the persisted recovery path independently of the in-window undo stack.
@@ -672,7 +672,7 @@ const done = arguments[arguments.length - 1];
     }
     await folder.delete();
     const checks = { directClear, folderCleared, folderRestored, everyday: Object.values(everyday).every(Boolean), undoOrder, closed: result.closed >= 2, kept, faded: reduced || layer > 0, restored, tidied, moved, settled, row: row.height === 28 && row.width > 60 };
-    return Object.values(checks).every(Boolean) || { ...checks, scopedBefore: before.changes.length, scopedClosed: scoped.closed, everydayChecks: everyday, captureTime, reordered, original, after, rest, gap, ended, now, left: [first, second].map(tab => tab.getAnimations().map(animation => JSON.stringify(animation.effect.getKeyframes().map(({ translate, transform, opacity }) => ({ translate, transform, opacity }))))), result, layer };
+    return Object.values(checks).every(Boolean) || { ...checks, scopedBefore: before.changes.length, scopedClosed: scoped.closed, everydayChecks: everyday, captureTime, reordered, original, after, rest, gap, ended, now, keptKinds: result?.keptKinds, left: [first, second].map(tab => tab.getAnimations().map(animation => JSON.stringify(animation.effect.getKeyframes().map(({ translate, transform, opacity }) => ({ translate, transform, opacity }))))), result: result && { ...result, keptTabs: result.keptTabs?.length }, layer };
   })();
   LimaSearchPanel.open(window, "@notes zebra");
   for (let tries = 0; tries < 20 && !document.querySelector("#lima-search-results mark"); tries++) await wait(100);

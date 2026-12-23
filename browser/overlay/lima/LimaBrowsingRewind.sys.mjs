@@ -1331,6 +1331,7 @@ export const LimaTabCleanup = {
    * temporary tabs are. Undo reopens everything, in its groups. `only`
    * limits it to the tabs Review showed you. */
   async clear(win, { only = null } = {}) {
+    await refreshDownloads();
     const visible = visibleTabs(win);
     const kinds = new Map();
     const working = tab => {

@@ -992,7 +992,9 @@ export class LimaParent extends JSWindowActorParent {
         // Review's Clear is Clear All: this window's temporary tabs, never
         // pinned tabs, Essentials or tabs in folders, and only the ones you saw.
         if (kind === "cleanupClearable") return LimaTabCleanup.clearPlan(win);
-        return LimaTabCleanup.clear(win, { only: strings(payload.tabIds) });
+        // The kept tabs themselves stay in chrome; the page gets the counts.
+        const { keptTabs, ...cleared } = await LimaTabCleanup.clear(win, { only: strings(payload.tabIds) });
+        return cleared;
       }
       // Automations, from their editor (about:lima?view=automations): run once to preview
       // (each step really runs), the folders a step can open, and whether

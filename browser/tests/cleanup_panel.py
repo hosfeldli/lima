@@ -102,6 +102,38 @@ const card = document.getElementById("lima-action-notice");
 arguments[arguments.length - 1]({ text: card?.querySelector(".lima-toast-copy")?.textContent ?? "", undo: !!card?.querySelector(".lima-toast-undo"), tone: card?.dataset.tone ?? null });
 """
 
+# Review's Clear temporary tabs: Clear All for the window, with one Undo in
+# the window's toast.
+REVIEW_CLEAR_CLICK = r"""
+const done = arguments[arguments.length - 1];
+(async () => {
+  const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+  let button = null;
+  for (let i = 0; i < 160 && !button; i++) {
+    button = [...document.querySelectorAll(".cleanup-clear button")].find(node => !node.disabled && /^Clear \d/.test(node.textContent));
+    if (!button) await wait(50);
+  }
+  if (!button) return done({ error: "no Clear button", status: document.querySelector(".cleanup-clear [role=status]")?.textContent });
+  const label = button.textContent;
+  button.click();
+  await wait(1500);
+  done({ label, status: document.querySelector(".cleanup-clear [role=status]")?.textContent });
+})().catch(error => done({ error: String(error?.message ?? error) }));
+"""
+
+REVIEW_CLEAR_UNDO = r"""
+const done = arguments[arguments.length - 1];
+(async () => {
+  const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+  const card = document.getElementById("lima-action-notice");
+  const text = card?.querySelector(".lima-toast-copy")?.textContent ?? "";
+  const before = gBrowser.tabs.filter(tab => !tab.closing).length;
+  card?.querySelector(".lima-toast-undo")?.click();
+  await wait(1500);
+  done({ text, tone: card?.dataset.tone ?? null, before, after: gBrowser.tabs.filter(tab => !tab.closing).length });
+})().catch(error => done({ error: String(error?.message ?? error) }));
+"""
+
 AFTER_REVIEW = r"""
 const done = arguments[arguments.length - 1];
 const { older, newer, variant } = window.limaTestTabs;
@@ -454,6 +486,16 @@ def main(app):
                 check(whole.get("level") is True, "the panel sits level with the Tabs heading", whole)
                 check(whole.get("toast") and whole.get("closed") and whole.get("copiesLeft") == 1,
                       "Approve All closes one copy, with Undo, and closes the panel", whole)
+
+                # Review's Clear temporary tabs: Clear All, with Undo in the window's toast.
+                lima.send("Marionette:SetContext", {"value": "content"})
+                lima.send("WebDriver:Navigate", {"url": "about:lima?view=cleanup"})
+                clicked = lima.send("WebDriver:ExecuteAsyncScript", {"script": REVIEW_CLEAR_CLICK, "args": []})["value"]
+                lima.send("Marionette:SetContext", {"value": "chrome"})
+                undone = lima.run(REVIEW_CLEAR_UNDO) if not clicked.get("error") else {}
+                check(not clicked.get("error") and "cleared" in undone.get("text", "") and undone.get("tone") == "ok"
+                      and undone.get("after", 0) > undone.get("before", 0),
+                      "Review's Clear clears temporary tabs, and the window toast's Undo brings them back", [clicked, undone])
             finally:
                 lima.send("Marionette:SetContext", {"value": "chrome"})
                 lima.shut_down()
