@@ -493,7 +493,7 @@ def main(app):
             check(failures, slot["above"] == "above" and slot["below"] == "below" and "-3px" in slot["aboveShift"] and "3px" in slot["belowShift"],
                   f"the rows at the drop line part to open the slot ({slot})")
             settle = icons["settle"]
-            check(failures, settle["counted"] >= 1 and settle["duration"] == 200 and settle["cleared"], f"the row settles as it lands (200 ms) ({settle})")
+            check(failures, settle["counted"] >= 1 and settle["duration"] == 220 and settle["cleared"], f"the row settles as it lands (220 ms) ({settle})")
             check(failures, icons["live"]["attr"] and "folder-live.svg" in icons["live"]["icon"], "a live folder wears the live folder icon")
             custom = icons["customize"]
             check(failures, custom["lifted"] and "toolbar" in custom["places"] and "bar" in custom["places"] and custom["slot"]

@@ -112,7 +112,7 @@
 /* Zen also sets the sidebar's text colour on each Space, from macOS's
    appearance. With Lima's theme set to the other one, that was dark text on
    a dark sidebar, or light on light. */
-:root[lima-window]:not([zen-private-window="true"]) zen-workspace { --toolbox-textcolor: var(--lima-ink) !important; }
+:root[lima-window]:not([zen-private-window="true"]) zen-workspace { --toolbox-textcolor: var(--lima-fg) !important; }
 
 /* MARK: Sidebar rows. Tabs, folders and workspaces share these measurements,
    and every rule for a row's size, icon, arrow, rename box and drop preview
@@ -121,7 +121,7 @@
   --lima-row-height: calc(var(--tab-min-height, 26px) + 4px);
   --lima-row-icon-size: 16px;
   --lima-row-chevron: 5px;
-  --lima-row-chevron-ink: var(--lima-ink-2, currentColor);
+  --lima-row-chevron-ink: var(--lima-secondary, currentColor);
 }
 
 /* One folder icon everywhere (workspaces keep their Pip): Lima's outline
@@ -145,7 +145,7 @@
 #navigator-toolbox zen-folder > .tab-group-label-container:not([lima-drop-target])::after {
   content: ""; display: block !important; flex: none; box-sizing: border-box; width: var(--lima-row-chevron); height: var(--lima-row-chevron);
   margin-inline: auto 8px; border: solid var(--lima-row-chevron-ink); border-width: 0 1.5px 1.5px 0;
-  transform: translateY(-2px) rotate(45deg); transition: transform 160ms var(--lima-motion-settle, ease); pointer-events: none;
+  transform: translateY(-2px) rotate(45deg); transition: transform var(--lima-duration-base) var(--lima-ease); pointer-events: none;
 }
 #navigator-toolbox zen-folder[collapsed] > .tab-group-label-container:not([lima-drop-target])::after { transform: rotate(-45deg); }
 #navigator-toolbox zen-folder > .tab-group-label-container > .tab-group-label { flex: 1 1 auto; min-inline-size: 0; }
@@ -159,7 +159,7 @@
 #navigator-toolbox zen-folder > .tab-group-label-container > #tab-label-input { flex: 1; font-weight: var(--font-weight-semibold, 600); }
 
 #navigator-toolbox .tab-group-label-container[lima-drop-target]::after {
-  content: attr(lima-drop-target); color: var(--lima-ink); max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  content: attr(lima-drop-target); color: var(--lima-fg); max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 
 /* A folder an agent gave an icon: a Lima icon is drawn in the text colour
@@ -179,7 +179,7 @@
 #navigator-toolbox zen-folder:not([collapsed]) > .tab-group-container { position: relative; }
 :root[zen-sidebar-expanded="true"] #navigator-toolbox zen-folder:not([collapsed]) > .tab-group-container::before {
   content: ""; position: absolute; inset-block: 2px; inset-inline-start: calc(var(--lima-folder-indent, 12px) - 5px); width: 1px;
-  background: currentColor; opacity: 0; pointer-events: none; transition: opacity 120ms ease;
+  background: currentColor; opacity: 0; pointer-events: none; transition: opacity var(--lima-duration-fast) var(--lima-ease);
 }
 /* Guides show only for the branch you're on (the tab you have open) and the
    one you're pointing at, by its folder's row or a row directly inside. */
@@ -194,7 +194,7 @@
 }
 #navigator-toolbox zen-folder:not([collapsed]):has(> .tab-group-label-container:hover) > .tab-group-container
     :is(.tab-label, .tab-group-label) {
-  color: var(--lima-ink, currentColor);
+  color: var(--lima-fg, currentColor);
 }
 #navigator-toolbox .tabbrowser-tab[lima-resource="note"]:not([image*="icons/canvas.svg"]) {
   --tab-min-height: calc(var(--lima-tab-height, 28px) - 2px);
@@ -222,11 +222,11 @@
   min-block-size: var(--lima-row-height);
 }
 #navigator-toolbox :is(.tabbrowser-tab, .tab-group-label-container):focus-visible {
-  outline: 2px solid var(--lima-ink, currentColor);
+  outline: 2px solid var(--lima-fg, currentColor);
   outline-offset: -2px;
 }
 #navigator-toolbox .tab-group-label-container[lima-drop-target] {
-  outline: 2px solid var(--lima-ink, currentColor);
+  outline: 2px solid var(--lima-fg, currentColor);
   outline-offset: -2px;
   background: var(--toolbarbutton-hover-background);
 }
@@ -241,14 +241,18 @@
   img.urlbarView-favicon[src*="lima-ui/icons/"]
 ) {
   -moz-context-properties: stroke;
-  stroke: var(--lima-ink-2, currentColor);
+  stroke: var(--lima-secondary, currentColor);
 }
 :root[lima-window]:not([zen-private-window="true"]) zen-folder:is([lima-notebook], [lima-section]) > .tab-group-label-container > .tab-group-folder-icon {
   filter: grayscale(1);
 }
 
+/* Reduce Motion in the dock and Lima Search: nothing travels, things
+   crossfade. Transitions keep their fades and colour changes and drop the
+   movement; the moving keyframes are redefined as fades at the end of this
+   sheet. */
 @media (prefers-reduced-motion: reduce) {
-  #lima-dock *, .lima-dock-rail *, #lima-search, #lima-search * { animation: none !important; transition: none !important; }
+  #lima-dock *, .lima-dock-rail *, #lima-search, #lima-search * { transition-property: opacity, color, background-color, border-color, outline-color, box-shadow, fill, stroke, visibility !important; }
 }
 
 /* ── Dock: music ───────────────────────────────────────────────────── */
@@ -259,7 +263,7 @@
   align-items: stretch;
   gap: 4px;
   margin: 5px 8px 2px;
-  font: 12px/1.3 -apple-system, sans-serif;
+  font: var(--lima-text-sm)/1.3 -apple-system, sans-serif;
 }
 #lima-dock-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
 /* Cards that come and go float over the tabs, above the dock, instead of
@@ -276,14 +280,14 @@
 .lima-dock-rail { display: flex; flex: 1 1 auto; min-width: 0; align-items: center; justify-content: center; flex-wrap: wrap; gap: 1px; }
 .lima-dock-rail button {
   appearance: none; color: inherit; padding: 0; border: none; background: transparent;
-  width: 28px; height: 28px; display: grid; place-items: center; position: relative; border-radius: 7px; flex: none;
+  width: 28px; height: 28px; display: grid; place-items: center; position: relative; border-radius: var(--lima-radius); flex: none;
 }
-.lima-dock-rail button:is(:hover, [aria-expanded="true"]) { background: var(--lima-hover); }
+.lima-dock-rail button:is(:hover, [aria-expanded="true"]) { background: var(--lima-state-hover); }
 .lima-dock-rail button:is([lima-unread], [lima-upcoming], [lima-reconnect])::after {
   content: ""; position: absolute; inset: 3px 3px auto auto; width: 5px; height: 5px; border-radius: 50%; background: var(--lima-error);
 }
 .lima-dock-rail button[lima-reconnect]::after {
-  content: "!"; color: var(--lima-error); background: var(--lima-panel); width: 9px; height: 10px; font: 750 10px/1 system-ui;
+  content: "!"; color: var(--lima-error); background: var(--lima-sidebar); width: 9px; height: 10px; font: 750 10px/1 system-ui;
 }
 .lima-services-notice[hidden] { display: none; }
 #lima-dock button:disabled { opacity: .4; }
@@ -291,37 +295,37 @@
  * from the dock's other rows, in the update card's language. LimaMotion
  * springs it in and sinks it away; overflow clips its height animation. */
 .lima-services-notice {
-  display: grid; gap: 6px; padding: 9px 9px 10px 10px; border-radius: 12px; overflow: clip;
-  border: 1px solid var(--lima-line); background: var(--lima-bg); box-shadow: 0 6px 18px -10px rgb(0 0 0 / .28);
+  display: grid; gap: 6px; padding: 9px 9px 10px 10px; border-radius: var(--lima-radius-sheet); overflow: clip;
+  border: 1px solid var(--lima-border); background: var(--lima-bg); box-shadow: 0 6px 18px -10px rgb(0 0 0 / .28);
   transform-origin: 50% 100%;
 }
-.lima-reminder-head { display: flex; align-items: center; gap: 7px; min-width: 0; color: var(--lima-ink-2); font-size: 11px; }
+.lima-reminder-head { display: flex; align-items: center; gap: 7px; min-width: 0; color: var(--lima-secondary); font-size: var(--lima-text-xs); }
 .lima-reminder-icon {
-  display: grid; place-items: center; inline-size: 22px; block-size: 22px; flex: none; border-radius: 6px;
-  background: var(--lima-select); box-shadow: inset 0 0 0 1px var(--lima-line); color: var(--lima-ink);
+  display: grid; place-items: center; inline-size: 22px; block-size: 22px; flex: none; border-radius: var(--lima-radius-inner);
+  background: var(--lima-accent-fill); box-shadow: inset 0 0 0 1px var(--lima-border); color: var(--lima-fg);
 }
 #lima-dock .lima-reminder-icon .lima-glyph { inline-size: 13px; block-size: 13px; }
-.lima-reminder-source { font-weight: 600; color: var(--lima-ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lima-reminder-source { font-weight: 600; color: var(--lima-fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .lima-reminder-when { margin-inline-end: auto; white-space: nowrap; }
 .lima-reminder-when::before { content: "·"; margin-inline-end: 6px; }
-.lima-services-notice[data-kind="meeting-start"] .lima-reminder-when { color: var(--lima-ink); font-weight: 600; }
-#lima-dock .lima-reminder-head > button { inline-size: 22px; block-size: 22px; margin: -3px -3px -3px 0; border-radius: 6px; flex: none; display: grid; place-items: center; }
-#lima-dock .lima-reminder-head > button:hover { background: var(--lima-hover); }
+.lima-services-notice[data-kind="meeting-start"] .lima-reminder-when { color: var(--lima-fg); font-weight: 600; }
+#lima-dock .lima-reminder-head > button { inline-size: 22px; block-size: 22px; margin: -3px -3px -3px 0; border-radius: var(--lima-radius-inner); flex: none; display: grid; place-items: center; }
+#lima-dock .lima-reminder-head > button:hover { background: var(--lima-state-hover); }
 .lima-reminder-copy { display: grid; gap: 1px; min-width: 0; overflow-wrap: anywhere; }
 .lima-reminder-copy > strong {
-  font-size: 13px; font-weight: 600; line-height: 1.3;
+  font-size: var(--lima-text-md); font-weight: 600; line-height: 1.3;
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
 }
-.lima-reminder-detail { font-size: 11.5px; color: var(--lima-ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lima-reminder-detail { font-size: var(--lima-text-sm); color: var(--lima-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .lima-reminder-actions { display: flex; align-items: center; gap: 6px; margin-block-start: 2px; }
 #lima-dock .lima-reminder-actions > button {
   display: inline-flex; align-items: center; justify-content: center; gap: 5px; block-size: 26px; padding: 0 10px;
-  border-radius: 7px; border: 1px solid var(--lima-line); font: 500 11.5px/1 -apple-system, sans-serif; white-space: nowrap; flex: none;
-  transition: background-color 150ms ease, transform 150ms ease;
+  border-radius: var(--lima-radius); border: 1px solid var(--lima-border); font: 500 var(--lima-text-sm)/1 -apple-system, sans-serif; white-space: nowrap; flex: none;
+  transition: background-color var(--lima-duration-fast) var(--lima-ease), transform var(--lima-duration-fast) var(--lima-ease);
 }
 #lima-dock .lima-reminder-actions > .lima-reminder-primary { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; background: var(--lima-accent); border-color: var(--lima-accent); color: var(--lima-accent-contrast); }
 #lima-dock .lima-reminder-actions > .lima-reminder-primary:hover { filter: brightness(1.08); }
-#lima-dock .lima-reminder-actions > .lima-reminder-secondary:hover { background: var(--lima-hover); }
+#lima-dock .lima-reminder-actions > .lima-reminder-secondary:hover { background: var(--lima-state-hover); }
 #lima-dock .lima-reminder-actions > button:active { transform: scale(.97); }
 #lima-dock .lima-reminder-actions .lima-glyph { inline-size: 12px; block-size: 12px; }
 #lima-dock .lima-services-notice button:focus-visible { outline: 2px solid var(--lima-accent); outline-offset: 1px; }
@@ -338,16 +342,17 @@
   min-inline-size: 0; max-inline-size: 100%;
   display: flex; align-items: center; gap: 4px; min-block-size: 36px; box-sizing: border-box; padding: 5px 4px 5px 10px;
   border: 1px solid var(--lima-hairline); border-radius: var(--lima-radius-sheet); overflow: clip;
-  background: var(--lima-toast-bg); color: var(--lima-ink); box-shadow: var(--lima-sheet-shadow);
+  background: var(--lima-toast-bg); color: var(--lima-fg); box-shadow: var(--lima-sheet-shadow);
   font: var(--lima-text-meta)/1.35 var(--lima-font); transform-origin: 50% 100%;
 }
 #lima-toasts > .lima-toast[hidden] { display: none; }
-/* The time left before the toast closes: a thin lime line along its foot
-   that stops while you point at it (LimaToast). */
+/* The time left before the toast closes: a thin muted line along its foot
+   that stops while you point at it (LimaToast). A timer isn't Lima acting,
+   so it isn't lime; only Undo is. */
 #lima-toasts > .lima-toast { position: relative; }
 .lima-time-line {
-  position: absolute; inset: auto 0 0 0; block-size: 2px; background: var(--lima-signal);
-  transform-origin: 0 50%; pointer-events: none; opacity: .85;
+  position: absolute; inset: auto 0 0 0; block-size: 2px; background: var(--lima-muted);
+  transform-origin: 0 50%; pointer-events: none; opacity: .45;
 }
 #lima-toasts > .lima-toast[data-stacked] { flex-wrap: wrap; row-gap: 2px; }
 #lima-toasts > .lima-toast[data-stacked] .lima-toast-copy { flex-basis: calc(100% - 30px); }
@@ -357,13 +362,13 @@
 #lima-toasts > .lima-toast[data-tone="bad"] .lima-toast-copy > strong { color: var(--lima-error); }
 #lima-toasts .lima-toast-copy { flex: 1; min-inline-size: 0; margin: 0; overflow-wrap: anywhere; }
 #lima-toasts .lima-toast-copy > strong { font-weight: 600; }
-#lima-toasts p.lima-toast-copy > span { color: var(--lima-ink-2); }
+#lima-toasts p.lima-toast-copy > span { color: var(--lima-secondary); }
 #lima-toasts p.lima-toast-copy > span::before { content: " · "; }
 #lima-toasts .lima-toast-actions, #lima-toasts .lima-action-buttons { display: flex; flex: none; align-items: center; gap: 2px; }
 #lima-toasts :is(.lima-toast-actions, .lima-action-buttons) button {
-  block-size: 24px; padding: 0 8px; border-radius: var(--lima-radius); color: var(--lima-ink);
+  block-size: 24px; padding: 0 8px; border-radius: var(--lima-radius); color: var(--lima-fg);
   font: 500 var(--lima-text-meta)/1 var(--lima-font); white-space: nowrap;
-  transition: background-color 120ms var(--lima-ease), transform 120ms var(--lima-ease);
+  transition: background-color var(--lima-duration-fast) var(--lima-ease), transform var(--lima-duration-fast) var(--lima-ease);
 }
 #lima-toasts :is(.lima-toast-actions, .lima-action-buttons) button:hover { background: var(--lima-state-hover); }
 #lima-toasts :is(.lima-toast-actions, .lima-action-buttons) button:active { background: var(--lima-state-pressed); transform: scale(.97); }
@@ -376,16 +381,16 @@
 #lima-toasts > .lima-toast[data-tone="ask"] { border-color: color-mix(in srgb, var(--lima-fg) 18%, var(--lima-hairline)); }
 #lima-toasts .lima-toast-actions button.lima-toast-undo:hover { background: color-mix(in srgb, var(--lima-signal) 28%, transparent); }
 #lima-toasts button:focus-visible { outline: none; box-shadow: var(--lima-focus-ring); }
-#lima-toasts .lima-toast-close { display: grid; place-items: center; flex: none; inline-size: 22px; block-size: 22px; border-radius: 6px; color: var(--lima-ink-3); }
-#lima-toasts .lima-toast-close:hover { background: var(--lima-state-hover); color: var(--lima-ink); }
+#lima-toasts .lima-toast-close { display: grid; place-items: center; flex: none; inline-size: 22px; block-size: 22px; border-radius: var(--lima-radius-inner); color: var(--lima-muted); }
+#lima-toasts .lima-toast-close:hover { background: var(--lima-state-hover); color: var(--lima-fg); }
 #lima-toasts .lima-toast-close .lima-glyph { inline-size: 10px; block-size: 10px; }
 /* A sheet: the same card holding a small form. */
 #lima-toasts > .lima-sheet { align-items: flex-start; padding: 9px 4px 10px 10px; }
 #lima-toasts .lima-sheet-body { display: grid; gap: 6px; }
-#lima-toasts .lima-sheet-body > span { color: var(--lima-ink-2); }
+#lima-toasts .lima-sheet-body > span { color: var(--lima-secondary); }
 #lima-toasts .lima-sheet-body :is(select, input) {
-  min-inline-size: 0; inline-size: 100%; box-sizing: border-box; block-size: 26px; padding: 0 7px; border: 1px solid var(--lima-line);
-  border-radius: var(--lima-radius); background: var(--lima-bg); color: var(--lima-ink); font: var(--lima-text-meta) var(--lima-font);
+  min-inline-size: 0; inline-size: 100%; box-sizing: border-box; block-size: 26px; padding: 0 7px; border: 1px solid var(--lima-border);
+  border-radius: var(--lima-radius); background: var(--lima-bg); color: var(--lima-fg); font: var(--lima-text-meta) var(--lima-font);
 }
 #lima-toasts .lima-sheet-body .lima-action-buttons { margin-block-start: 2px; }
 /* Scan Text on Screen: a small floating card near where you dragged, with
@@ -395,40 +400,40 @@
 .lima-scan-card {
   position: fixed; z-index: 2147482100; inline-size: 340px; box-sizing: border-box; padding: 12px 12px 14px;
   border: 1px solid var(--lima-hairline); border-radius: var(--lima-panel-radius); overflow: clip;
-  background: var(--lima-toast-bg, var(--lima-bg)); color: var(--lima-ink); box-shadow: var(--lima-sheet-shadow);
+  background: var(--lima-toast-bg, var(--lima-bg)); color: var(--lima-fg); box-shadow: var(--lima-sheet-shadow);
   font: var(--lima-text-meta)/1.35 var(--lima-font);
 }
 .lima-scan-body { display: grid; gap: 8px; padding-inline-end: 22px; }
 .lima-scan-body > strong { font-weight: 600; }
-.lima-scan-body > span { color: var(--lima-ink-2); }
+.lima-scan-body > span { color: var(--lima-secondary); }
 .lima-scan-card .lima-scan-text {
   inline-size: calc(100% + 22px); box-sizing: border-box; min-block-size: 48px; max-block-size: 160px; padding: 5px 7px; resize: vertical;
-  border: 1px solid var(--lima-line); border-radius: var(--lima-radius); background: var(--lima-bg); color: var(--lima-ink);
+  border: 1px solid var(--lima-border); border-radius: var(--lima-radius); background: var(--lima-bg); color: var(--lima-fg);
   font: var(--lima-text-meta)/1.4 var(--lima-font);
 }
 .lima-scan-card .lima-scan-text:focus-visible { outline: none; box-shadow: var(--lima-focus-ring); }
 .lima-scan-actions { display: flex; flex-wrap: wrap; gap: 4px; margin-inline-end: -22px; }
 .lima-scan-actions > button {
   appearance: none; border: 1px solid var(--lima-hairline); border-radius: var(--lima-radius); padding: 3px 9px; min-block-size: 24px;
-  background: transparent; color: var(--lima-ink); font: inherit; font-weight: 500;
+  background: transparent; color: var(--lima-fg); font: inherit; font-weight: 500;
 }
 .lima-scan-actions > button:hover { background: var(--lima-state-hover); }
-.lima-scan-actions > button.primary { background: var(--lima-ink); border-color: transparent; color: var(--lima-bg); }
-.lima-scan-actions > button.lima-scan-more { border-color: transparent; color: var(--lima-ink-2); margin-inline-start: auto; }
+.lima-scan-actions > button.primary { background: var(--lima-fg); border-color: transparent; color: var(--lima-bg); }
+.lima-scan-actions > button.lima-scan-more { border-color: transparent; color: var(--lima-secondary); margin-inline-start: auto; }
 .lima-scan-actions > button:focus-visible { outline: none; box-shadow: var(--lima-focus-ring); }
 .lima-scan-close {
-  position: absolute; inset: 8px 8px auto auto; inline-size: 22px; block-size: 22px; padding: 0; border: 0; border-radius: 6px;
-  appearance: none; background: var(--lima-ink-3); mask: url("resource://lima-ui/icons/close.svg") center / 13px no-repeat;
+  position: absolute; inset: 8px 8px auto auto; inline-size: 22px; block-size: 22px; padding: 0; border: 0; border-radius: var(--lima-radius-inner);
+  appearance: none; background: var(--lima-muted); mask: url("resource://lima-ui/icons/close.svg") center / 13px no-repeat;
 }
-.lima-scan-close:hover { background: var(--lima-ink); }
+.lima-scan-close:hover { background: var(--lima-fg); }
 .lima-scan-card > .lima-time-line { position: absolute; inset: auto 0 0 0; }
 /* Append to Note: a short list of notes under the search field (LimaNotebook). */
 #lima-toasts .lima-note-choices { display: grid; gap: 1px; max-block-size: 232px; overflow-y: auto; }
 #lima-toasts .lima-note-choice { display: block; inline-size: 100%; min-block-size: 26px; padding: 0 7px; border-radius: var(--lima-radius); text-align: start;
-  color: var(--lima-ink); font: var(--lima-text-meta) var(--lima-font); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  color: var(--lima-fg); font: var(--lima-text-meta) var(--lima-font); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #lima-toasts .lima-note-choice:hover { background: var(--lima-state-hover); }
 #lima-toasts .lima-note-choice[aria-selected="true"] { background: var(--lima-state-selected); }
-#lima-toasts .lima-note-choices-empty { margin: 4px 7px; color: var(--lima-ink-3); font: var(--lima-text-meta) var(--lima-font); }
+#lima-toasts .lima-note-choices-empty { margin: 4px 7px; color: var(--lima-muted); font: var(--lima-text-meta) var(--lima-font); }
 /* Save to Notebook: the page's picture on its way to the Notes button. */
 .lima-capture-thumb { position: fixed; z-index: 11; pointer-events: none; border-radius: var(--lima-radius); box-shadow: var(--lima-sheet-shadow); transform-origin: center; }
 @media (prefers-reduced-motion: reduce) { #lima-toasts button { transition: none; } }
@@ -436,7 +441,7 @@
 /* Clear All kept these: a small lock shows for a moment. */
 #navigator-toolbox .tabbrowser-tab[lima-kept] > .tab-stack > .tab-content::after {
   content: ""; order: 1; flex: none; inline-size: 12px; block-size: 12px; margin-inline: 4px 2px;
-  background: var(--lima-ink-3); mask: url("resource://lima-ui/icons/lock.svg") center / contain no-repeat;
+  background: var(--lima-muted); mask: url("resource://lima-ui/icons/lock.svg") center / contain no-repeat;
   animation: lima-kept 1800ms var(--lima-ease) both;
 }
 @keyframes lima-kept { 0% { opacity: 0; scale: .8; } 12%, 80% { opacity: 1; scale: 1; } 100% { opacity: 0; } }
@@ -465,32 +470,32 @@
 }
 
 #lima-music {
-  border-radius: 5px;
+  border-radius: var(--lima-radius-inner);
   border: 1px solid color-mix(in srgb, currentColor 16%, transparent);
   overflow: hidden;
 }
 #lima-music[hidden], #lima-music[data-covered] { display: none; }
-#lima-music { border-radius: 13px; background: var(--lima-bg); }
+#lima-music { border-radius: var(--lima-radius-sheet); background: var(--lima-bg); }
 #lima-settings-button {
   margin-inline-start: auto;
   appearance: none;
   border: 0;
   color: inherit;
   background: transparent;
-  border-radius: 8px;
+  border-radius: var(--lima-radius);
   width: 28px;
   height: 28px;
   display: grid;
   place-items: center;
   align-self: center;
 }
-#lima-settings-button:hover { background: var(--lima-hover); }
+#lima-settings-button:hover { background: var(--lima-state-hover); }
 #lima-settings-button .lima-glyph { width: 16px; height: 16px; background: currentColor; mask: center / contain no-repeat; }
 #lima-spotify {
   appearance: none; display: grid; place-items: center; width: 29px; height: 29px;
-  align-self: center; background: transparent; color: inherit; border: 0; border-radius: 7px;
+  align-self: center; background: transparent; color: inherit; border: 0; border-radius: var(--lima-radius);
 }
-#lima-spotify:is(:hover, [aria-expanded="true"]) { background: var(--lima-hover); }
+#lima-spotify:is(:hover, [aria-expanded="true"]) { background: var(--lima-state-hover); }
 /* The dock's sound button: a speaker, whatever is playing. */
 .lima-spotify-icon {
   width: 16px; height: 16px; display: block;
@@ -511,11 +516,11 @@
 .lima-music-alt {
   display: flex; align-items: center; gap: 7px; block-size: 28px; padding: 0 6px 0 9px; box-sizing: border-box;
   border-block-end: 1px solid color-mix(in srgb, currentColor 10%, transparent); overflow: clip; cursor: pointer;
-  font-size: 11px; color: var(--lima-ink-2); transform-origin: 50% 100%;
-  transition: background-color 150ms ease, color 150ms ease;
+  font-size: var(--lima-text-xs); color: var(--lima-secondary); transform-origin: 50% 100%;
+  transition: background-color var(--lima-duration-fast) var(--lima-ease), color var(--lima-duration-fast) var(--lima-ease);
 }
-.lima-music-alt:hover { background: var(--lima-hover); color: var(--lima-ink); }
-.lima-music-alt:focus-visible { outline: 2px solid var(--lima-accent); outline-offset: -2px; border-radius: 10px; }
+.lima-music-alt:hover { background: var(--lima-state-hover); color: var(--lima-fg); }
+.lima-music-alt:focus-visible { outline: 2px solid var(--lima-accent); outline-offset: -2px; border-radius: var(--lima-radius-sheet); }
 .lima-music-alt-icon { display: grid; place-items: center; inline-size: 18px; block-size: 18px; flex: none; }
 .lima-music-alt-icon img { inline-size: 16px; block-size: 16px; border-radius: 4px; object-fit: contain; }
 #lima-dock .lima-music-alt-icon .lima-glyph { inline-size: 13px; block-size: 13px; }
@@ -526,9 +531,9 @@
 #lima-dock .lima-music-bar > .lima-music-transport { flex: 1; }
 .lima-music-sources { display: flex; align-items: center; gap: 2px; flex: none; min-inline-size: 0; }
 #lima-dock #lima-music .lima-music-source {
-  position: relative; display: grid; place-items: center; inline-size: 26px; block-size: 26px; padding: 0; border-radius: 7px;
+  position: relative; display: grid; place-items: center; inline-size: 26px; block-size: 26px; padding: 0; border-radius: var(--lima-radius);
 }
-.lima-music-source img { inline-size: 19px; block-size: 19px; border-radius: 5px; object-fit: contain; }
+.lima-music-source img { inline-size: 19px; block-size: 19px; border-radius: var(--lima-radius-inner); object-fit: contain; }
 #lima-dock .lima-music-source .lima-glyph { inline-size: 15px; block-size: 15px; }
 .lima-music-source .lima-music-mark { mask-image: url("resource://lima-ui/marks/music.svg"); }
 /* The source that's making sound lets out notes in time with the song
@@ -539,14 +544,14 @@
    rise clear of the 26 px button but never cover the page. */
 .lima-music-notes-layer { position: fixed; z-index: 12; overflow: clip; pointer-events: none; contain: strict; }
 .lima-music-note {
-  position: absolute; font: 600 13px/1 system-ui; color: var(--lima-ink-2); opacity: 0; pointer-events: auto; cursor: default;
+  position: absolute; font: 600 var(--lima-text-md)/1 system-ui; color: var(--lima-secondary); opacity: 0; pointer-events: auto; cursor: default;
   will-change: transform, opacity; user-select: none;
 }
-.lima-music-notes-layer[data-wild] .lima-music-note, .lima-music-notes-layer .lima-music-note:hover { color: var(--lima-ink); }
+.lima-music-notes-layer[data-wild] .lima-music-note, .lima-music-notes-layer .lima-music-note:hover { color: var(--lima-fg); }
 .lima-music-spark {
-  position: absolute; inline-size: 4px; block-size: 4px; border-radius: 50%; background: var(--lima-ink-2); pointer-events: none;
+  position: absolute; inline-size: 4px; block-size: 4px; border-radius: 50%; background: var(--lima-secondary); pointer-events: none;
 }
-.lima-sound-mode { margin: 2px 0 0 20px; font-size: 11px; color: var(--lima-ink-2); }
+.lima-sound-mode { margin: 2px 0 0 20px; font-size: var(--lima-text-xs); color: var(--lima-secondary); }
 .lima-sound-mode[hidden] { display: none; }
 .lima-sound-allow { appearance: none; margin-inline-start: 6px; padding: 0; border: 0; background: none; color: var(--lima-accent); font: inherit; font-weight: 600; text-decoration: underline; text-underline-offset: 2px; cursor: default; }
 .lima-sound-allow[hidden] { display: none; }
@@ -555,33 +560,33 @@
 .lima-music-offer {
   display: flex; align-items: center; gap: 6px; block-size: 28px; padding: 0 4px 0 9px; box-sizing: border-box;
   border-block-end: 1px solid color-mix(in srgb, currentColor 10%, transparent); overflow: clip;
-  font-size: 11px; color: var(--lima-ink-2); transform-origin: 50% 100%;
+  font-size: var(--lima-text-xs); color: var(--lima-secondary); transform-origin: 50% 100%;
 }
 .lima-music-offer[hidden] { display: none; }
-.lima-music-offer-mark { flex: none; inline-size: 18px; text-align: center; font: 600 12px/1 system-ui; color: var(--lima-accent); }
+.lima-music-offer-mark { flex: none; inline-size: 18px; text-align: center; font: 600 var(--lima-text-sm)/1 system-ui; color: var(--lima-accent); }
 .lima-music-offer-text { flex: 1; min-inline-size: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #lima-dock .lima-music-offer-act {
-  appearance: none; flex: none; block-size: 20px; padding: 0 8px; border: 0; border-radius: 6px;
+  appearance: none; flex: none; block-size: 20px; padding: 0 8px; border: 0; border-radius: var(--lima-radius-inner);
   background: var(--lima-accent); color: var(--lima-accent-contrast); font: inherit; font-weight: 600; cursor: default;
 }
 #lima-dock .lima-music-offer-act:hover { background: var(--lima-accent-hover); }
 #lima-dock .lima-music-offer-act[hidden] { display: none; }
 #lima-dock .lima-music-offer-no {
-  appearance: none; flex: none; inline-size: 20px; block-size: 20px; padding: 0; border: 0; border-radius: 6px;
-  background: none; color: var(--lima-ink-2); font: 500 14px/1 system-ui; cursor: default;
+  appearance: none; flex: none; inline-size: 20px; block-size: 20px; padding: 0; border: 0; border-radius: var(--lima-radius-inner);
+  background: none; color: var(--lima-secondary); font: 500 var(--lima-text-lg)/1 system-ui; cursor: default;
 }
-#lima-dock .lima-music-offer-no:hover { background: var(--lima-hover); color: var(--lima-ink); }
+#lima-dock .lima-music-offer-no:hover { background: var(--lima-state-hover); color: var(--lima-fg); }
 .lima-music-offer :is(button):focus-visible { outline: 2px solid var(--lima-accent); outline-offset: 1px; }
-.lima-sound-listen { display: flex; align-items: center; gap: 7px; margin: 8px 2px 0; padding-top: 8px; border-top: 1px solid var(--lima-hairline); font-size: 12px; color: var(--lima-ink-2); }
+.lima-sound-listen { display: flex; align-items: center; gap: 7px; margin: 8px 2px 0; padding-top: 8px; border-top: 1px solid var(--lima-hairline); font-size: var(--lima-text-sm); color: var(--lima-secondary); }
 .lima-sound-listen-box { margin: 0; accent-color: var(--lima-accent); }
 /* The part of the song the notes hear (LimaMusicNotes, live): the source
    icon leans in during a build and settles in a break. */
 #lima-music[data-personality="full"][data-part="build"] .lima-music-sources > :first-child > :first-child { transform: scale(1.06); transition: transform 1.2s var(--lima-ease); }
-#lima-music[data-personality="full"][data-part="break"] .lima-music-sources > :first-child > :first-child { opacity: .78; transition: opacity .6s var(--lima-ease); }
+#lima-music[data-personality="full"][data-part="break"] .lima-music-sources > :first-child > :first-child { opacity: .78; transition: opacity var(--lima-duration-spring) var(--lima-ease); }
 @media (prefers-reduced-motion: reduce) { #lima-music[data-part] .lima-music-sources > :first-child > :first-child { transform: none !important; } }
 @media (prefers-reduced-motion: reduce) {
   #lima-music[data-personality="full"] .lima-music-source[data-playing]::before {
-    content: "♪"; position: absolute; left: 50%; top: 2px; font: 600 9px/1 system-ui; color: var(--lima-ink-2); pointer-events: none;
+    content: "♪"; position: absolute; left: 50%; top: 2px; font: 600 9px/1 system-ui; color: var(--lima-secondary); pointer-events: none;
     transform: translate(4px, -4px);
   }
   .lima-music-notes-layer { display: none; }
@@ -590,9 +595,9 @@
   display: flex; align-items: center; gap: 7px; padding: 2px 0 4px; width: 100%; text-align: start;
 }
 #lima-dock #lima-music button, #lima-music input, #lima-music select {
-  transition: background-color 150ms ease, opacity 150ms ease, transform 150ms ease;
+  transition: background-color var(--lima-duration-fast) var(--lima-ease), opacity var(--lima-duration-fast) var(--lima-ease), transform var(--lima-duration-fast) var(--lima-ease);
 }
-#lima-dock #lima-music button:hover { background: var(--lima-hover); }
+#lima-dock #lima-music button:hover { background: var(--lima-state-hover); }
 #lima-dock #lima-music button:active { transform: scale(.97); }
 .lima-dj-scene { position: relative; display: grid; width: 44px; height: 41px; flex: none; place-items: center; }
 .lima-dj-mascot { width: 44px; height: 41px; transform-origin: center 83%; }
@@ -633,7 +638,7 @@
 .lima-music-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .lima-music-title, .lima-music-artist { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .lima-music-title { font-weight: 600; }
-.lima-music-artist { font-size: 11px; opacity: 0.65; }
+.lima-music-artist { font-size: var(--lima-text-xs); opacity: 0.65; }
 .lima-music-btn {
   width: 26px;
   height: 26px;
@@ -641,22 +646,22 @@
   place-items: center;
   border-radius: var(--lima-radius) !important;
   flex: none;
-  transition: background-color 120ms cubic-bezier(.23, 1, .32, 1);
+  transition: background-color var(--lima-duration-fast) var(--lima-ease);
 }
 .lima-music-btn:active { transform: scale(.94); }
 .lima-music-btn:hover { background: color-mix(in srgb, currentColor 12%, transparent) !important; }
 .lima-music-btn.big { width: 32px; height: 32px; }
-.lima-music-reveal { display: grid; grid-template-rows: 0fr; transition: grid-template-rows 210ms cubic-bezier(.2,.8,.25,1); }
+.lima-music-reveal { display: grid; grid-template-rows: 0fr; transition: grid-template-rows var(--lima-duration-slow) var(--lima-ease); }
 .lima-music-expanded {
   display: flex; flex-direction: column; gap: 3px; padding-inline: 9px; min-height: 0; overflow: hidden;
-  opacity: 0; transform: translateY(-4px); transition: opacity 140ms ease, transform 170ms ease;
+  opacity: 0; transform: translateY(-4px); transition: opacity var(--lima-duration-fast) var(--lima-ease), transform var(--lima-duration-base) var(--lima-ease);
 }
 #lima-music[data-open] .lima-music-reveal { grid-template-rows: 1fr; }
 #lima-music[data-open] .lima-music-expanded { padding-block-end: 8px; opacity: 1; transform: none; }
 @keyframes lima-reveal { from { opacity: 0; transform: translateY(-3px); } }
 .lima-music-timeline { display: flex; align-items: center; gap: 5px; min-width: 0; }
 .lima-music-timeline[hidden] { display: none; }
-.lima-music-time { min-inline-size: 22px; color: var(--lima-muted); font-size: 9px; font-variant-numeric: tabular-nums; }
+.lima-music-time { min-inline-size: 22px; color: var(--lima-muted); font-size: var(--lima-text-xs); font-variant-numeric: tabular-nums; }
 .lima-music-time:last-child { text-align: end; }
 #lima-music input[type="range"] { flex: 1; inline-size: 0; min-inline-size: 0; margin: 0; accent-color: var(--lima-secondary); }
 #lima-music input[type="range"]:hover { accent-color: var(--lima-fg); }
@@ -674,8 +679,8 @@
   color: inherit;
   background: var(--lima-bg);
   border: 1px solid var(--lima-border);
-  border-radius: 5px;
-  font-size: 10px;
+  border-radius: var(--lima-radius-inner);
+  font-size: var(--lima-text-xs);
   text-overflow: ellipsis;
 }
 .lima-music-transport { display: flex; align-items: center; justify-content: center; gap: 5px; }
@@ -710,11 +715,11 @@
   overflow: hidden;
   border-radius: var(--lima-panel-radius);
   background: var(--lima-bg);
-  color: var(--lima-ink);
-  border: 1px solid var(--lima-line);
-  font: 13px/1.35 -apple-system, BlinkMacSystemFont, "Hiragino Sans", sans-serif;
+  color: var(--lima-fg);
+  border: 1px solid var(--lima-border);
+  font: var(--lima-text-md)/1.35 -apple-system, BlinkMacSystemFont, "Hiragino Sans", sans-serif;
   box-shadow: var(--lima-overlay-shadow);
-  animation: lima-search-in 130ms cubic-bezier(.2, .8, .3, 1) both;
+  animation: lima-search-in var(--lima-duration-fast) var(--lima-ease) both;
 }
 @keyframes lima-search-in { from { opacity: 0; transform: translateY(-6px); } }
 #lima-search-field {
@@ -724,17 +729,17 @@
   flex: none;
   height: 48px;
   padding: 0 15px;
-  border-bottom: 1px solid var(--lima-line);
+  border-bottom: 1px solid var(--lima-border);
 }
-#lima-search-mark { display: grid; place-items: center; width: 16px; height: 16px; flex: none; color: var(--lima-ink-2); }
+#lima-search-mark { display: grid; place-items: center; width: 16px; height: 16px; flex: none; color: var(--lima-secondary); }
 #lima-search-mark .lima-s-glyph { width: 15px; height: 15px; }
 #lima-search-scope {
   flex: none;
   padding: 2px 7px;
-  border-radius: 6px;
-  background: var(--lima-select);
-  color: var(--lima-ink-2);
-  font-size: 11.5px;
+  border-radius: var(--lima-radius-inner);
+  background: var(--lima-accent-fill);
+  color: var(--lima-secondary);
+  font-size: var(--lima-text-sm);
 }
 #lima-search-scope[hidden] { display: none; }
 #lima-search-input {
@@ -745,15 +750,15 @@
   background: transparent;
   color: inherit;
   caret-color: var(--lima-accent);
-  font: 400 16px/1.2 -apple-system, BlinkMacSystemFont, "Hiragino Sans", sans-serif;
+  font: 400 var(--lima-text-lg)/1.2 -apple-system, BlinkMacSystemFont, "Hiragino Sans", sans-serif;
 }
-#lima-search-input::placeholder { color: var(--lima-ink-3); }
+#lima-search-input::placeholder { color: var(--lima-muted); }
 #lima-search kbd {
-  font: 500 10.5px/1 -apple-system, sans-serif;
-  color: var(--lima-ink-2);
+  font: 500 var(--lima-text-xs)/1 -apple-system, sans-serif;
+  color: var(--lima-secondary);
   padding: 2px 4px;
   border-radius: 4px;
-  border: 1px solid var(--lima-line);
+  border: 1px solid var(--lima-border);
 }
 /* A quiet activity cue while sources load; static under Reduce Motion. */
 #lima-search-spinner {
@@ -761,8 +766,8 @@
   height: 2px;
   flex: none;
   border-radius: 1px;
-  background: var(--lima-ink-3);
-  animation: lima-search-pulse 900ms ease-in-out infinite alternate;
+  background: var(--lima-muted);
+  animation: lima-search-pulse 900ms var(--lima-ease) infinite alternate;
 }
 #lima-search-spinner[hidden] { display: none; }
 @keyframes lima-search-pulse { from { opacity: .25; } }
@@ -773,8 +778,8 @@
   height: 22px;
   margin-top: 4px;
   padding: 0 15px;
-  color: var(--lima-ink-3);
-  font-size: 11px;
+  color: var(--lima-muted);
+  font-size: var(--lima-text-xs);
   font-weight: 500;
 }
 .lima-s-row {
@@ -784,15 +789,15 @@
   height: 38px;
   padding: 0 15px;
 }
-.lima-s-row[aria-selected="true"] { background: var(--lima-select); }
-.lima-s-icon { width: 16px; height: 16px; display: grid; place-items: center; flex: none; color: var(--lima-ink-2); }
+.lima-s-row[aria-selected="true"] { background: var(--lima-accent-fill); }
+.lima-s-icon { width: 16px; height: 16px; display: grid; place-items: center; flex: none; color: var(--lima-secondary); }
 .lima-s-glyph { width: 15px; height: 15px; background: currentColor; mask-size: contain; mask-repeat: no-repeat; mask-position: center; }
 .lima-s-favicon { width: 16px; height: 16px; border-radius: 3px; object-fit: contain; }
 .lima-s-text { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 8px; }
-.lima-s-title { font-size: 13px; font-weight: 400; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 0 1 auto; }
-.lima-s-sub { font-size: 11.5px; color: var(--lima-ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 1 1 0; }
-.lima-s-action { flex: none; display: flex; align-items: center; gap: 5px; color: var(--lima-ink-2); font-size: 11.5px; }
-.lima-s-empty { padding: 14px 15px 10px; color: var(--lima-ink-3); }
+.lima-s-title { font-size: var(--lima-text-md); font-weight: 400; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 0 1 auto; }
+.lima-s-sub { font-size: var(--lima-text-sm); color: var(--lima-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 1 1 0; }
+.lima-s-action { flex: none; display: flex; align-items: center; gap: 5px; color: var(--lima-secondary); font-size: var(--lima-text-sm); }
+.lima-s-empty { padding: 14px 15px 10px; color: var(--lima-muted); }
 .lima-s-visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 /* One context chip below the input names what Quick Ask would share. */
@@ -805,17 +810,17 @@
   padding: 3px 4px 3px 8px;
   align-self: flex-start;
   max-width: calc(100% - 30px);
-  border: 1px solid var(--lima-line);
-  border-radius: 7px;
-  color: var(--lima-ink-2);
-  font-size: 12px;
+  border: 1px solid var(--lima-border);
+  border-radius: var(--lima-radius);
+  color: var(--lima-secondary);
+  font-size: var(--lima-text-sm);
   white-space: nowrap;
 }
 #lima-search-context[hidden] { display: none; }
 #lima-search-context > .lima-s-glyph { width: 12px; height: 12px; flex: none; }
-#lima-search-context > strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--lima-ink); font-weight: 500; }
-.lima-s-chip-remove { appearance: none; border: 0; background: transparent; color: var(--lima-ink-2); border-radius: 5px; width: 18px; height: 18px; font: 14px/1 system-ui; flex: none; }
-.lima-s-chip-remove:hover { background: var(--lima-hover); color: var(--lima-ink); }
+#lima-search-context > strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--lima-fg); font-weight: 500; }
+.lima-s-chip-remove { appearance: none; border: 0; background: transparent; color: var(--lima-secondary); border-radius: var(--lima-radius-inner); width: 18px; height: 18px; font: var(--lima-text-lg)/1 system-ui; flex: none; }
+.lima-s-chip-remove:hover { background: var(--lima-state-hover); color: var(--lima-fg); }
 .lima-s-chip-remove:focus-visible { outline: 2px solid var(--lima-accent); outline-offset: 0; }
 
 /* Inline status: a running command or a failure, beside the kept query. */
@@ -828,25 +833,25 @@
   padding: 8px 10px;
   border-radius: var(--lima-radius);
   background: var(--lima-surface);
-  font-size: 12.5px;
+  font-size: var(--lima-text-sm);
 }
 #lima-search-status[hidden] { display: none; }
-#lima-search-status[data-tone="bad"] { box-shadow: inset 0 0 0 1px var(--lima-line); }
+#lima-search-status[data-tone="bad"] { box-shadow: inset 0 0 0 1px var(--lima-border); }
 .lima-s-status-copy { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .lima-s-status-copy > strong { font-weight: 600; }
-.lima-s-status-copy > span { color: var(--lima-ink-2); overflow-wrap: anywhere; }
+.lima-s-status-copy > span { color: var(--lima-secondary); overflow-wrap: anywhere; }
 .lima-s-status-actions { display: flex; gap: 6px; flex: none; }
 .lima-s-button {
   appearance: none;
   height: 26px;
   padding: 0 10px;
-  border: 1px solid var(--lima-line);
+  border: 1px solid var(--lima-border);
   border-radius: var(--lima-radius);
   background: var(--lima-bg);
-  color: var(--lima-ink);
-  font: 500 12px/1 -apple-system, sans-serif;
+  color: var(--lima-fg);
+  font: 500 var(--lima-text-sm)/1 -apple-system, sans-serif;
 }
-.lima-s-button:hover { background: var(--lima-hover); }
+.lima-s-button:hover { background: var(--lima-state-hover); }
 .lima-s-button.primary { background: var(--lima-accent); border-color: var(--lima-accent); color: var(--lima-accent-contrast); }
 .lima-s-button:focus-visible { outline: 2px solid var(--lima-accent); outline-offset: 1px; }
 
@@ -857,9 +862,9 @@
   flex: none;
   height: 28px;
   padding: 0 15px;
-  border-top: 1px solid var(--lima-line);
-  color: var(--lima-ink-3);
-  font-size: 11px;
+  border-top: 1px solid var(--lima-border);
+  color: var(--lima-muted);
+  font-size: var(--lima-text-xs);
   white-space: nowrap;
   overflow: hidden;
 }
@@ -880,176 +885,167 @@
 }
 #lima-search-field { height: 56px; padding: 0 16px; gap: 10px; border-bottom: 0; }
 #lima-search-mark .lima-s-glyph { width: 17px; height: 17px; }
-#lima-search-input { font-size: 17px; letter-spacing: -.005em; }
+#lima-search-input { font-size: var(--lima-text-xl); letter-spacing: -.005em; }
 /* The scope token, inline before the query. */
 #lima-search-scope {
   appearance: none; display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 9px 0 8px;
-  border: 0; border-radius: 8px; background: color-mix(in srgb, var(--lima-accent) 14%, transparent); color: var(--lima-ink);
-  font: 600 12px/1 -apple-system, BlinkMacSystemFont, sans-serif; cursor: default; white-space: nowrap;
+  border: 0; border-radius: var(--lima-radius); background: color-mix(in srgb, var(--lima-accent) 14%, transparent); color: var(--lima-fg);
+  font: 600 var(--lima-text-sm)/1 -apple-system, BlinkMacSystemFont, sans-serif; cursor: default; white-space: nowrap;
 }
 #lima-search-scope .lima-s-glyph { width: 12px; height: 12px; }
 #lima-search-scope:hover { background: color-mix(in srgb, var(--lima-accent) 22%, transparent); }
 #lima-search-scope:focus-visible { outline: 2px solid var(--lima-accent); outline-offset: 1px; }
 #lima-search-scope-hint {
-  display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 0 14px 8px; color: var(--lima-ink-3); font-size: 11.5px;
+  display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 0 14px 8px; color: var(--lima-muted); font-size: var(--lima-text-sm);
 }
 #lima-search-scope-hint[hidden] { display: none; }
 .lima-s-hint-scope {
-  appearance: none; display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 8px; border: 1px solid var(--lima-line);
-  border-radius: 7px; background: transparent; color: var(--lima-ink); font: 500 11.5px/1 -apple-system, sans-serif;
+  appearance: none; display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 8px; border: 1px solid var(--lima-border);
+  border-radius: var(--lima-radius); background: transparent; color: var(--lima-fg); font: 500 var(--lima-text-sm)/1 -apple-system, sans-serif;
 }
 .lima-s-hint-scope .lima-s-glyph { width: 11px; height: 11px; }
 .lima-s-hint-scope:first-child { background: color-mix(in srgb, var(--lima-accent) 12%, transparent); border-color: transparent; }
 .lima-s-hint-key { margin-inline-start: auto; }
-#lima-search-results { max-height: 480px; padding: 0 6px 6px; border-top: 1px solid color-mix(in srgb, var(--lima-line) 70%, transparent); }
+#lima-search-results { max-height: 480px; padding: 0 6px 6px; border-top: 1px solid color-mix(in srgb, var(--lima-border) 70%, transparent); }
 #lima-search-results:empty { display: none; }
 .lima-s-section { margin-top: 12px; }
 .lima-s-section:first-child { margin-top: 6px; }
 .lima-s-group {
-  height: 20px; margin: 0; padding: 0 10px; font-size: 10.5px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase;
-  color: var(--lima-ink-3);
+  height: 20px; margin: 0; padding: 0 10px; font-size: var(--lima-text-xs); font-weight: 600; letter-spacing: .05em; text-transform: uppercase;
+  color: var(--lima-muted);
 }
-.lima-s-group > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-transform: none; letter-spacing: 0; font-size: 11.5px; }
-.lima-s-row { position: relative; height: 38px; padding: 0 10px; gap: 10px; border-radius: 9px; }
+.lima-s-group > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-transform: none; letter-spacing: 0; font-size: var(--lima-text-sm); }
+.lima-s-row { position: relative; height: 38px; padding: 0 10px; gap: 10px; border-radius: var(--lima-radius); }
 .lima-s-section[data-section="best"] .lima-s-row:first-child { height: 48px; }
 /* Selection: a light accent tint that reads in light and dark. */
 .lima-s-row[aria-selected="true"] { background: color-mix(in srgb, var(--lima-accent) 7%, transparent); }
 #lima-search-scrim[lima-theme="dark"] .lima-s-row[aria-selected="true"] { background: color-mix(in srgb, var(--lima-accent) 16%, transparent); }
-.lima-s-icon { width: 24px; height: 24px; border-radius: 7px; background: transparent; box-shadow: none; color: var(--lima-ink-2); }
+.lima-s-icon { width: 24px; height: 24px; border-radius: var(--lima-radius); background: transparent; box-shadow: none; color: var(--lima-secondary); }
 .lima-s-icon .lima-s-glyph { width: 15px; height: 15px; }
 .lima-s-icon .lima-s-favicon { width: 16px; height: 16px; }
 /* Lima's own things get a quiet tile; sites and suggestions don't. */
 .lima-s-icon:is([data-kind="note"], [data-kind="chat"], [data-kind="workspace"], [data-kind="command"], [data-kind="ai"], [data-kind="tool"]) {
-  background: var(--lima-surface, var(--lima-hover)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--lima-line) 70%, transparent);
+  background: var(--lima-surface, var(--lima-state-hover)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--lima-border) 70%, transparent);
 }
 .lima-s-icon[data-kind="ai"] { color: var(--lima-accent); }
-.lima-s-icon[data-kind="suggestion"] { color: var(--lima-ink-3); }
-.lima-s-title { font-size: 13.5px; font-weight: 500; }
-.lima-s-row[data-kind="suggestion"] .lima-s-title { font-weight: 400; color: var(--lima-ink-2); }
-.lima-s-row[data-kind="suggestion"] .lima-s-title strong { font-weight: 600; color: var(--lima-ink); }
-.lima-s-sub { font-size: 12px; color: var(--lima-ink-3); }
-.lima-s-when { flex: none; color: var(--lima-ink-3); font: 11px/1 -apple-system, sans-serif; font-variant-numeric: tabular-nums; }
-.lima-s-action { font-weight: 500; color: var(--lima-ink); }
+.lima-s-icon[data-kind="suggestion"] { color: var(--lima-muted); }
+.lima-s-title { font-size: var(--lima-text-md); font-weight: 500; }
+.lima-s-row[data-kind="suggestion"] .lima-s-title { font-weight: 400; color: var(--lima-secondary); }
+.lima-s-row[data-kind="suggestion"] .lima-s-title strong { font-weight: 600; color: var(--lima-fg); }
+.lima-s-sub { font-size: var(--lima-text-sm); color: var(--lima-muted); }
+.lima-s-when { flex: none; color: var(--lima-muted); font: var(--lima-text-xs)/1 -apple-system, sans-serif; font-variant-numeric: tabular-nums; }
+.lima-s-action { font-weight: 500; color: var(--lima-fg); }
 .lima-s-action kbd, .lima-s-shortcut kbd { background: var(--lima-bg); }
 .lima-s-shortcut { flex: none; opacity: .75; }
 /* A native tool's answer: the result itself, large. */
 .lima-s-row.lima-s-tool { height: 64px !important; }
 .lima-s-tool .lima-s-text { flex-direction: column; align-items: flex-start; gap: 2px; }
-.lima-s-tool .lima-s-sub { order: -1; flex: none; font-size: 11.5px; }
-.lima-s-tool .lima-s-title { font-size: 22px; font-weight: 600; letter-spacing: -.01em; font-variant-numeric: tabular-nums; max-width: 100%; }
-.lima-s-swatch { width: 18px; height: 18px; border-radius: 5px; box-shadow: inset 0 0 0 1px rgb(0 0 0 / .15); }
+.lima-s-tool .lima-s-sub { order: -1; flex: none; font-size: var(--lima-text-sm); }
+.lima-s-tool .lima-s-title { font-size: var(--lima-text-2xl); font-weight: 600; letter-spacing: -.01em; font-variant-numeric: tabular-nums; max-width: 100%; }
+.lima-s-swatch { width: 18px; height: 18px; border-radius: var(--lima-radius-inner); box-shadow: inset 0 0 0 1px rgb(0 0 0 / .15); }
 .lima-s-reserve { flex: none; }
 /* Close a tab from its row: shows on hover or selection. */
 .lima-s-close {
   appearance: none; display: grid; place-items: center; flex: none; width: 22px; height: 22px; margin-inline-end: -4px;
-  border: 0; border-radius: 6px; background: transparent; color: var(--lima-ink-3); font: 15px/1 system-ui; opacity: 0;
+  border: 0; border-radius: var(--lima-radius-inner); background: transparent; color: var(--lima-muted); font: var(--lima-text-lg)/1 system-ui; opacity: 0;
 }
 .lima-s-row:hover .lima-s-close, .lima-s-row[aria-selected="true"] .lima-s-close { opacity: 1; }
-.lima-s-close:hover { background: var(--lima-hover); color: var(--lima-ink); }
-.lima-s-empty { padding: 16px 12px 12px; text-align: center; font-size: 12px; }
+.lima-s-close:hover { background: var(--lima-state-hover); color: var(--lima-fg); }
+.lima-s-empty { padding: 16px 12px 12px; text-align: center; font-size: var(--lima-text-sm); }
 #lima-search-status { margin: 0 12px 8px; }
-#lima-search-status[data-tone="ok"] { color: var(--lima-ink-2); }
+#lima-search-status[data-tone="ok"] { color: var(--lima-secondary); }
 #lima-search-status[data-tone="ask"] { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--lima-accent) 40%, transparent); }
 /* ⌘K: commands with their shortcut, settings with their switch or value,
    connected tools with their app as a quiet suffix. */
-.lima-s-suffix { font-weight: 400; color: var(--lima-ink-3); }
-.lima-s-row[data-kind="setting"] .lima-s-icon { background: var(--lima-surface, var(--lima-hover)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--lima-line) 70%, transparent); }
-.lima-s-shortcut { display: flex; gap: 2px; color: var(--lima-ink-3); }
-.lima-s-shortcut kbd { min-width: 0; padding: 1px 5px; font: 500 11px/16px -apple-system, sans-serif; letter-spacing: .04em; }
-.lima-s-value { flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--lima-ink-2); font-size: 12px; }
-.lima-s-switch {
-  position: relative; flex: none; width: 26px; height: 16px; border-radius: 8px;
-  background: color-mix(in srgb, var(--lima-ink-3) 38%, transparent); transition: background-color 140ms ease;
-}
-.lima-s-switch::after {
-  content: ""; position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%;
-  background: var(--lima-bg); box-shadow: 0 1px 2px rgb(0 0 0 / .2); transition: transform 140ms cubic-bezier(.2, .8, .3, 1);
-}
-.lima-s-switch[data-on="true"] { background: var(--lima-accent); }
-.lima-s-switch[data-on="true"]::after { transform: translateX(10px); background: var(--lima-accent-contrast); }
+.lima-s-suffix { font-weight: 400; color: var(--lima-muted); }
+.lima-s-row[data-kind="setting"] .lima-s-icon { background: var(--lima-surface, var(--lima-state-hover)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--lima-border) 70%, transparent); }
+.lima-s-shortcut { display: flex; gap: 2px; color: var(--lima-muted); }
+.lima-s-shortcut kbd { min-width: 0; padding: 1px 5px; font: 500 var(--lima-text-xs)/16px -apple-system, sans-serif; letter-spacing: .04em; }
+.lima-s-value { flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--lima-secondary); font-size: var(--lima-text-sm); }
+/* .lima-s-switch is the one switch (theme.css) at 26 x 16. */
 .lima-s-more-hint { margin-inline-start: auto; }
 
 /* A command's inline form or result, expanded in place under its row. */
 .lima-s-inline {
   margin: 2px 4px 8px 44px; padding: 10px 12px; border-radius: var(--lima-radius);
-  background: var(--lima-surface, var(--lima-hover)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--lima-line) 80%, transparent);
-  animation: lima-s-expand 160ms cubic-bezier(.2, .8, .3, 1) both;
+  background: var(--lima-surface, var(--lima-state-hover)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--lima-border) 80%, transparent);
+  animation: lima-s-expand var(--lima-duration-base) var(--lima-ease) both;
 }
 @keyframes lima-s-expand { from { opacity: 0; transform: translateY(-3px); } }
-.lima-s-inline-status { margin-top: 8px; color: var(--lima-ink-2); font-size: 12px; }
+.lima-s-inline-status { margin-top: 8px; color: var(--lima-secondary); font-size: var(--lima-text-sm); }
 .lima-s-inline-status[hidden] { display: none; }
-.lima-s-inline-status[data-tone="bad"] { color: var(--lima-error, var(--lima-ink)); }
+.lima-s-inline-status[data-tone="bad"] { color: var(--lima-error, var(--lima-fg)); }
 .lima-form-fields { display: flex; flex-direction: column; gap: 10px; }
 .lima-form-field { display: grid; grid-template-columns: 132px minmax(0, 1fr); align-items: center; column-gap: 12px; row-gap: 3px; }
 .lima-form-field.lima-form-wide { grid-template-columns: 1fr; }
-.lima-form-label { color: var(--lima-ink-2); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.lima-form-help, .lima-form-error { grid-column: 2; font-size: 11.5px; }
+.lima-form-label { color: var(--lima-secondary); font-size: var(--lima-text-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lima-form-help, .lima-form-error { grid-column: 2; font-size: var(--lima-text-sm); }
 .lima-form-wide :is(.lima-form-help, .lima-form-error) { grid-column: 1; }
-.lima-form-help { color: var(--lima-ink-3); }
-.lima-form-error { color: var(--lima-error, var(--lima-ink)); }
+.lima-form-help { color: var(--lima-muted); }
+.lima-form-error { color: var(--lima-error, var(--lima-fg)); }
 .lima-form-error[hidden] { display: none; }
 #lima-search :is(.lima-form-field input:not([type="checkbox"]), .lima-form-field select, .lima-form-field textarea, .lima-form-key) {
-  min-width: 0; height: 26px; padding: 0 8px; border: 1px solid var(--lima-line); border-radius: 6px;
-  background: var(--lima-bg); color: var(--lima-ink); font: 13px/1.3 -apple-system, BlinkMacSystemFont, sans-serif; outline: none;
+  min-width: 0; height: 26px; padding: 0 8px; border: 1px solid var(--lima-border); border-radius: var(--lima-radius);
+  background: var(--lima-bg); color: var(--lima-fg); font: var(--lima-text-md)/1.3 -apple-system, BlinkMacSystemFont, sans-serif; outline: none;
 }
-#lima-search .lima-form-field textarea { height: auto; min-height: 72px; max-height: 200px; padding: 6px 8px; resize: vertical; font: 12px/1.45 ui-monospace, "SF Mono", Menlo, monospace; }
+#lima-search .lima-form-field textarea { height: auto; min-height: 72px; max-height: 200px; padding: 6px 8px; resize: vertical; font: var(--lima-text-sm)/1.45 ui-monospace, "SF Mono", Menlo, monospace; }
 #lima-search :is(.lima-form-field input, .lima-form-field select, .lima-form-field textarea, .lima-form-key):focus-visible {
   border-color: color-mix(in srgb, var(--lima-focus, var(--lima-accent)) 70%, transparent);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--lima-focus, var(--lima-accent)) 22%, transparent);
 }
-#lima-search [aria-invalid="true"] { border-color: var(--lima-error, var(--lima-line)) !important; }
-.lima-form-switch { justify-self: start; width: 16px; height: 16px; margin: 0; accent-color: var(--lima-accent); }
+#lima-search [aria-invalid="true"] { border-color: var(--lima-error, var(--lima-border)) !important; }
+.lima-form-switch { justify-self: start; }
 .lima-form-file { display: flex; gap: 6px; min-width: 0; }
 .lima-form-file input { flex: 1; }
-.lima-form-group { margin: 0; padding: 6px 0 0; border: 0; border-top: 1px solid var(--lima-line); }
-.lima-form-group > legend { padding: 0 6px 0 0; color: var(--lima-ink-2); font-size: 12px; font-weight: 600; }
-.lima-form-choice { display: inline-flex; align-items: center; gap: 6px; margin: 4px 14px 4px 0; font-size: 13px; }
+.lima-form-group { margin: 0; padding: 6px 0 0; border: 0; border-top: 1px solid var(--lima-border); }
+.lima-form-group > legend { padding: 0 6px 0 0; color: var(--lima-secondary); font-size: var(--lima-text-sm); font-weight: 600; }
+.lima-form-choice { display: inline-flex; align-items: center; gap: 6px; margin: 4px 14px 4px 0; font-size: var(--lima-text-md); }
 .lima-form-rows { display: flex; flex-direction: column; gap: 6px; margin: 6px 0; }
 .lima-form-row { display: flex; align-items: center; gap: 6px; }
 .lima-form-row > .lima-form-field { flex: 1; grid-template-columns: 1fr; }
 .lima-form-row > .lima-form-field > .lima-form-label { display: none; }
-.lima-form-more > summary { width: max-content; color: var(--lima-ink-2); font-size: 12px; cursor: default; }
+.lima-form-more > summary { width: max-content; color: var(--lima-secondary); font-size: var(--lima-text-sm); cursor: default; }
 .lima-form-more[open] > summary { margin-bottom: 10px; }
 .lima-form-more > .lima-form-field + .lima-form-field { margin-top: 10px; }
 .lima-form-more > summary:focus-visible { outline: 2px solid var(--lima-focus, var(--lima-accent)); outline-offset: 2px; border-radius: 4px; }
 #lima-search :is(.lima-form-button, .lima-form-remove) {
-  appearance: none; height: 26px; padding: 0 9px; border: 1px solid var(--lima-line); border-radius: 6px;
-  background: var(--lima-bg); color: var(--lima-ink); font: 500 12px/1 -apple-system, sans-serif;
+  appearance: none; height: 26px; padding: 0 9px; border: 1px solid var(--lima-border); border-radius: var(--lima-radius-inner);
+  background: var(--lima-bg); color: var(--lima-fg); font: 500 var(--lima-text-sm)/1 -apple-system, sans-serif;
 }
-#lima-search .lima-form-remove { width: 26px; padding: 0; color: var(--lima-ink-3); font-size: 15px; }
-#lima-search :is(.lima-form-button, .lima-form-remove):hover { background: var(--lima-hover); }
+#lima-search .lima-form-remove { width: 26px; padding: 0; color: var(--lima-muted); font-size: var(--lima-text-lg); }
+#lima-search :is(.lima-form-button, .lima-form-remove):hover { background: var(--lima-state-hover); }
 .lima-form-add { align-self: flex-start; }
-.lima-s-result-title { margin-bottom: 6px; color: var(--lima-ink-3); font-size: 11.5px; }
+.lima-s-result-title { margin-bottom: 6px; color: var(--lima-muted); font-size: var(--lima-text-sm); }
 .lima-s-result-text {
   max-height: 220px; margin: 0; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text;
-  font: 13px/1.45 -apple-system, BlinkMacSystemFont, sans-serif; color: var(--lima-ink);
+  font: var(--lima-text-md)/1.45 -apple-system, BlinkMacSystemFont, sans-serif; color: var(--lima-fg);
 }
-.lima-s-result-text.code { font: 12px/1.5 ui-monospace, "SF Mono", Menlo, monospace; }
+.lima-s-result-text.code { font: var(--lima-text-sm)/1.5 ui-monospace, "SF Mono", Menlo, monospace; }
 .lima-s-result-text:focus-visible { outline: 2px solid var(--lima-focus, var(--lima-accent)); outline-offset: 2px; border-radius: 4px; }
 .lima-s-result-table { max-height: 240px; overflow: auto; }
-.lima-s-result-table table { width: 100%; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
-.lima-s-result-table :is(th, td) { padding: 4px 8px 4px 0; text-align: start; vertical-align: top; border-bottom: 1px solid color-mix(in srgb, var(--lima-line) 70%, transparent); }
-.lima-s-result-table th { color: var(--lima-ink-3); font-weight: 500; text-transform: capitalize; }
-.lima-s-result-image { display: block; max-width: 100%; max-height: 240px; border-radius: 6px; }
+.lima-s-result-table table { width: 100%; border-collapse: collapse; font-size: var(--lima-text-sm); font-variant-numeric: tabular-nums; }
+.lima-s-result-table :is(th, td) { padding: 4px 8px 4px 0; text-align: start; vertical-align: top; border-bottom: 1px solid color-mix(in srgb, var(--lima-border) 70%, transparent); }
+.lima-s-result-table th { color: var(--lima-muted); font-weight: 500; text-transform: capitalize; }
+.lima-s-result-image { display: block; max-width: 100%; max-height: 240px; border-radius: var(--lima-radius-inner); }
 /* QR codes stay black on white, so phones can read them in dark mode too. */
 .lima-s-result-image[src^="data:image/svg"] { max-height: 200px; image-rendering: pixelated; }
-.lima-s-result-filter { width: 100%; height: 26px; margin-bottom: 6px; padding: 0 8px; border: 1px solid var(--lima-line); border-radius: 6px;
-  background: var(--lima-bg); color: var(--lima-ink); font: 12px -apple-system, sans-serif; }
+.lima-s-result-filter { width: 100%; height: 26px; margin-bottom: 6px; padding: 0 8px; border: 1px solid var(--lima-border); border-radius: var(--lima-radius-inner);
+  background: var(--lima-bg); color: var(--lima-fg); font: var(--lima-text-sm) -apple-system, sans-serif; }
 .lima-s-result-diff span { display: block; }
 .lima-s-diff-add { background: color-mix(in srgb, var(--lima-success) 18%, transparent); }
 .lima-s-diff-remove { background: color-mix(in srgb, var(--lima-error) 16%, transparent); }
-.lima-s-result-tree { max-height: 240px; overflow: auto; font: 12px/1.55 ui-monospace, "SF Mono", Menlo, monospace; color: var(--lima-ink); user-select: text; }
+.lima-s-result-tree { max-height: 240px; overflow: auto; font: var(--lima-text-sm)/1.55 ui-monospace, "SF Mono", Menlo, monospace; color: var(--lima-fg); user-select: text; }
 .lima-s-result-tree details { padding-inline-start: 14px; }
 .lima-s-result-tree summary { margin-inline-start: -14px; cursor: default; list-style-position: outside; }
 .lima-s-result-tree .lima-s-tree-row { padding-inline-start: 14px; }
-.lima-s-result-tree .key { color: var(--lima-ink-2, var(--lima-ink)); }
-.lima-s-result-tree .meta { color: var(--lima-ink-3); }
-.lima-s-result-tree .string { color: color-mix(in srgb, var(--lima-success) 75%, var(--lima-ink)); }
-.lima-s-result-tree .number, .lima-s-result-tree .boolean, .lima-s-result-tree .null { color: var(--lima-ink-2); }
+.lima-s-result-tree .key { color: var(--lima-secondary, var(--lima-fg)); }
+.lima-s-result-tree .meta { color: var(--lima-muted); }
+.lima-s-result-tree .string { color: color-mix(in srgb, var(--lima-success) 75%, var(--lima-fg)); }
+.lima-s-result-tree .number, .lima-s-result-tree .boolean, .lima-s-result-tree .null { color: var(--lima-secondary); }
 .lima-s-result-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
 #lima-search ::selection { background: color-mix(in srgb, var(--lima-focus, var(--lima-accent)) 28%, transparent); }
 /* The footer names only what the selection can do. */
-#lima-search-foot { height: 30px; gap: 14px; padding: 0 16px; background: transparent; border-top: 1px solid color-mix(in srgb, var(--lima-line) 70%, transparent); }
+#lima-search-foot { height: 30px; gap: 14px; padding: 0 16px; background: transparent; border-top: 1px solid color-mix(in srgb, var(--lima-border) 70%, transparent); }
 #lima-search-foot:empty { display: none; }
 #lima-search-foot > span:last-child { margin-inline-start: auto; }
 #lima-search-foot kbd { background: var(--lima-bg); }
@@ -1068,8 +1064,8 @@
   height: 12px;
   border-radius: 4px;
   background: var(--lima-bg);
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--lima-line) 80%, transparent);
-  color: var(--lima-ink-3);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--lima-border) 80%, transparent);
+  color: var(--lima-muted);
 }
 .lima-s-icon .lima-s-type .lima-s-glyph { width: 8px; height: 8px; }
 .lima-s-title mark { background: transparent; color: inherit; font-weight: 650; }
@@ -1077,9 +1073,9 @@
   flex: none;
   padding: 0 5px;
   border-radius: 4px;
-  background: var(--lima-surface, var(--lima-hover));
-  color: var(--lima-ink-3);
-  font-size: 10.5px;
+  background: var(--lima-surface, var(--lima-state-hover));
+  color: var(--lima-muted);
+  font-size: var(--lima-text-xs);
   line-height: 16px;
 }
 .lima-s-row.lima-s-has-thumb { height: 56px; }
@@ -1088,18 +1084,18 @@
   width: 64px;
   height: 40px;
   overflow: hidden;
-  border-radius: 6px;
-  background: var(--lima-surface, var(--lima-hover));
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--lima-line) 80%, transparent);
+  border-radius: var(--lima-radius-inner);
+  background: var(--lima-surface, var(--lima-state-hover));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--lima-border) 80%, transparent);
 }
 .lima-s-thumb > :is(canvas, img) { display: block; width: 100%; height: 100%; object-fit: cover; }
 .lima-s-row.lima-s-tool {
   margin: 4px 0;
   border-radius: var(--lima-radius-sheet);
-  background: var(--lima-surface, var(--lima-hover));
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--lima-line) 70%, transparent);
+  background: var(--lima-surface, var(--lima-state-hover));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--lima-border) 70%, transparent);
 }
-.lima-s-row.lima-s-tool[aria-selected="true"] { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--lima-ink) 25%, transparent); }
+.lima-s-row.lima-s-tool[aria-selected="true"] { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--lima-fg) 25%, transparent); }
 
 /* ── Lima Search, direction B: the list with a preview ───────────────
    780 px over the page area, 72 px below its top (LimaSearchPanel place());
@@ -1127,22 +1123,22 @@
 #lima-search-field { height: 52px; padding: 0 20px; gap: 10px; border-bottom: 1px solid var(--lima-hairline); }
 #lima-search-mark { width: 18px; height: 18px; color: var(--lima-muted); }
 #lima-search-mark .lima-s-glyph { width: 18px; height: 18px; }
-#lima-search-input { font-size: 17px; }
+#lima-search-input { font-size: var(--lima-text-xl); }
 #lima-search-scope {
-  height: 22px; padding: 0 8px 0 7px; border-radius: 6px; background: var(--lima-accent-fill); color: var(--lima-fg);
-  font: 600 12px/1 var(--lima-font);
+  height: 22px; padding: 0 8px 0 7px; border-radius: var(--lima-radius-inner); background: var(--lima-accent-fill); color: var(--lima-fg);
+  font: 600 var(--lima-text-sm)/1 var(--lima-font);
 }
 #lima-search-scope:hover { background: color-mix(in srgb, var(--lima-fg) 10%, var(--lima-accent-fill)); }
 #lima-search #lima-search-esc {
-  flex: none; padding: 2px 6px; border: 0; border-radius: 5px; background: var(--lima-sidebar); color: var(--lima-muted);
-  font: 500 11px/1.2 var(--lima-font);
+  flex: none; padding: 2px 6px; border: 0; border-radius: var(--lima-radius-inner); background: var(--lima-sidebar); color: var(--lima-muted);
+  font: 500 var(--lima-text-xs)/1.2 var(--lima-font);
 }
 #lima-search[lima-wide] #lima-search-scope-hint[data-kind="scopes"] { display: none; }
 #lima-search-scope-hint { padding: 8px 14px; }
 #lima-search-body { display: flex; flex: 1 1 auto; min-height: 0; }
 #lima-search-list { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; min-height: 0; }
 #lima-search-results { flex: 1 1 auto; max-height: none; padding: 0 6px 6px; border-top: 0; }
-#lima-search-list-title { flex: none; padding: 8px 12px 2px; color: var(--lima-muted); font: 600 11px/1.4 var(--lima-font); }
+#lima-search-list-title { flex: none; padding: 8px 12px 2px; color: var(--lima-muted); font: 600 var(--lima-text-xs)/1.4 var(--lima-font); }
 #lima-search-list-title[hidden] { display: none; }
 #lima-search-preview { display: none; }
 #lima-search[lima-wide] #lima-search-body { min-height: 340px; }
@@ -1157,7 +1153,7 @@
 #lima-search .lima-s-section { margin-top: 6px; }
 #lima-search .lima-s-section:first-child { margin-top: 0; }
 #lima-search .lima-s-group {
-  height: auto; padding: 6px 12px 2px; font: 600 11px/1.4 var(--lima-font); letter-spacing: 0; text-transform: none; color: var(--lima-muted);
+  height: auto; padding: 6px 12px 2px; font: 600 var(--lima-text-xs)/1.4 var(--lima-font); letter-spacing: 0; text-transform: none; color: var(--lima-muted);
 }
 #lima-search .lima-s-row { isolation: isolate; border-radius: var(--lima-radius-row); }
 #lima-search .lima-s-row[aria-selected="true"],
@@ -1165,19 +1161,19 @@
 #lima-search .lima-s-row[aria-selected="true"]::before {
   content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; background: var(--lima-accent-fill);
 }
-.lima-s-meta { flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--lima-muted); font: 12px/1 var(--lima-font); }
+.lima-s-meta { flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--lima-muted); font: var(--lima-text-sm)/1 var(--lima-font); }
 #lima-search:not([lima-wide]) .lima-s-meta { display: none; }
 #lima-search[lima-wide] .lima-s-row { height: 36px; padding: 0 12px; gap: 10px; }
 #lima-search[lima-wide] .lima-s-section[data-section="best"] .lima-s-row:first-child { height: 36px; }
 #lima-search[lima-wide] .lima-s-row.lima-s-tool { height: 56px !important; }
 #lima-search[lima-wide] .lima-s-icon { width: 16px; height: 16px; border-radius: 4px; background: none; box-shadow: none; }
 #lima-search[lima-wide] .lima-s-icon :is(.lima-s-favicon, .lima-s-glyph) { width: 16px; height: 16px; }
-#lima-search[lima-wide] .lima-s-title { font-size: 13px; font-weight: 400; flex: 1 1 auto; }
+#lima-search[lima-wide] .lima-s-title { font-size: var(--lima-text-md); font-weight: 400; flex: 1 1 auto; }
 #lima-search[lima-wide] .lima-s-row:not(.lima-s-tool) .lima-s-sub,
 #lima-search[lima-wide] :is(.lima-s-action, .lima-s-when, .lima-s-thumb) { display: none; }
 #lima-search[lima-wide] .lima-s-close { display: none; }
 #lima-search[lima-wide] .lima-s-empty { padding: 24px 12px; }
-#lima-search-foot { gap: 16px; padding: 8px 20px; height: auto; border-top: 1px solid var(--lima-hairline); color: var(--lima-muted); font-size: 11px; }
+#lima-search-foot { gap: 16px; padding: 8px 20px; height: auto; border-top: 1px solid var(--lima-hairline); color: var(--lima-muted); font-size: var(--lima-text-xs); }
 #lima-search[lima-wide] #lima-search-foot > span:last-child { margin-inline-start: 0; }
 #lima-search[lima-wide] #lima-search-foot > .lima-s-more-hint { margin-inline-start: auto !important; }
 
@@ -1191,45 +1187,45 @@
 .lima-sp-figure > :is(img, canvas) { display: block; width: 100%; height: 100%; object-fit: cover; object-position: top center; }
 .lima-sp-figure > .lima-sp-contain { object-fit: contain; object-position: center; padding: 10px; box-sizing: border-box; }
 .lima-sp-figure:has(.lima-sp-lines) { height: auto; max-height: 168px; box-shadow: none; }
-.lima-sp-lines { padding: 12px 14px; color: var(--lima-secondary); font: 13px/1.5 var(--lima-font); }
+.lima-sp-lines { padding: 12px 14px; color: var(--lima-secondary); font: var(--lima-text-md)/1.5 var(--lima-font); }
 .lima-sp-lines > p { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lima-sp-lines > p:first-child { color: var(--lima-fg); font-weight: 600; }
 .lima-sp-figure.lima-sp-sketch { display: grid; place-items: center; background: var(--lima-surface); }
 .lima-sp-drawing { width: 180px; height: 120px; }
 .lima-sp-ink { fill: none; stroke: var(--lima-fg); stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
-.lima-sp-clip { margin: 0; padding: 10px 12px; max-height: 132px; overflow: hidden; font: 12px/1.5 ui-monospace, "SF Mono", Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+.lima-sp-clip { margin: 0; padding: 10px 12px; max-height: 132px; overflow: hidden; font: var(--lima-text-sm)/1.5 ui-monospace, "SF Mono", Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
 .lima-sp-figure:has(.lima-sp-clip) { height: auto; }
-.lima-sp-title { color: var(--lima-fg); font: 600 15px/1.3 var(--lima-font); overflow-wrap: anywhere; }
-.lima-sp-title.lima-sp-answer { font-size: 26px; letter-spacing: -.01em; font-variant-numeric: tabular-nums; }
-.lima-sp-facts { color: var(--lima-muted); font: 12px/1.45 var(--lima-font); overflow-wrap: anywhere; }
+.lima-sp-title { color: var(--lima-fg); font: 600 var(--lima-text-lg)/1.3 var(--lima-font); overflow-wrap: anywhere; }
+.lima-sp-title.lima-sp-answer { font-size: var(--lima-text-title); letter-spacing: -.01em; font-variant-numeric: tabular-nums; }
+.lima-sp-facts { color: var(--lima-muted); font: var(--lima-text-sm)/1.45 var(--lima-font); overflow-wrap: anywhere; }
 .lima-sp-facts:empty { display: none; }
 .lima-sp-facts .lima-s-shortcut { display: inline-flex; vertical-align: middle; }
 .lima-sp-body {
-  color: var(--lima-secondary); font: 13px/1.5 var(--lima-font); overflow-wrap: anywhere;
+  color: var(--lima-secondary); font: var(--lima-text-md)/1.5 var(--lima-font); overflow-wrap: anywhere;
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden;
 }
 .lima-sp-body[hidden] { display: none; }
 .lima-sp-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
 .lima-sp-button {
   appearance: none; display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border: 0;
-  border-radius: var(--lima-radius); background: var(--lima-accent-fill); color: var(--lima-fg); font: 500 12px/1 var(--lima-font);
+  border-radius: var(--lima-radius); background: var(--lima-accent-fill); color: var(--lima-fg); font: 500 var(--lima-text-sm)/1 var(--lima-font);
 }
 .lima-sp-button:hover { background: color-mix(in srgb, var(--lima-fg) 10%, var(--lima-accent-fill)); }
 .lima-sp-button.primary { background: var(--lima-accent); color: var(--lima-accent-contrast); }
 .lima-sp-button.primary:hover { background: var(--lima-accent-hover); }
 .lima-sp-button:focus-visible, .lima-sp-button:focus { outline: none; box-shadow: var(--lima-focus-ring); }
-#lima-search .lima-sp-button kbd { padding: 0; border: 0; background: none; color: inherit; opacity: .7; font-size: 11px; }
-.lima-sp-hint { margin: 0; color: var(--lima-muted); font: 12px/1.45 var(--lima-font); }
+#lima-search .lima-sp-button kbd { padding: 0; border: 0; background: none; color: inherit; opacity: .7; font-size: var(--lima-text-xs); }
+.lima-sp-hint { margin: 0; color: var(--lima-muted); font: var(--lima-text-sm)/1.45 var(--lima-font); }
 .lima-sp-chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .lima-sp-chip {
-  appearance: none; height: 24px; padding: 0 10px; border: 0; border-radius: 12px; background: var(--lima-sidebar); color: var(--lima-secondary);
-  font: 12px/1 var(--lima-font);
+  appearance: none; height: 24px; padding: 0 10px; border: 0; border-radius: var(--lima-radius-sheet); background: var(--lima-sidebar); color: var(--lima-secondary);
+  font: var(--lima-text-sm)/1 var(--lima-font);
 }
 .lima-sp-chip[aria-pressed="true"] { background: var(--lima-accent); color: var(--lima-accent-contrast); }
 .lima-sp-keys { display: grid; gap: 8px; margin: 0; padding: 14px 16px; border-radius: var(--lima-radius); background: var(--lima-surface); }
-.lima-sp-keys > div { display: flex; align-items: center; justify-content: space-between; gap: 12px; color: var(--lima-fg); font: 13px/1.3 var(--lima-font); }
+.lima-sp-keys > div { display: flex; align-items: center; justify-content: space-between; gap: 12px; color: var(--lima-fg); font: var(--lima-text-md)/1.3 var(--lima-font); }
 .lima-sp-keys :is(dt, dd) { margin: 0; }
-#lima-search .lima-sp-keys kbd { border: 0; background: var(--lima-sidebar); color: var(--lima-muted); padding: 2px 6px; border-radius: 5px; font-size: 11px; }
+#lima-search .lima-sp-keys kbd { border: 0; background: var(--lima-sidebar); color: var(--lima-muted); padding: 2px 6px; border-radius: var(--lima-radius-inner); font-size: var(--lima-text-xs); }
 .lima-sp-mark { margin: auto; }
 
 /* ── Welcome Tour: coach marks on the real controls (LimaTour) ─────────── */
@@ -1238,7 +1234,7 @@
   inset: 0;
   z-index: 2147482990;
   pointer-events: none;
-  font: 13px/1.4 -apple-system, BlinkMacSystemFont, sans-serif;
+  font: var(--lima-text-md)/1.4 -apple-system, BlinkMacSystemFont, sans-serif;
   color: var(--lima-fg);
 }
 #lima-tour[hidden] { display: none; }
@@ -1265,12 +1261,12 @@
   pointer-events: auto;
 }
 #lima-tour[data-glide] :is(.lima-tour-spot, .lima-tour-card) {
-  transition: transform var(--lima-tour-glide, 220ms) var(--lima-tour-ease, ease), width var(--lima-tour-glide, 220ms) var(--lima-tour-ease, ease),
-    height var(--lima-tour-glide, 220ms) var(--lima-tour-ease, ease);
+  transition: transform var(--lima-tour-glide, 220ms) var(--lima-tour-ease, var(--lima-ease)), width var(--lima-tour-glide, 220ms) var(--lima-tour-ease, var(--lima-ease)),
+    height var(--lima-tour-glide, 220ms) var(--lima-tour-ease, var(--lima-ease));
 }
 .lima-tour-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; }
-.lima-tour-count { color: var(--lima-muted); font-size: 11px; font-variant-numeric: tabular-nums; }
-.lima-tour-title { margin: 0 0 6px; font-size: 15px; font-weight: 650; letter-spacing: -.005em; }
+.lima-tour-count { color: var(--lima-muted); font-size: var(--lima-text-xs); font-variant-numeric: tabular-nums; }
+.lima-tour-title { margin: 0 0 6px; font-size: var(--lima-text-lg); font-weight: 650; letter-spacing: -.005em; }
 .lima-tour-lines { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; color: var(--lima-secondary); }
 .lima-tour-actions { display: flex; justify-content: flex-end; gap: 6px; margin-top: 12px; }
 .lima-tour-card button {
@@ -1281,7 +1277,7 @@
   border: 1px solid var(--lima-border);
   background: transparent;
   color: var(--lima-fg);
-  font: 500 12px -apple-system, sans-serif;
+  font: 500 var(--lima-text-sm) -apple-system, sans-serif;
 }
 .lima-tour-card button[hidden] { display: none; }
 .lima-tour-card button:hover { background: var(--lima-state-hover); }
@@ -1292,51 +1288,51 @@
 .lima-tour-card .lima-tour-try:hover { background: var(--lima-accent-hover); }
 /* With Try It showing, Next steps back to a plain button. */
 .lima-tour-card:has(.lima-tour-try:not([hidden])):not([data-done]) .lima-tour-next { background: transparent; border-color: var(--lima-hairline); color: var(--lima-fg); }
-.lima-tour-check { margin-inline-start: auto; margin-inline-end: 6px; color: var(--lima-signal-ink); font-size: 11px; font-weight: 650; }
+.lima-tour-check { margin-inline-start: auto; margin-inline-end: 6px; color: var(--lima-signal-ink); font-size: var(--lima-text-xs); font-weight: 650; }
 .lima-tour-check:empty { display: none; }
 .lima-tour-check::before { content: "✓ "; }
 .lima-tour-card[data-done] { box-shadow: var(--lima-sheet-shadow), inset 0 0 0 1.5px color-mix(in srgb, var(--lima-signal) 45%, transparent); }
 .lima-tour-dots { display: flex; align-items: center; gap: 4px; margin: 0 auto 0 0; padding: 0; list-style: none; }
-.lima-tour-dots li { width: 5px; height: 5px; border-radius: 50%; background: var(--lima-hairline); transition: background-color var(--lima-motion-open, 160ms) var(--lima-ease, ease), transform var(--lima-motion-open, 160ms) var(--lima-ease, ease); }
+.lima-tour-dots li { width: 5px; height: 5px; border-radius: 50%; background: var(--lima-hairline); transition: background-color var(--lima-motion-open) var(--lima-ease), transform var(--lima-motion-open) var(--lima-ease); }
 .lima-tour-dots li[data-done] { background: var(--lima-signal); }
 .lima-tour-dots li[data-current] { transform: scale(1.5); background: var(--lima-fg); }
 .lima-tour-dots li[data-current][data-done] { background: var(--lima-signal-ink); }
-.lima-tour-card .lima-tour-skip { height: 20px; padding: 0 6px; border: 0; color: var(--lima-muted); font-size: 11px; }
+.lima-tour-card .lima-tour-skip { height: 20px; padding: 0 6px; border: 0; color: var(--lima-muted); font-size: var(--lima-text-xs); }
 
 /* Menu icons (icons/menu) take their item's text colour, so they match the
    menu in any theme, and when pointed at or disabled. */
 .lima-menuitem > .menu-icon { -moz-context-properties: stroke; stroke: currentColor; }
 
 :root[lima-window] #zen-toast-container .zen-toast {
-  --zen-toast-shortcut-background: var(--lima-hover);
+  --zen-toast-shortcut-background: var(--lima-state-hover);
   --zen-toast-max-height: none;
   padding: 7px 10px;
-  background: var(--lima-panel);
-  color: var(--lima-ink);
-  border: 1px solid var(--lima-line-strong);
-  border-radius: 9px;
-  font: 500 12px/1.4 -apple-system, system-ui, sans-serif;
+  background: var(--lima-sidebar);
+  color: var(--lima-fg);
+  border: 1px solid var(--lima-border);
+  border-radius: var(--lima-radius);
+  font: 500 var(--lima-text-sm)/1.4 -apple-system, system-ui, sans-serif;
   min-height: 32px;
   max-width: calc(100vw - 32px);
   box-shadow: 0 3px 12px rgb(0 0 0 / .12);
 }
-:root[lima-window] #zen-toast-container .zen-toast .description { opacity: 1; color: var(--lima-ink-2); }
-:root[lima-window] #zen-toast-container .zen-toast label span { color: var(--lima-ink); }
+:root[lima-window] #zen-toast-container .zen-toast .description { opacity: 1; color: var(--lima-secondary); }
+:root[lima-window] #zen-toast-container .zen-toast label span { color: var(--lima-fg); }
 :root[lima-window] #zen-toast-container .zen-toast button {
   background: var(--lima-bg) !important;
-  color: var(--lima-ink) !important;
-  border: 1px solid var(--lima-line);
+  color: var(--lima-fg) !important;
+  border: 1px solid var(--lima-border);
   outline: none;
   box-shadow: none;
 }
-:root[lima-window] #zen-toast-container .zen-toast button:hover { background: var(--lima-hover) !important; }
+:root[lima-window] #zen-toast-container .zen-toast button:hover { background: var(--lima-state-hover) !important; }
 :root[lima-window] #zen-toast-container .zen-toast button:focus-visible { outline: 2px solid var(--lima-accent); }
 
 .lima-music-notes {
   display: flex;
   gap: 2px;
   min-inline-size: 21px;
-  color: var(--lima-text-secondary, GrayText);
+  color: var(--lima-secondary, GrayText);
   visibility: hidden;
 }
 #lima-music[data-playing]:not([data-personality="off"]) .lima-music-notes { visibility: visible; }
@@ -1350,10 +1346,10 @@
 }
 
 .lima-audio-outputs[hidden] { display: none; }
-#lima-music input[type="range"] { appearance: none; height: 4px; background: var(--lima-line); border-radius: 4px; }
-#lima-music input[type="range"]::-moz-range-thumb { width: 9px; height: 9px; border: 1px solid var(--lima-bg); border-radius: 100%; background: var(--lima-fg); }
-#lima-dock .lima-audio-outputs button { display: flex; gap: 7px; padding: 5px 7px; align-items: center; text-align: start; width: 100%; border: 0; border-radius: 6px; background: transparent; color: inherit; }
-#lima-music input[type="range"]::-moz-range-progress { height: 4px; background: var(--lima-ink-3); border-radius: 4px; }
+#lima-music input[type="range"] { appearance: none; height: 4px; background: var(--lima-border); border-radius: 4px; }
+#lima-music input[type="range"]::-moz-range-thumb { width: 9px; height: 9px; border: 1px solid var(--lima-bg); border-radius: 50%; background: var(--lima-fg); }
+#lima-dock .lima-audio-outputs button { display: flex; gap: 7px; padding: 5px 7px; align-items: center; text-align: start; width: 100%; border: 0; border-radius: var(--lima-radius-inner); background: transparent; color: inherit; }
+#lima-music input[type="range"]::-moz-range-progress { height: 4px; background: var(--lima-muted); border-radius: 4px; }
 
 :root[lima-window] :is(#context_zenFolderChangeWorkspace, #context_zenFolderToSpace, #context_zen-add-domain-to-routing,
   #context_askChat, [command="cmd_zenOpenSpaceRoutingSettings"]) { display: none !important; }
@@ -1364,38 +1360,38 @@
 .lima-update-card {
   position: fixed; z-index: 2147482000; width: 300px; box-sizing: border-box;
   display: grid; gap: 10px; padding: 12px;
-  border: 1px solid var(--lima-line); border-radius: 12px;
-  background: var(--lima-bg); color: var(--lima-ink);
+  border: 1px solid var(--lima-border); border-radius: var(--lima-radius-sheet);
+  background: var(--lima-bg); color: var(--lima-fg);
   box-shadow: var(--lima-overlay-shadow);
-  font: 12.5px/1.4 -apple-system, BlinkMacSystemFont, sans-serif;
-  animation: lima-update-in 560ms linear(0, 0.18 6%, 0.52 13%, 0.86 21%, 1.05 29%, 1.08 34%, 1.07 39%, 1.02 48%, 0.99 57%, 0.985 64%, 1 80%, 1) both; transform-origin: 0 100%;
+  font: var(--lima-text-sm)/1.4 -apple-system, BlinkMacSystemFont, sans-serif;
+  animation: lima-update-in var(--lima-duration-spring) var(--lima-ease-spring) both; transform-origin: 0 100%;
 }
 @keyframes lima-update-in { from { opacity: 0; transform: translateY(16px) scale(.95); } to { opacity: 1; transform: none; } }
 .lima-update-head { display: flex; align-items: flex-start; gap: 10px; }
 .lima-update-icon {
-  flex: none; width: 28px; height: 28px; border-radius: 8px; background: var(--lima-select);
-  box-shadow: inset 0 0 0 1px var(--lima-line);
+  flex: none; width: 28px; height: 28px; border-radius: var(--lima-radius); background: var(--lima-accent-fill);
+  box-shadow: inset 0 0 0 1px var(--lima-border);
   -moz-context-properties: none;
 }
 .lima-update-icon::after {
-  content: ""; display: block; width: 14px; height: 14px; margin: 7px; background: var(--lima-ink);
+  content: ""; display: block; width: 14px; height: 14px; margin: 7px; background: var(--lima-fg);
   mask: url("resource://lima-ui/icons/download.svg") center / contain no-repeat;
 }
 .lima-update-card[data-critical] .lima-update-icon::after { mask-image: url("resource://lima-ui/icons/warning.svg"); }
 .lima-update-copy { flex: 1; min-width: 0; display: grid; gap: 2px; }
-.lima-update-copy > strong { font-size: 13px; font-weight: 600; }
-.lima-update-copy > span { color: var(--lima-ink-2); }
+.lima-update-copy > strong { font-size: var(--lima-text-md); font-weight: 600; }
+.lima-update-copy > span { color: var(--lima-secondary); }
 .lima-update-close {
   appearance: none; flex: none; width: 22px; height: 22px; margin: -4px -4px 0 0; padding: 0;
-  border: 0; border-radius: 6px; background: transparent; color: var(--lima-ink-3); font: 16px/1 system-ui;
+  border: 0; border-radius: var(--lima-radius-inner); background: transparent; color: var(--lima-muted); font: var(--lima-text-lg)/1 system-ui;
 }
-.lima-update-close:hover { background: var(--lima-hover); color: var(--lima-ink); }
+.lima-update-close:hover { background: var(--lima-state-hover); color: var(--lima-fg); }
 .lima-update-actions { display: flex; justify-content: flex-end; gap: 6px; }
 .lima-update-actions > button {
-  appearance: none; height: 28px; padding: 0 12px; border-radius: 8px; font: 500 12px/1 -apple-system, sans-serif;
-  border: 1px solid var(--lima-line); background: var(--lima-bg); color: var(--lima-ink);
+  appearance: none; height: 28px; padding: 0 12px; border-radius: var(--lima-radius); font: 500 var(--lima-text-sm)/1 -apple-system, sans-serif;
+  border: 1px solid var(--lima-border); background: var(--lima-bg); color: var(--lima-fg);
 }
-.lima-update-actions > button:hover { background: var(--lima-hover); }
+.lima-update-actions > button:hover { background: var(--lima-state-hover); }
 .lima-update-actions > .lima-update-primary { background: var(--lima-accent); border-color: var(--lima-accent); color: var(--lima-accent-contrast); }
 .lima-update-actions > .lima-update-primary:hover { filter: brightness(1.08); background: var(--lima-accent); }
 .lima-update-actions > button:disabled { opacity: .6; }
@@ -1421,7 +1417,7 @@
 #tab-preview-panel .lima-tab-preview-meta {
   margin-block-start: 2px;
   color: var(--lima-muted, GrayText);
-  font: var(--lima-text-section, 11px)/1.3 var(--lima-font, system-ui);
+  font: var(--lima-text-section)/1.3 var(--lima-font, system-ui);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1456,8 +1452,8 @@
 /* Lima Search as the address bar: where Enter opens the page. */
 #lima-search-where {
   appearance: none; flex: none; display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 9px;
-  border: 1px solid var(--lima-border); border-radius: 999px; background: var(--lima-surface); color: var(--lima-ink-2);
-  font: 600 11px/1 var(--lima-font, system-ui); cursor: pointer; white-space: nowrap;
+  border: 1px solid var(--lima-border); border-radius: var(--lima-radius-pill); background: var(--lima-surface); color: var(--lima-secondary);
+  font: 600 var(--lima-text-xs)/1 var(--lima-font, system-ui); cursor: pointer; white-space: nowrap;
 }
 #lima-search-where:hover { background: var(--lima-elevated); color: var(--lima-fg); }
 #lima-search-where[data-mode="here"] { color: var(--lima-fg); }
@@ -1468,33 +1464,33 @@
 #lima-dock .lima-music-bar > .lima-music-dj { width: 24px; height: 24px; margin: 0; flex: none; }
 #lima-dock .lima-music-bar > .lima-music-dj[hidden] { display: none; }
 #lima-dock .lima-music-bar > .lima-music-dj img { width: 18px; height: 18px; }
-#lima-dock #lima-music .lima-music-btn[aria-expanded="true"] { background: var(--lima-hover); }
+#lima-dock #lima-music .lima-music-btn[aria-expanded="true"] { background: var(--lima-state-hover); }
 /* The sound popover: what's playing, the volume and the output, in one
    card floating above the dock (#lima-dock-float). */
 .lima-volume-pop {
   display: grid; gap: 6px; padding: 9px 9px 7px; transform-origin: 50% 100%;
-  border: 1px solid var(--lima-hairline, var(--lima-line)); border-radius: var(--lima-radius-sheet, 12px);
-  background: var(--lima-toast-bg, var(--lima-bg)); color: var(--lima-ink); box-shadow: var(--lima-sheet-shadow);
+  border: 1px solid var(--lima-hairline, var(--lima-border)); border-radius: var(--lima-radius-sheet);
+  background: var(--lima-toast-bg, var(--lima-bg)); color: var(--lima-fg); box-shadow: var(--lima-sheet-shadow);
 }
 .lima-volume-pop[hidden] { display: none; }
 .lima-sound-now { display: flex; align-items: center; gap: 7px; min-inline-size: 0; font-weight: 600; }
-.lima-sound-now > .lima-glyph { flex: none; width: 13px; height: 13px; background: var(--lima-ink-2); mask: center / contain no-repeat; }
+.lima-sound-now > .lima-glyph { flex: none; width: 13px; height: 13px; background: var(--lima-secondary); mask: center / contain no-repeat; }
 .lima-sound-title { flex: 1; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lima-volume-row { display: flex; align-items: center; gap: 7px; }
-.lima-sound-label { margin: 2px 0 0; font-size: 11px; color: var(--lima-ink-2); }
-.lima-sound-outputs { display: grid; gap: 1px; max-block-size: 30vh; overflow: auto; color: var(--lima-ink-2); font-size: 11px; }
+.lima-sound-label { margin: 2px 0 0; font-size: var(--lima-text-xs); color: var(--lima-secondary); }
+.lima-sound-outputs { display: grid; gap: 1px; max-block-size: 30vh; overflow: auto; color: var(--lima-secondary); font-size: var(--lima-text-xs); }
 #lima-dock .lima-sound-outputs button { gap: 7px; padding: 4px 6px; }
 #lima-dock .lima-sound-outputs button > span { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #lima-dock .lima-sound-outputs button > .lima-glyph { flex: none; width: 12px; height: 12px; background: currentColor; mask: center / contain no-repeat; visibility: hidden; }
-#lima-dock .lima-sound-outputs button[aria-pressed="true"] { color: var(--lima-ink); font-weight: 600; }
+#lima-dock .lima-sound-outputs button[aria-pressed="true"] { color: var(--lima-fg); font-weight: 600; }
 #lima-dock .lima-sound-outputs button[aria-pressed="true"] > .lima-glyph { visibility: visible; }
-#lima-dock .lima-sound-outputs button:hover { background: var(--lima-state-hover, var(--lima-hover)); }
+#lima-dock .lima-sound-outputs button:hover { background: var(--lima-state-hover, var(--lima-state-hover)); }
 #lima-dock .lima-volume-pop .lima-volume-speaker { flex: none; }
 #lima-dock .lima-volume-pop .lima-volume-speaker .lima-glyph { width: 13px; height: 13px; }
-#lima-dock .lima-volume-pop input[type="range"] { flex: 1; min-inline-size: 0; margin: 0; appearance: none; height: 4px; background: var(--lima-line); border-radius: 4px; }
-#lima-dock .lima-volume-pop input[type="range"]::-moz-range-thumb { width: 9px; height: 9px; border: 1px solid var(--lima-bg); border-radius: 100%; background: var(--lima-fg); }
-#lima-dock .lima-volume-pop input[type="range"]::-moz-range-progress { height: 4px; background: var(--lima-ink-3); border-radius: 4px; }
-.lima-volume-value { min-inline-size: 30px; text-align: end; font-size: 10.5px; color: var(--lima-ink-2); font-variant-numeric: tabular-nums; }
+#lima-dock .lima-volume-pop input[type="range"] { flex: 1; min-inline-size: 0; margin: 0; appearance: none; height: 4px; background: var(--lima-border); border-radius: 4px; }
+#lima-dock .lima-volume-pop input[type="range"]::-moz-range-thumb { width: 9px; height: 9px; border: 1px solid var(--lima-bg); border-radius: 50%; background: var(--lima-fg); }
+#lima-dock .lima-volume-pop input[type="range"]::-moz-range-progress { height: 4px; background: var(--lima-muted); border-radius: 4px; }
+.lima-volume-value { min-inline-size: 30px; text-align: end; font-size: var(--lima-text-xs); color: var(--lima-secondary); font-variant-numeric: tabular-nums; }
 #lima-dock .lima-volume-pop .lima-music-btn { width: 22px; height: 22px; }
 
 /* The archive confirmation, compact: name, one line, two buttons. The folder
@@ -1521,10 +1517,10 @@
 /* MARK: Copied link (⇧⌘C): a card under the address bar. */
 #lima-copied {
   position: fixed; top: 52px; left: 50%; z-index: 20; display: flex; align-items: center; gap: 10px;
-  max-width: min(520px, calc(100vw - 40px)); padding: 9px 10px 9px 12px; border: 1px solid var(--lima-line-strong);
-  border-radius: 12px; background: var(--lima-panel); color: var(--lima-ink); box-shadow: 0 10px 30px rgb(0 0 0 / .16);
-  font: 500 12.5px/1.35 -apple-system, system-ui, sans-serif;
-  opacity: 0; transform: translate(-50%, -6px) scale(.97); transition: opacity 160ms ease, transform 220ms cubic-bezier(.16, 1, .3, 1);
+  max-width: min(520px, calc(100vw - 40px)); padding: 9px 10px 9px 12px; border: 1px solid var(--lima-border);
+  border-radius: var(--lima-radius-sheet); background: var(--lima-sidebar); color: var(--lima-fg); box-shadow: 0 10px 30px rgb(0 0 0 / .16);
+  font: 500 var(--lima-text-sm)/1.35 -apple-system, system-ui, sans-serif;
+  opacity: 0; transform: translate(-50%, -6px) scale(.97); transition: opacity var(--lima-duration-base) var(--lima-ease), transform var(--lima-duration-slow) var(--lima-ease);
 }
 #lima-copied[hidden] { display: none; }
 #lima-copied[data-open] { opacity: 1; transform: translate(-50%, 0) scale(1); }
@@ -1533,45 +1529,45 @@
   content: ""; position: absolute; left: 6px; top: 4px; width: 5px; height: 9px; border: solid var(--lima-accent-contrast);
   border-width: 0 2px 2px 0; transform: rotate(45deg) scale(0); transform-origin: 60% 60%;
 }
-#lima-copied[data-open] .lima-copied-check::after { animation: lima-copied-tick 260ms 80ms cubic-bezier(.16, 1, .3, 1) forwards; }
+#lima-copied[data-open] .lima-copied-check::after { animation: lima-copied-tick var(--lima-duration-slow) 80ms var(--lima-ease) forwards; }
 @keyframes lima-copied-tick { to { transform: rotate(45deg) scale(1); } }
 .lima-copied-text { display: grid; gap: 1px; min-width: 0; flex: 1; }
 .lima-copied-title { font-weight: 650; }
-.lima-copied-site { display: flex; align-items: center; gap: 5px; min-width: 0; color: var(--lima-ink-2); }
+.lima-copied-site { display: flex; align-items: center; gap: 5px; min-width: 0; color: var(--lima-secondary); }
 .lima-copied-link { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .lima-copied-icon { width: 14px; height: 14px; flex: none; border-radius: 3px; }
 .lima-copied-actions { display: flex; gap: 6px; flex: none; }
 .lima-copied-button {
-  appearance: none; border: 1px solid var(--lima-line); border-radius: 7px; background: var(--lima-bg); color: var(--lima-ink);
-  padding: 4px 8px; font: inherit; font-size: 11.5px; cursor: default;
+  appearance: none; border: 1px solid var(--lima-border); border-radius: var(--lima-radius); background: var(--lima-bg); color: var(--lima-fg);
+  padding: 4px 8px; font: inherit; font-size: var(--lima-text-sm); cursor: default;
 }
-.lima-copied-button:hover { background: var(--lima-hover); }
+.lima-copied-button:hover { background: var(--lima-state-hover); }
 .lima-copied-button[hidden] { display: none; }
 @media (prefers-reduced-motion: reduce) { #lima-copied { transition: none; } #lima-copied[data-open] .lima-copied-check::after { animation: none; transform: rotate(45deg); } }
 
 /* MARK: Quick emoji (tap ⌘ twice). */
 #lima-emoji {
   position: fixed; top: 64px; left: 50%; z-index: 30; display: grid; grid-template-rows: auto 1fr auto; gap: 6px;
-  width: 352px; height: 340px; padding: 10px; border: 1px solid var(--lima-line-strong); border-radius: 14px;
-  background: var(--lima-panel); color: var(--lima-ink); box-shadow: 0 18px 48px rgb(0 0 0 / .2);
-  font: 12px/1.3 -apple-system, system-ui, sans-serif;
-  opacity: 0; transform: translate(-50%, -6px) scale(.97); transition: opacity 140ms ease, transform 200ms cubic-bezier(.16, 1, .3, 1);
+  width: 352px; height: 340px; padding: 10px; border: 1px solid var(--lima-border); border-radius: var(--lima-panel-radius);
+  background: var(--lima-sidebar); color: var(--lima-fg); box-shadow: 0 18px 48px rgb(0 0 0 / .2);
+  font: var(--lima-text-sm)/1.3 -apple-system, system-ui, sans-serif;
+  opacity: 0; transform: translate(-50%, -6px) scale(.97); transition: opacity var(--lima-duration-fast) var(--lima-ease), transform var(--lima-duration-slow) var(--lima-ease);
 }
 #lima-emoji[hidden] { display: none; }
 #lima-emoji[data-open] { opacity: 1; transform: translate(-50%, 0) scale(1); }
 .lima-emoji-search {
-  appearance: none; height: 30px; padding: 0 10px; border: 1px solid var(--lima-line); border-radius: 8px;
-  background: var(--lima-bg); color: inherit; font: inherit; font-size: 13px; outline: none;
+  appearance: none; height: 30px; padding: 0 10px; border: 1px solid var(--lima-border); border-radius: var(--lima-radius);
+  background: var(--lima-bg); color: inherit; font: inherit; font-size: var(--lima-text-md); outline: none;
 }
-.lima-emoji-search:focus { border-color: color-mix(in srgb, var(--lima-ink) 30%, var(--lima-line)); }
+.lima-emoji-search:focus { border-color: color-mix(in srgb, var(--lima-fg) 30%, var(--lima-border)); }
 .lima-emoji-grid { display: grid; grid-template-columns: repeat(9, 1fr); align-content: start; overflow-y: auto; min-height: 0; scrollbar-width: thin; }
-.lima-emoji-group { grid-column: 1 / -1; padding: 8px 2px 3px; font-size: 10.5px; font-weight: 600; letter-spacing: .03em; text-transform: uppercase; color: var(--lima-ink-2); }
+.lima-emoji-group { grid-column: 1 / -1; padding: 8px 2px 3px; font-size: var(--lima-text-xs); font-weight: 600; letter-spacing: .03em; text-transform: uppercase; color: var(--lima-secondary); }
 .lima-emoji-cell {
-  appearance: none; display: grid; place-items: center; height: 34px; padding: 0; border: 0; border-radius: 7px;
-  background: transparent; font-size: 21px; line-height: 1; cursor: default;
+  appearance: none; display: grid; place-items: center; height: 34px; padding: 0; border: 0; border-radius: var(--lima-radius);
+  background: transparent; font-size: var(--lima-text-2xl); line-height: 1; cursor: default;
 }
-.lima-emoji-cell[aria-selected] { background: var(--lima-hover); }
-.lima-emoji-hint { min-height: 15px; padding: 0 2px; color: var(--lima-ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lima-emoji-cell[aria-selected] { background: var(--lima-state-hover); }
+.lima-emoji-hint { min-height: 15px; padding: 0 2px; color: var(--lima-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 @media (prefers-reduced-motion: reduce) { #lima-emoji { transition: none; } }
 
 /* MARK: Pinned sites (Essentials): compact 38-point tiles in one row, their
@@ -1585,14 +1581,14 @@
 :root[lima-window] .tabbrowser-tab[zen-essential="true"] {
   --tab-min-height: 38px;
   min-height: 38px !important;
-  & .tab-background { border-radius: 9px !important; box-shadow: none !important; outline: none !important; }
+  & .tab-background { border-radius: var(--lima-radius) !important; box-shadow: none !important; outline: none !important; }
   &:not([visuallyselected], [multiselected="true"]) .tab-background { background: transparent !important; }
-  &:not([visuallyselected], [multiselected="true"]):hover .tab-background { background: var(--lima-hover) !important; }
+  &:not([visuallyselected], [multiselected="true"]):hover .tab-background { background: var(--lima-state-hover) !important; }
   &:is([visuallyselected], [multiselected="true"]) .tab-background {
-    background: color-mix(in srgb, var(--lima-ink) 7%, transparent) !important; border: 0 !important;
+    background: color-mix(in srgb, var(--lima-fg) 7%, transparent) !important; border: 0 !important;
   }
   &[visuallyselected] .tab-stack::after {
-    content: ""; position: absolute; inset-inline: 30%; bottom: 1px; height: 2px; border-radius: 2px; background: var(--lima-ink-2);
+    content: ""; position: absolute; inset-inline: 30%; bottom: 1px; height: 2px; border-radius: 2px; background: var(--lima-secondary);
   }
   & .tab-icon-image, & .tab-icon-stack { width: 18px !important; height: 18px !important; }
 }
@@ -1602,7 +1598,7 @@
    read on it, and fade between colours over 180 ms. A tab switch shows the
    tab's colour at once. Private windows keep Zen's look. */
 :root[lima-window]:not([lima-mini]) #zen-appcontent-navbar-wrapper {
-  transition: background-color var(--lima-motion-move, 180ms) var(--lima-ease, ease), color var(--lima-motion-move, 180ms) var(--lima-ease, ease);
+  transition: background-color var(--lima-motion-move) var(--lima-ease), color var(--lima-motion-move) var(--lima-ease);
 }
 :root[lima-window][lima-tint-instant] #zen-appcontent-navbar-wrapper { transition: none !important; }
 @media (prefers-reduced-motion: reduce) {
@@ -1629,7 +1625,7 @@
 /* The address field sits on the tint as a translucent field. */
 :root[lima-window][lima-tint]:not([zen-private-window="true"]) #urlbar:not([open]) #urlbar-background {
   background: var(--lima-tint-field) !important; border: 0 !important; box-shadow: none !important; backdrop-filter: none !important;
-  transition: background-color var(--lima-motion-move, 180ms) var(--lima-ease, ease);
+  transition: background-color var(--lima-motion-move) var(--lima-ease);
 }
 :root[lima-window][lima-tint]:not([zen-private-window="true"]) #urlbar:not([open]):hover #urlbar-background { background: var(--lima-tint-field-hover) !important; }
 :root[lima-window][lima-tint]:not([zen-private-window="true"]) #nav-bar toolbarbutton:hover > :is(.toolbarbutton-icon, .toolbarbutton-badge-stack) { background: var(--lima-tint-field) !important; }
@@ -1658,22 +1654,22 @@
 
 /* Clipboard history in Search: type filters, previews. */
 #lima-search-scope-hint .lima-s-hint-scope[aria-pressed="true"] { background: color-mix(in srgb, var(--lima-accent) 14%, transparent); border-color: transparent; }
-#lima-search-scope-hint .lima-s-hint-scope[aria-pressed="false"] { background: transparent; border-color: var(--lima-line); }
+#lima-search-scope-hint .lima-s-hint-scope[aria-pressed="false"] { background: transparent; border-color: var(--lima-border); }
 .lima-s-icon[data-kind="clip"] .lima-s-favicon { width: 24px; height: 24px; border-radius: 4px; object-fit: cover; }
-.lima-s-clip-preview { margin: 8px 10px; max-height: 240px; overflow: auto; border-radius: 10px; background: var(--lima-surface, var(--lima-hover)); }
-.lima-s-clip-text { margin: 0; padding: 10px 12px; font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+.lima-s-clip-preview { margin: 8px 10px; max-height: 240px; overflow: auto; border-radius: var(--lima-radius-sheet); background: var(--lima-surface, var(--lima-state-hover)); }
+.lima-s-clip-text { margin: 0; padding: 10px 12px; font: var(--lima-text-sm)/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
 .lima-s-clip-image { display: block; max-width: 100%; max-height: 240px; margin: 0 auto; }
 /* Teach Lima: the recording control in the toolbar. */
 #lima-teach {
-  display: flex; align-items: center; gap: 8px; height: 26px; margin-inline: 6px; padding: 0 4px 0 10px; border-radius: 999px;
-  background: color-mix(in srgb, var(--lima-error) 12%, var(--lima-bg)); color: var(--lima-ink); font: 500 12px/1 -apple-system, sans-serif; white-space: nowrap;
+  display: flex; align-items: center; gap: 8px; height: 26px; margin-inline: 6px; padding: 0 4px 0 10px; border-radius: var(--lima-radius-pill);
+  background: color-mix(in srgb, var(--lima-error) 12%, var(--lima-bg)); color: var(--lima-fg); font: 500 var(--lima-text-sm)/1 -apple-system, sans-serif; white-space: nowrap;
 }
 #lima-teach strong { font-weight: 650; }
-.lima-teach-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--lima-error); animation: lima-teach-pulse 1.4s ease-in-out infinite; }
+.lima-teach-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--lima-error); animation: lima-teach-pulse 1.4s var(--lima-ease) infinite; }
 @keyframes lima-teach-pulse { 50% { opacity: .35; } }
-.lima-teach-clock, .lima-teach-count { color: var(--lima-ink-2); font-variant-numeric: tabular-nums; }
-#lima-teach button { appearance: none; height: 20px; padding: 0 9px; border: 0; border-radius: 999px; background: var(--lima-ink); color: var(--lima-bg); font: 600 11.5px/1 -apple-system, sans-serif; }
-#lima-teach button.ghost { background: transparent; color: var(--lima-ink-2); }
+.lima-teach-clock, .lima-teach-count { color: var(--lima-secondary); font-variant-numeric: tabular-nums; }
+#lima-teach button { appearance: none; height: 20px; padding: 0 9px; border: 0; border-radius: var(--lima-radius-pill); background: var(--lima-fg); color: var(--lima-bg); font: 600 var(--lima-text-sm)/1 -apple-system, sans-serif; }
+#lima-teach button.ghost { background: transparent; color: var(--lima-secondary); }
 @media (prefers-reduced-motion: reduce) { .lima-teach-dot { animation: none; } }
 /* Browsing Rewind, left of Back: Back's own arrow with one more chevron. An
    ordinary toolbar icon, so its size, colour and hover are always Back's. */
@@ -1681,11 +1677,11 @@
 
 /* Rewind this tab: a filmstrip timeline under the ⏪ button. */
 #lima-rewind-panel { --panel-padding: 0; --arrowpanel-padding: 0; }
-#lima-rewind-panel .rw-panel { width: min(620px, 92vw); padding: 14px 0 6px; color: var(--arrowpanel-color, CanvasText); font: menu; font-size: 13px; }
+#lima-rewind-panel .rw-panel { width: min(620px, 92vw); padding: 14px 0 6px; color: var(--arrowpanel-color, CanvasText); font: menu; font-size: var(--lima-text-md); }
 #lima-rewind-panel .rw-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 0 16px 10px; }
-#lima-rewind-panel .rw-head strong { display: block; font-size: 14px; font-weight: 650; }
-#lima-rewind-panel .rw-sub { display: block; margin-top: 2px; font-size: 12px; opacity: .62; }
-#lima-rewind-panel .rw-link { appearance: none; border: 0; background: none; color: inherit; font: inherit; font-size: 12px; font-weight: 600; padding: 4px 8px; border-radius: 7px; opacity: .75; cursor: pointer; }
+#lima-rewind-panel .rw-head strong { display: block; font-size: var(--lima-text-lg); font-weight: 650; }
+#lima-rewind-panel .rw-sub { display: block; margin-top: 2px; font-size: var(--lima-text-sm); opacity: .62; }
+#lima-rewind-panel .rw-link { appearance: none; border: 0; background: none; color: inherit; font: inherit; font-size: var(--lima-text-sm); font-weight: 600; padding: 4px 8px; border-radius: var(--lima-radius); opacity: .75; cursor: pointer; }
 #lima-rewind-panel .rw-link:hover { opacity: 1; background: color-mix(in srgb, currentColor 9%, transparent); }
 #lima-rewind-panel .rw-strip {
   position: relative; display: flex; gap: 12px; overflow-x: auto; overflow-y: hidden; padding: 6px 16px 12px;
@@ -1703,17 +1699,17 @@
 #lima-rewind-panel .rw-stop {
   appearance: none; display: grid; justify-items: start; gap: 0; width: 150px; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer;
 }
-#lima-rewind-panel .rw-frame { position: relative; width: 150px; height: 88px; border-radius: 10px; overflow: hidden;
+#lima-rewind-panel .rw-frame { position: relative; width: 150px; height: 88px; border-radius: var(--lima-radius-sheet); overflow: hidden;
   box-shadow: 0 0 0 1px color-mix(in srgb, currentColor 14%, transparent), 0 6px 16px -8px rgb(0 0 0 / .35);
-  transition: transform .16s cubic-bezier(.2,.8,.2,1), box-shadow .16s; }
+  transition: transform var(--lima-duration-base) var(--lima-ease), box-shadow var(--lima-duration-base); }
 #lima-rewind-panel .rw-thumb { display: block; width: 100%; height: 100%; object-fit: cover; object-position: top; }
 #lima-rewind-panel .rw-blank { display: grid; place-items: center; background: linear-gradient(135deg, hsl(var(--rw-hue) 62% 62%), hsl(calc(var(--rw-hue) + 40) 58% 44%)); }
-#lima-rewind-panel .rw-blank span { font-size: 30px; font-weight: 700; color: rgb(255 255 255 / .92); text-shadow: 0 1px 6px rgb(0 0 0 / .2); }
-#lima-rewind-panel .rw-now { position: absolute; top: 6px; left: 6px; padding: 1px 7px; border-radius: 999px; background: AccentColor; color: AccentColorText; font-size: 10.5px; font-weight: 700; letter-spacing: .02em; }
+#lima-rewind-panel .rw-blank span { font-size: var(--lima-text-title); font-weight: 700; color: rgb(255 255 255 / .92); text-shadow: 0 1px 6px rgb(0 0 0 / .2); }
+#lima-rewind-panel .rw-now { position: absolute; top: 6px; left: 6px; padding: 1px 7px; border-radius: var(--lima-radius-pill); background: AccentColor; color: AccentColorText; font-size: var(--lima-text-xs); font-weight: 700; letter-spacing: .02em; }
 #lima-rewind-panel .rw-dot { position: relative; z-index: 1; width: 10px; height: 10px; margin: 8px 0 7px 70px; border-radius: 50%;
   background: var(--arrowpanel-background, Canvas); box-shadow: 0 0 0 2px color-mix(in srgb, currentColor 40%, transparent); }
 #lima-rewind-panel .rw-title { width: 100%; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-#lima-rewind-panel .rw-meta { width: 100%; margin-top: 1px; font-size: 11.5px; opacity: .6; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#lima-rewind-panel .rw-meta { width: 100%; margin-top: 1px; font-size: var(--lima-text-sm); opacity: .6; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #lima-rewind-panel .rw-stop[data-current] .rw-frame { box-shadow: 0 0 0 2px AccentColor, 0 8px 20px -8px rgb(0 0 0 / .4); }
 #lima-rewind-panel .rw-stop[data-current] .rw-dot { background: AccentColor; box-shadow: 0 0 0 3px color-mix(in srgb, AccentColor 30%, transparent); }
 #lima-rewind-panel .rw-stop[data-forward] { opacity: .55; }
@@ -1745,10 +1741,10 @@
 :root[lima-window] #zen-sidebar-foot-buttons > #zen-create-new-button,
 :root[lima-window] #vertical-tabs-newtab-button { display: none !important; }
 :root[lima-window][zen-sidebar-expanded="true"] #tabs-newtab-button {
-  min-block-size: var(--lima-row) !important; max-height: none !important; border-radius: var(--lima-radius-row) !important;
-  color: var(--lima-ink-3) !important; font: var(--lima-text-label) var(--lima-font) !important;
+  min-block-size: var(--lima-tab-height, 28px) !important; max-height: none !important; border-radius: var(--lima-radius-row) !important;
+  color: var(--lima-muted) !important; font: var(--lima-text-label) var(--lima-font) !important;
   & .toolbarbutton-icon { opacity: .8; }
-  &:hover { background: var(--lima-state-hover) !important; color: var(--lima-ink) !important; }
+  &:hover { background: var(--lima-state-hover) !important; color: var(--lima-fg) !important; }
   &:active { background: var(--lima-state-pressed) !important; }
 }
 
@@ -1757,7 +1753,7 @@
    never hold saved tabs; split views are groups too, and keep their own look. */
 :root[lima-window] .zen-workspace-normal-tabs-section tab-group:not([split-view-group]) {
   & > .tab-group-label-container {
-    display: flex; flex-direction: row; align-items: center; min-block-size: 26px; height: 26px; margin: 4px 0 0 !important; padding: 0 8px !important; border-radius: 8px;
+    display: flex; flex-direction: row; align-items: center; min-block-size: 26px; height: 26px; margin: 4px 0 0 !important; padding: 0 8px !important; border-radius: var(--lima-radius);
     background: none !important; cursor: default;
     &::before { content: none; }
     &::after {
@@ -1766,12 +1762,12 @@
       width: var(--lima-row-chevron) !important; height: var(--lima-row-chevron) !important; border-radius: 0 !important;
       border: solid var(--lima-row-chevron-ink); border-width: 0 1.5px 1.5px 0; transform: translateY(-2px) rotate(45deg); pointer-events: none;
     }
-    &:hover { background: var(--lima-hover) !important; }
+    &:hover { background: var(--lima-state-hover) !important; }
   }
   & .tab-group-label {
     min-width: 0; margin: 0; padding: 0; border: 0; background: none !important; box-shadow: none !important; outline: 0;
-    color: var(--lima-ink-2, currentColor) !important; font-size: 11px !important; font-weight: 500; line-height: 18px !important; text-align: start;
-    &:focus-visible { outline: 2px solid var(--lima-ink, currentColor); outline-offset: 2px; border-radius: 4px; }
+    color: var(--lima-secondary, currentColor) !important; font-size: var(--lima-text-xs) !important; font-weight: 500; line-height: 18px !important; text-align: start;
+    &:focus-visible { outline: 2px solid var(--lima-fg, currentColor); outline-offset: 2px; border-radius: 4px; }
   }
   &[collapsed] > .tab-group-label-container::after { transform: rotate(-45deg); }
   & .tab-group-line { display: none; }
@@ -1781,15 +1777,15 @@
 :root[lima-window]:not([zen-sidebar-expanded="true"]) .zen-workspace-normal-tabs-section tab-group:not([split-view-group]) > .tab-group-label-container { display: none; }
 
 /* ⌘K → Show Site Settings: the permission it was opened for. */
-.permission-popup-permission-item[lima-focus] { outline: 2px solid var(--lima-focus-ring, var(--lima-signal)); outline-offset: -2px; border-radius: var(--lima-radius-row, 8px); }
+.permission-popup-permission-item[lima-focus] { outline: 2px solid var(--lima-focus-ring, var(--lima-signal)); outline-offset: -2px; border-radius: var(--lima-radius-row); }
 
 /* Reload turns once; a hard reload (⌘⇧R) shows two arrows and turns twice as fast (LimaReloadSpin). */
 #stop-reload-button[lima-spin] > #reload-button { display: flex !important; }
 #stop-reload-button[lima-spin] > #stop-button { display: none !important; }
 #stop-reload-button[lima-spin="hard"] > #reload-button { list-style-image: url("resource://lima-ui/marks/reload-double.svg") !important; }
 @media (prefers-reduced-motion: no-preference) {
-  #stop-reload-button[lima-spin="soft"] > #reload-button > .toolbarbutton-icon { animation: lima-reload-turn 560ms cubic-bezier(.2, .7, .2, 1); }
-  #stop-reload-button[lima-spin="hard"] > #reload-button > .toolbarbutton-icon { animation: lima-reload-turn 280ms linear 2; }
+  #stop-reload-button[lima-spin="soft"] > #reload-button > .toolbarbutton-icon { animation: lima-reload-turn var(--lima-duration-spring) var(--lima-ease); }
+  #stop-reload-button[lima-spin="hard"] > #reload-button > .toolbarbutton-icon { animation: lima-reload-turn var(--lima-duration-slow) linear 2; }
 }
 @keyframes lima-reload-turn { from { rotate: 0deg; } to { rotate: 360deg; } }
 
@@ -1826,7 +1822,7 @@
   border-radius: var(--lima-radius-sheet) !important;
   box-shadow: var(--lima-sheet-shadow);
   color: var(--lima-fg);
-  font: 13px/1.4 var(--lima-font);
+  font: var(--lima-text-md)/1.4 var(--lima-font);
 }
 :root[lima-window] :is(#notification-popup, #permission-popup, #identity-popup, #protections-popup, #zen-unified-site-data-panel, #downloadsPanel, #appMenu-popup) {
   --arrowpanel-background: var(--lima-toast-bg, var(--lima-bg));
@@ -1846,7 +1842,7 @@
   --panel-separator-color: var(--lima-hairline);
   --zen-colors-border: var(--lima-hairline);
 }
-:root[lima-window] #notification-popup popupnotification { font: 13px/1.4 var(--lima-font); }
+:root[lima-window] #notification-popup popupnotification { font: var(--lima-text-md)/1.4 var(--lima-font); }
 :root[lima-window] #notification-popup .popup-notification-description { font-weight: 600; color: var(--lima-fg); }
 :root[lima-window] #notification-popup :is(.popup-notification-primary-button, .popup-notification-secondary-button) {
   border-radius: var(--lima-radius) !important; min-height: 28px; font-weight: 600;
@@ -1856,14 +1852,14 @@
    access, resetting camera permissions): Lima's type, ink buttons and
    corners instead of Firefox's. */
 #commonDialogWindow {
-  font: 13px/1.45 -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  font: var(--lima-text-md)/1.45 -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
   background: light-dark(#ffffff, #26282b);
   color: light-dark(#222428, #ecedef);
 }
-#commonDialogWindow #infoTitle { font-size: 14px; font-weight: 600; }
+#commonDialogWindow #infoTitle { font-size: var(--lima-text-lg); font-weight: 600; }
 #commonDialogWindow #infoBody { color: light-dark(#4f545c, #b4b8bf); }
 #commonDialogWindow dialog::part(dialog-button), #commonDialogWindow dialog button {
-  appearance: none; min-height: 28px; padding: 0 14px; border: 0; border-radius: 8px;
+  appearance: none; min-height: 28px; padding: 0 14px; border: 0; border-radius: var(--lima-radius);
   background: light-dark(#eceef1, #313338); color: light-dark(#222428, #ecedef); font-weight: 600;
 }
 #commonDialogWindow dialog::part(dialog-button):hover { background: light-dark(#e1e4e8, #3a3d42); }
@@ -1880,7 +1876,7 @@
 :root[lima-window] .tabbrowser-tab[zen-essential="true"] .tab-content[lima-badge] { position: relative; }
 :root[lima-window] .tabbrowser-tab[zen-essential="true"] .tab-content[lima-badge]::after {
   content: attr(lima-badge); position: absolute; top: 2px; inset-inline-end: 2px; min-width: 14px; height: 14px; padding: 0 3px;
-  box-sizing: border-box; border-radius: 7px; display: grid; place-items: center; pointer-events: none;
+  box-sizing: border-box; border-radius: var(--lima-radius); display: grid; place-items: center; pointer-events: none;
   font: 650 9px/14px var(--lima-font, -apple-system, sans-serif); font-variant-numeric: tabular-nums; text-align: center;
   /* Quiet, the same neutral pill for mail and meetings: a count to glance
      at, not a call to switch tabs. */
@@ -1913,20 +1909,20 @@
 /* MARK: Recipes announce themselves (LimaRecipes): a small "Recipe" chip
    among the page actions that pulses once in lime when it appears. */
 #lima-recipe-chip {
-  gap: 4px; padding-inline: 6px 8px !important; border-radius: 999px; width: auto !important; min-width: max-content; margin-inline-end: 4px;
-  border: 1px solid var(--lima-hairline); color: var(--lima-ink-2);
+  gap: 4px; padding-inline: 6px 8px !important; border-radius: var(--lima-radius-pill); width: auto !important; min-width: max-content; margin-inline-end: 4px;
+  border: 1px solid var(--lima-hairline); color: var(--lima-secondary);
 }
-#lima-recipe-chip:hover { color: var(--lima-ink); background: var(--lima-state-hover); }
+#lima-recipe-chip:hover { color: var(--lima-fg); background: var(--lima-state-hover); }
 #lima-recipe-chip > .urlbar-icon {
   list-style-image: url("resource://lima-ui/icons/recipe.svg");
   -moz-context-properties: stroke; stroke: currentColor; width: 14px; height: 14px;
 }
-.lima-recipe-chip-label { margin: 0; font: 600 11px/1 var(--lima-font); }
+.lima-recipe-chip-label { margin: 0; font: 600 var(--lima-text-xs)/1 var(--lima-font); }
 #lima-recipe-chip[lima-announce] { animation: lima-recipe-announce 900ms var(--lima-ease) 1; }
 @keyframes lima-recipe-announce {
-  0% { background-color: transparent; border-color: var(--lima-hairline); color: var(--lima-ink-2); }
+  0% { background-color: transparent; border-color: var(--lima-hairline); color: var(--lima-secondary); }
   35% { background-color: var(--lima-signal-fill); border-color: var(--lima-signal); color: var(--lima-signal-ink); }
-  100% { background-color: transparent; border-color: var(--lima-hairline); color: var(--lima-ink-2); }
+  100% { background-color: transparent; border-color: var(--lima-hairline); color: var(--lima-secondary); }
 }
 @media (prefers-reduced-motion: reduce) {
   #lima-recipe-chip[lima-announce] { animation: none; background-color: var(--lima-signal-fill); }
@@ -1934,11 +1930,11 @@
 /* A highlight's card: the passage, your note, colour swatches. */
 .lima-highlight-quote {
   margin: 6px 0; padding: 2px 0 2px 10px; border-inline-start: 3px solid var(--lima-signal);
-  color: var(--lima-fg); font-size: 12px; line-height: 1.45; max-height: 9em; overflow: auto;
+  color: var(--lima-fg); font-size: var(--lima-text-sm); line-height: 1.45; max-height: 9em; overflow: auto;
 }
 .lima-highlight-note {
-  width: 100%; box-sizing: border-box; resize: vertical; min-height: 54px; font: inherit; font-size: 12px;
-  border: 1px solid var(--lima-border); border-radius: var(--lima-radius, 8px); padding: 6px 8px;
+  width: 100%; box-sizing: border-box; resize: vertical; min-height: 54px; font: inherit; font-size: var(--lima-text-sm);
+  border: 1px solid var(--lima-border); border-radius: var(--lima-radius); padding: 6px 8px;
   background: var(--lima-bg); color: var(--lima-fg);
 }
 .lima-highlight-colors { display: flex; gap: 6px; margin: 8px 0; }
@@ -1987,7 +1983,7 @@
   background: var(--lima-signal-fill) url("resource://lima-ui/icons/lock.svg") center / 16px no-repeat;
   -moz-context-properties: stroke; stroke: var(--lima-signal-ink);
 }
-:root[lima-window] #lima-censor-shield h1 { margin: 4px 0 0; font-size: 15px; font-weight: 600; }
+:root[lima-window] #lima-censor-shield h1 { margin: 4px 0 0; font-size: var(--lima-text-lg); font-weight: 600; }
 :root[lima-window] #lima-censor-shield .lima-censor-detail { margin: 0; color: var(--lima-secondary); }
 :root[lima-window] #lima-censor-shield .lima-censor-body { display: grid; justify-items: center; gap: 6px; inline-size: 100%; }
 :root[lima-window] #lima-censor-shield .lima-censor-entry { display: grid; justify-items: center; gap: 4px; margin-block: 8px 0; }
@@ -2003,7 +1999,7 @@
 :root[lima-window] #lima-censor-shield button {
   appearance: none; block-size: 30px; padding: 0 12px; border: 0; border-radius: var(--lima-radius);
   font: 600 var(--lima-text-label)/1 var(--lima-font); color: var(--lima-fg); background: var(--lima-state-hover);
-  transition: background-color 120ms var(--lima-ease), transform 120ms var(--lima-ease);
+  transition: background-color var(--lima-duration-fast) var(--lima-ease), transform var(--lima-duration-fast) var(--lima-ease);
 }
 :root[lima-window] #lima-censor-shield button:hover:not(:disabled) { background: var(--lima-state-pressed); }
 :root[lima-window] #lima-censor-shield button:active:not(:disabled) { transform: scale(.97); }
@@ -2055,8 +2051,8 @@
    sidebar's foot row, emptying as the session runs, minutes inside. */
 #lima-focus-ring {
   appearance: none; position: relative; display: inline-grid; place-items: center; flex: none;
-  width: 28px; height: 28px; margin: 0 2px; padding: 0; border: 0; border-radius: var(--lima-radius-row, 8px);
-  background: transparent; color: var(--lima-signal-ink, currentColor); font: 600 9px/1 var(--lima-font, system-ui);
+  width: 28px; height: 28px; margin: 0 2px; padding: 0; border: 0; border-radius: var(--lima-radius-row);
+  background: transparent; color: var(--lima-signal-ink, currentColor); font: 600 var(--lima-text-xs)/1 var(--lima-font, system-ui);
   font-variant-numeric: tabular-nums;
 }
 #lima-focus-ring:hover { background: var(--lima-state-hover); }
@@ -2064,7 +2060,7 @@
 #lima-focus-ring svg { position: absolute; inset: 4px; width: 20px; height: 20px; rotate: -90deg; }
 #lima-focus-ring circle { fill: none; stroke-width: 2; }
 #lima-focus-ring .lima-focus-track { stroke: var(--lima-hairline, rgba(0, 0, 0, .12)); }
-#lima-focus-ring .lima-focus-arc { stroke: var(--lima-signal); stroke-linecap: round; transition: stroke-dasharray 600ms var(--lima-ease, ease); }
+#lima-focus-ring .lima-focus-arc { stroke: var(--lima-signal); stroke-linecap: round; transition: stroke-dasharray var(--lima-duration-spring) var(--lima-ease); }
 @media (prefers-reduced-motion: reduce) { #lima-focus-ring .lima-focus-arc { transition: none; } }
 
 /* MARK: Customize by dragging (LimaCustomizeDrag.sys.mjs). Every place a
@@ -2094,7 +2090,7 @@
 #lima-drag-ghost > :not(.lima-drag-bar) {
   appearance: none; border: none; padding: 0; margin: 0; inline-size: 100%; block-size: 100%; min-inline-size: 28px; min-block-size: 28px;
   display: grid; place-items: center; color: inherit;
-  background: var(--lima-elevated, var(--lima-bg)); border-radius: 7px; box-shadow: 0 6px 16px -6px rgb(0 0 0 / .35);
+  background: var(--lima-elevated, var(--lima-bg)); border-radius: var(--lima-radius); box-shadow: 0 6px 16px -6px rgb(0 0 0 / .35);
 }
 #lima-drag-ghost .lima-glyph { width: 15px; height: 15px; background: currentColor; mask-size: contain; mask-repeat: no-repeat; mask-position: center; }
 .lima-drag-bar {
@@ -2106,9 +2102,9 @@
 .lima-shortcut-item { align-items: center; }
 .lima-shortcut-item > button {
   appearance: none; color: inherit; padding: 0; border: none; background: transparent; margin: 0 1px;
-  width: 28px; height: 28px; display: grid; place-items: center; position: relative; border-radius: 7px; flex: none;
+  width: 28px; height: 28px; display: grid; place-items: center; position: relative; border-radius: var(--lima-radius); flex: none;
 }
-.lima-shortcut-item > button:is(:hover, [aria-expanded="true"]) { background: var(--lima-hover); }
+.lima-shortcut-item > button:is(:hover, [aria-expanded="true"]) { background: var(--lima-state-hover); }
 .lima-shortcut-item .lima-glyph { width: 15px; height: 15px; background: currentColor; mask-size: contain; mask-repeat: no-repeat; mask-position: center; }
 
 /* MARK: Teach Lima (LimaAutomations): while you show Lima what to do, a
@@ -2116,7 +2112,7 @@
    Done and Cancel. The dot glows in the signal colour. */
 #lima-teach-bar {
   position: fixed; top: 8px; left: 50%; z-index: 40; transform: translateX(-50%);
-  display: flex; align-items: center; gap: 10px; padding: 6px 6px 6px 12px; border-radius: 999px;
+  display: flex; align-items: center; gap: 10px; padding: 6px 6px 6px 12px; border-radius: var(--lima-radius-pill);
   background: var(--lima-bg); color: var(--lima-fg); border: 1px solid var(--lima-hairline); box-shadow: var(--lima-sheet-shadow);
   font: 500 var(--lima-text-meta)/1.2 var(--lima-font); -moz-window-dragging: no-drag;
 }
@@ -2124,7 +2120,7 @@
 .lima-teach-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--lima-signal); box-shadow: 0 0 0 3px var(--lima-signal-fill); animation: lima-unlock-breathe 1.2s var(--lima-ease) infinite alternate; }
 .lima-teach-count { color: var(--lima-secondary); }
 #lima-teach-bar button {
-  appearance: none; height: 26px; padding: 0 12px; border: 0; border-radius: 999px; font: 600 var(--lima-text-meta)/1 var(--lima-font);
+  appearance: none; height: 26px; padding: 0 12px; border: 0; border-radius: var(--lima-radius-pill); font: 600 var(--lima-text-meta)/1 var(--lima-font);
   background: var(--lima-state-hover); color: var(--lima-fg);
 }
 #lima-teach-bar button:hover:not(:disabled) { background: var(--lima-state-pressed); }
@@ -2144,7 +2140,7 @@
 /* A tab in use on another Mac (LimaTabHandoff): a small lock; opening it offers Take Over. */
 #navigator-toolbox .tabbrowser-tab[lima-elsewhere]:not([lima-kept]) > .tab-stack > .tab-content::after {
   content: ""; order: 1; flex: none; inline-size: 12px; block-size: 12px; margin-inline: 4px 2px;
-  background: var(--lima-ink-3); mask: url("resource://lima-ui/icons/lock.svg") center / contain no-repeat;
+  background: var(--lima-muted); mask: url("resource://lima-ui/icons/lock.svg") center / contain no-repeat;
 }
 
 /* Today's greeting on the day's first open (LimaToday.greet): it covers the
@@ -2159,39 +2155,39 @@
   font: var(--lima-text-label)/1.45 var(--lima-font);
   transform-origin: center;
   -moz-window-dragging: drag;
-  animation: lima-today-veil 360ms var(--lima-ease) both;
+  animation: lima-today-veil var(--lima-duration-spring) var(--lima-ease) both;
 }
 @keyframes lima-today-veil { from { opacity: 0; } }
 :root[lima-window] #lima-today-greeting .lima-today-card { display: grid; justify-items: center; gap: 6px; text-align: center; max-width: 560px; }
 :root[lima-window] #lima-today-greeting .lima-today-date {
   margin: 0; font-size: var(--lima-text-section); font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--lima-muted);
-  animation: lima-today-rise 420ms 120ms var(--lima-ease) both;
+  animation: lima-today-rise var(--lima-duration-spring) 120ms var(--lima-ease) both;
 }
 :root[lima-window] #lima-today-greeting h1 {
-  margin: 4px 0 2px; font-size: 44px; line-height: 1.1; font-weight: 650; letter-spacing: -.02em;
-  animation: lima-today-rise 620ms 220ms var(--lima-ease) both;
+  margin: 4px 0 2px; font-size: var(--lima-text-display); line-height: 1.1; font-weight: 650; letter-spacing: -.02em;
+  animation: lima-today-rise var(--lima-duration-spring) 220ms var(--lima-ease) both;
 }
 :root[lima-window] #lima-today-greeting .lima-today-glance {
-  margin: 4px 0 0; min-height: 1.45em; color: var(--lima-secondary); font-size: 15px; opacity: 0;
-  transition: opacity 320ms var(--lima-ease), translate 320ms var(--lima-ease); translate: 0 4px;
+  margin: 4px 0 0; min-height: 1.45em; color: var(--lima-secondary); font-size: var(--lima-text-lg); opacity: 0;
+  transition: opacity var(--lima-duration-slow) var(--lima-ease), translate var(--lima-duration-slow) var(--lima-ease); translate: 0 4px;
 }
 :root[lima-window] #lima-today-greeting .lima-today-glance[shown] { opacity: 1; translate: none; }
 :root[lima-window] #lima-today-greeting .lima-today-open {
   appearance: none; margin: 18px 0 0; min-height: 30px; padding: 5px 16px; border-radius: var(--lima-radius);
   border: 1px solid var(--lima-border); background: var(--lima-bg); color: var(--lima-fg); font: 500 var(--lima-text-label) var(--lima-font);
-  animation: lima-today-rise 420ms 520ms var(--lima-ease) both;
+  animation: lima-today-rise var(--lima-duration-spring) 520ms var(--lima-ease) both;
 }
 :root[lima-window] #lima-today-greeting .lima-today-open:hover { background: var(--lima-state-hover); }
 :root[lima-window] #lima-today-greeting .lima-today-open:focus-visible { outline: none; box-shadow: var(--lima-focus-ring); }
 :root[lima-window] #lima-today-greeting .lima-today-skip { margin: 10px 0 0; color: var(--lima-muted); font-size: var(--lima-text-meta); }
 :root[lima-window] #lima-today-greeting[leaving] { pointer-events: none; overflow: hidden; }
-:root[lima-window] #lima-today-greeting[leaving] .lima-today-card { transition: opacity 160ms var(--lima-ease-exit); opacity: 0; }
+:root[lima-window] #lima-today-greeting[leaving] .lima-today-card { transition: opacity var(--lima-duration-base) var(--lima-ease-exit); opacity: 0; }
 @keyframes lima-today-rise { from { opacity: 0; translate: 0 10px; } }
 :root[lima-window] #lima-today-greeting[still],
-:root[lima-window] #lima-today-greeting[still] :is(.lima-today-date, h1, .lima-today-open) { animation: lima-today-veil 160ms linear both; }
-:root[lima-window] #lima-today-greeting[still] .lima-today-glance { transition: opacity 160ms linear; translate: none; }
+:root[lima-window] #lima-today-greeting[still] :is(.lima-today-date, h1, .lima-today-open) { animation: lima-today-veil var(--lima-duration-base) linear both; }
+:root[lima-window] #lima-today-greeting[still] .lima-today-glance { transition: opacity var(--lima-duration-base) linear; translate: none; }
 @media (prefers-reduced-motion: reduce) {
-  :root[lima-window] #lima-today-greeting, :root[lima-window] #lima-today-greeting :is(.lima-today-date, h1, .lima-today-open) { animation: lima-today-veil 160ms linear both; }
+  :root[lima-window] #lima-today-greeting, :root[lima-window] #lima-today-greeting :is(.lima-today-date, h1, .lima-today-open) { animation: lima-today-veil var(--lima-duration-base) linear both; }
 }
 
 /* Grammar from any app (LimaGrammar.showCard): each issue with its fix. */
@@ -2201,3 +2197,22 @@
 .lima-grammar-issue small { color: var(--lima-muted); }
 .lima-grammar-kind { color: var(--lima-secondary); font-size: var(--lima-text-section); text-transform: uppercase; letter-spacing: .04em; }
 .lima-grammar-choice { font: inherit; max-inline-size: 140px; }
+
+/* Reduce Motion: nothing travels. Each animation above that moves keeps
+   only its fade (or holds still), here at the end so it wins. */
+@media (prefers-reduced-motion: reduce) {
+  @keyframes lima-kept { 0% { opacity: 0; } 12%, 80% { opacity: 1; } 100% { opacity: 0; } }
+  @keyframes lima-reminder-pop { from { opacity: 0; } to { opacity: 1; } }
+  @keyframes dj-groove {}
+  @keyframes dj-spin {}
+  @keyframes dj-cue {}
+  @keyframes lima-reveal { from { opacity: 0; } }
+  @keyframes lima-search-in { from { opacity: 0; } }
+  @keyframes lima-s-expand { from { opacity: 0; } }
+  @keyframes lima-note-lift { 40% { opacity: .85; } 80% { opacity: .55; } }
+  @keyframes lima-update-in { from { opacity: 0; } to { opacity: 1; } }
+  @keyframes lima-copied-tick {}
+  @keyframes lima-reload-turn {}
+  @keyframes lima-censor-card-in { from { opacity: 0; } }
+  @keyframes lima-today-rise { from { opacity: 0; } }
+}

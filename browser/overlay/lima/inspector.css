@@ -15,7 +15,7 @@
   flex-direction: column;
   inline-size: min(520px, calc(100% - 20px));
   box-sizing: border-box;
-  border-radius: var(--lima-radius-sheet, 14px);
+  border-radius: var(--lima-radius-sheet);
   background: color-mix(in srgb, var(--lima-bg) 96%, transparent);
   backdrop-filter: blur(18px) saturate(1.4);
   border: 1px solid var(--lima-hairline);
@@ -48,7 +48,7 @@
 .lima-inspector-head > .lima-inspector-glyph { color: var(--lima-secondary); }
 .lima-inspector-heading { display: flex; flex-direction: column; flex: 1; min-inline-size: 0; }
 .lima-inspector-heading strong { font-weight: 600; }
-.lima-inspector-site { color: var(--lima-muted); font-size: var(--lima-text-meta, 11px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lima-inspector-site { color: var(--lima-muted); font-size: var(--lima-text-meta); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .lima-inspector button {
   appearance: none;
@@ -69,7 +69,7 @@
   justify-content: center;
   inline-size: 26px;
   block-size: 26px;
-  border-radius: 7px;
+  border-radius: var(--lima-radius);
   color: var(--lima-secondary) !important;
 }
 
@@ -88,7 +88,7 @@
   position: relative;
   flex: none;
   padding: 4px 6px !important;
-  border-radius: 7px;
+  border-radius: var(--lima-radius);
   color: var(--lima-secondary) !important;
   white-space: nowrap;
 }
@@ -99,10 +99,10 @@
   content: attr(data-badge);
   margin-inline-start: 4px;
   padding: 0 5px;
-  border-radius: 8px;
-  background: color-mix(in srgb, var(--lima-error, #d33) 16%, transparent);
-  color: var(--lima-error, #d33);
-  font-size: 10px;
+  border-radius: var(--lima-radius);
+  background: color-mix(in srgb, var(--lima-error) 16%, transparent);
+  color: var(--lima-error);
+  font-size: var(--lima-text-xs);
   font-weight: 600;
 }
 
@@ -118,7 +118,7 @@
 
 .lima-inspector-body h3 {
   margin: 14px 2px 6px;
-  font-size: var(--lima-text-meta, 11px);
+  font-size: var(--lima-text-meta);
   font-weight: 600;
   color: var(--lima-muted);
   text-transform: uppercase;
@@ -131,26 +131,26 @@
   align-items: flex-start;
   padding: 10px;
   margin-block-end: 6px;
-  border-radius: var(--lima-radius-row, 9px);
+  border-radius: var(--lima-radius-row);
   background: var(--lima-surface, color-mix(in srgb, var(--lima-fg) 4%, transparent));
 }
 
 .lima-inspector-card > .lima-inspector-glyph { margin-block-start: 1px; color: var(--lima-secondary); }
 .lima-inspector-card[data-tone="ok"] > .lima-inspector-glyph { color: var(--lima-signal-ink, var(--lima-secondary)); }
-.lima-inspector-card[data-tone="caution"] > .lima-inspector-glyph { color: #c98a00; }
-.lima-inspector-card[data-tone="bad"] > .lima-inspector-glyph { color: var(--lima-error, #d33); }
+.lima-inspector-card[data-tone="caution"] > .lima-inspector-glyph { color: var(--lima-warning); }
+.lima-inspector-card[data-tone="bad"] > .lima-inspector-glyph { color: var(--lima-error); }
 .lima-inspector-card-text { flex: 1; min-inline-size: 0; }
-.lima-inspector-card-title { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--lima-muted); font-size: var(--lima-text-meta, 11px); }
+.lima-inspector-card-title { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--lima-muted); font-size: var(--lima-text-meta); }
 .lima-inspector-line { margin: 2px 0 0; font-weight: 500; overflow-wrap: anywhere; }
 .lima-inspector-sub { margin: 4px 0 0; color: var(--lima-secondary); overflow-wrap: anywhere; }
 .lima-inspector-muted { color: var(--lima-muted); }
-.lima-inspector-note { margin: 4px 2px 10px; font-size: var(--lima-text-meta, 11px); }
+.lima-inspector-note { margin: 4px 2px 10px; font-size: var(--lima-text-meta); }
 
 .lima-inspector-link {
   padding: 1px 6px !important;
-  border-radius: 6px;
+  border-radius: var(--lima-radius-inner);
   color: var(--lima-signal-ink, var(--lima-fg)) !important;
-  font-size: var(--lima-text-meta, 11px) !important;
+  font-size: var(--lima-text-meta) !important;
   white-space: nowrap;
 }
 
@@ -158,7 +158,7 @@
 
 .lima-inspector-button {
   padding: 4px 10px !important;
-  border-radius: 8px;
+  border-radius: var(--lima-radius);
   border: 1px solid var(--lima-hairline) !important;
   background: var(--lima-bg) !important;
   white-space: nowrap;
@@ -168,7 +168,7 @@
 .lima-inspector-primary { background: var(--lima-signal-fill, var(--lima-state-selected)) !important; color: var(--lima-signal-ink, var(--lima-fg)) !important; font-weight: 600; }
 
 .lima-inspector-chips { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0 0; padding: 0; list-style: none; }
-.lima-inspector-chips > li { padding: 1px 7px; border-radius: 9px; background: var(--lima-state-hover); color: var(--lima-secondary); font-size: var(--lima-text-meta, 11px); }
+.lima-inspector-chips > li { padding: 1px 7px; border-radius: var(--lima-radius); background: var(--lima-state-hover); color: var(--lima-secondary); font-size: var(--lima-text-meta); }
 .lima-inspector-chips > li.lima-inspector-blocked { text-decoration: line-through; text-decoration-color: var(--lima-muted); }
 
 .lima-inspector-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-block-end: 4px; }
@@ -176,23 +176,23 @@
 
 .lima-inspector-badge {
   padding: 0 6px;
-  border-radius: 8px;
-  font-size: 10px;
+  border-radius: var(--lima-radius);
+  font-size: var(--lima-text-xs);
   font-weight: 600;
   background: var(--lima-state-hover);
   color: var(--lima-secondary);
 }
 
-.lima-inspector-badge[data-tone="bad"] { background: color-mix(in srgb, var(--lima-error, #d33) 15%, transparent); color: var(--lima-error, #d33); }
-.lima-inspector-badge[data-tone="caution"] { background: color-mix(in srgb, #e0a000 18%, transparent); color: #a87100; }
+.lima-inspector-badge[data-tone="bad"] { background: color-mix(in srgb, var(--lima-error) 15%, transparent); color: var(--lima-error); }
+.lima-inspector-badge[data-tone="caution"] { background: color-mix(in srgb, var(--lima-warning) 18%, transparent); color: var(--lima-warning); }
 
-.lima-inspector-group { margin-block-end: 4px; border-radius: var(--lima-radius-row, 9px); }
+.lima-inspector-group { margin-block-end: 4px; border-radius: var(--lima-radius-row); }
 .lima-inspector-group > summary {
   display: flex;
   align-items: center;
   gap: 6px;
   padding: 5px 6px;
-  border-radius: var(--lima-radius-row, 9px);
+  border-radius: var(--lima-radius-row);
   list-style: none;
 }
 
@@ -202,7 +202,7 @@
   block-size: 0;
   border-block: 4px solid transparent;
   border-inline-start: 5px solid var(--lima-muted);
-  transition: transform var(--lima-motion-open, 140ms) var(--lima-ease, ease);
+  transition: transform var(--lima-motion-open) var(--lima-ease);
 }
 
 .lima-inspector-group[open] > summary::before { transform: rotate(90deg); }
@@ -216,17 +216,17 @@
   grid-template-columns: minmax(0, 1fr) 4.5em 2.2em 5.5em 4.5em 4.5em;
   gap: 4px;
   padding: 3px 6px 3px 18px;
-  border-radius: 6px;
-  font-size: var(--lima-text-meta, 11px);
+  border-radius: var(--lima-radius-inner);
+  font-size: var(--lima-text-meta);
   font-variant-numeric: tabular-nums;
 }
 
 .lima-inspector-request:hover { background: var(--lima-state-hover); }
 .lima-inspector-request > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lima-inspector-request[data-flags~="failed"] .lima-inspector-request-status,
-.lima-inspector-request[data-flags~="failed"] .lima-inspector-request-name { color: var(--lima-error, #d33); }
-.lima-inspector-request[data-flags~="slow"] { background: color-mix(in srgb, #e0a000 8%, transparent); }
-.lima-inspector-request[data-flags~="repeated"] { background: color-mix(in srgb, var(--lima-error, #d33) 9%, transparent); }
+.lima-inspector-request[data-flags~="failed"] .lima-inspector-request-name { color: var(--lima-error); }
+.lima-inspector-request[data-flags~="slow"] { background: color-mix(in srgb, var(--lima-warning) 8%, transparent); }
+.lima-inspector-request[data-flags~="repeated"] { background: color-mix(in srgb, var(--lima-error) 9%, transparent); }
 .lima-inspector-num { text-align: end; color: var(--lima-secondary); font-variant-numeric: tabular-nums; }
 
 .lima-inspector-request-detail { padding: 4px 6px 8px 18px; }
@@ -234,19 +234,19 @@
   display: block;
   margin: 0;
   padding: 6px 8px;
-  border-radius: 6px;
+  border-radius: var(--lima-radius-inner);
   background: var(--lima-state-hover);
-  font: 11px/1.45 ui-monospace, Menlo, monospace;
+  font: var(--lima-text-xs)/1.45 ui-monospace, Menlo, monospace;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   max-block-size: 220px;
   overflow: auto;
 }
 
-.lima-inspector-message { padding: 8px; margin-block-end: 6px; border-radius: var(--lima-radius-row, 9px); background: var(--lima-surface, color-mix(in srgb, var(--lima-fg) 4%, transparent)); }
+.lima-inspector-message { padding: 8px; margin-block-end: 6px; border-radius: var(--lima-radius-row); background: var(--lima-surface, color-mix(in srgb, var(--lima-fg) 4%, transparent)); }
 .lima-inspector-message-head { display: flex; align-items: center; gap: 6px; margin-block-end: 6px; }
 .lima-inspector-spacer { flex: 1; }
-.lima-inspector-message > p { margin: 4px 0 0; font-size: var(--lima-text-meta, 11px); }
+.lima-inspector-message > p { margin: 4px 0 0; font-size: var(--lima-text-meta); }
 .lima-inspector-explain { margin-block-end: 6px; }
 .lima-inspector-explain > p { margin: 2px 0 0; color: var(--lima-secondary); }
 
@@ -261,7 +261,7 @@
   justify-content: space-between;
   gap: 8px;
   padding: 4px 6px;
-  border-radius: 6px;
+  border-radius: var(--lima-radius-inner);
 }
 
 .lima-inspector-list-row:hover { background: var(--lima-state-hover); }
@@ -272,7 +272,7 @@
 .lima-inspector-check { display: flex; align-items: flex-start; gap: 8px; flex: 1; min-inline-size: 0; }
 .lima-inspector-check > input { margin: 2px 0 0; }
 .lima-inspector-check > span { display: flex; flex-direction: column; min-inline-size: 0; }
-.lima-inspector-check small { font-size: var(--lima-text-meta, 11px); }
+.lima-inspector-check small { font-size: var(--lima-text-meta); }
 .lima-inspector-actions { display: flex; justify-content: flex-end; gap: 6px; margin-block-start: 8px; }
 .lima-inspector-bundle-total { text-align: end; }
 .lima-inspector-firefox { padding-inline: 2px !important; }

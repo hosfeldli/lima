@@ -19,7 +19,7 @@
   display: var(--lima-domain-display);
   font-size: max(9px, calc(var(--lima-tab-font, 11.5px) - 2px));
   line-height: 1.1;
-  color: var(--lima-ink-2, currentColor);
+  color: var(--lima-secondary, currentColor);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

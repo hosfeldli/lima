@@ -40,20 +40,68 @@
   --lima-radius-row: 8px;
   --lima-radius-sheet: 12px;
   --lima-panel-radius: 14px;
+  /* Something nested inside an 8 px control (a segment, a chip in a field)
+     takes 6 px so the two corners stay concentric. Pills and switches are
+     fully round. Site icons, bars, carets and dots of 4 px or less keep
+     their own small corner (css-tokens.test.mjs allows those). */
+  --lima-radius-inner: 6px;
+  --lima-radius-pill: 999px;
   --lima-hairline: color-mix(in srgb, var(--lima-border) 85%, transparent);
   --lima-sheet-shadow: 0 8px 24px -12px rgb(20 24 30 / .22), 0 1px 2px rgb(20 24 30 / .06);
 
-  /* Type: the system font; 13 px labels, 11 px muted section labels. */
+  /* Type: the system font on one ramp (ratio 1.2) for chrome and pages.
+     Six sizes, then one title size (24 / 650) for every page's h1 and one
+     display size for Welcome, What's New, Today and the lock screen.
+     Chrome names the small three by role: 13 px labels, 12 px meta, 11 px
+     section labels. Nothing else; no half pixels off the ramp. */
   --lima-font: -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
-  --lima-text-label: 13px;
-  --lima-text-meta: 12px;
-  --lima-text-section: 11px;
+  --lima-font-mono: ui-monospace, "SF Mono", Menlo, monospace;
+  --lima-text-xs: 11px;
+  --lima-text-sm: 12px;
+  --lima-text-md: 13px;
+  --lima-text-lg: 15.5px;
+  --lima-text-xl: 18.5px;
+  --lima-text-2xl: 22px;
+  --lima-text-title: 24px;
+  --lima-text-title-weight: 650;
+  --lima-text-display: clamp(30px, 4vw, 42px);
+  --lima-text-label: var(--lima-text-md);
+  --lima-text-meta: var(--lima-text-sm);
+  --lima-text-section: var(--lima-text-xs);
 
-  /* Sidebar geometry. */
+  /* Spacing, on a 4 px base. */
+  --lima-space-1: 4px;
+  --lima-space-2: 8px;
+  --lima-space-3: 12px;
+  --lima-space-4: 16px;
+  --lima-space-5: 24px;
+  --lima-space-6: 32px;
+
+  /* Sidebar geometry. Rows in the tab list (tabs, folders, New Tab) follow
+     Tab Density (lima.tabs.height, 28 px by default, as --lima-tab-height);
+     --lima-row is the row of Lima's own lists beside it: panels, the call
+     pill, Cleanup's rows and the Sync map. */
   --lima-row: 32px;
   --lima-sidebar-width: 248px;
   --lima-sidebar-min: 200px;
   --lima-sidebar-max: 360px;
+
+  /* Three buttons: primary (graphite, --lima-accent), secondary (this grey
+     fill, borderless) and ghost (transparent until hovered). Danger and
+     Undo are variants of those. 28 px tall on pages, 24 px in chrome cards. */
+  --lima-button-fill: var(--lima-elevated);
+  --lima-button-fill-hover: color-mix(in srgb, var(--lima-fg) 9%, var(--lima-elevated));
+  --lima-button-height: 28px;
+  --lima-button-height-chrome: 24px;
+
+  /* One switch (Settings, Lima Search, schema forms): 30 x 18, graphite
+     when on, a white thumb in both themes as on macOS. Lima Search's row
+     indicator is the same switch at 26 x 16. */
+  --lima-switch-w: 30px;
+  --lima-switch-h: 18px;
+  --lima-switch-track: color-mix(in srgb, var(--lima-fg) 18%, transparent);
+  --lima-switch-thumb: #ffffff;
+  --lima-switch-thumb-shadow: 0 1px 2px rgb(0 0 0 / .25);
 
   /* States, defined once: rows, buttons and menu-like lists use these. */
   --lima-state-hover: color-mix(in srgb, var(--lima-fg) 6%, transparent);
@@ -64,13 +112,24 @@
   --lima-state-destructive: var(--lima-error);
   --lima-focus-ring: 0 0 0 2px color-mix(in srgb, var(--lima-focus) 70%, transparent);
 
-  /* Motion: the four named moves share these (LimaSidebarMotion). */
+  /* Motion: four durations and three curves, nothing else. Fast for a
+     hover or a press, base for an ordinary move, slow for something that
+     gathers or leaves, spring for a card popping in. Settle eases in place,
+     exit leaves (and sinks), spring overshoots about 8% once (SPRING in
+     ui/motion.sys.mjs). Loops, timers, Pip's frames and the signal light
+     keep their own longer timings. The named sidebar moves
+     (LimaSidebarMotion.MOTION) sit on the same four. */
+  --lima-duration-fast: 140ms;
+  --lima-duration-base: 180ms;
+  --lima-duration-slow: 220ms;
+  --lima-duration-spring: 560ms;
   --lima-ease: cubic-bezier(.2, .8, .25, 1);
   --lima-ease-exit: cubic-bezier(.5, 0, .75, .2);
-  --lima-motion-open: 140ms;
-  --lima-motion-move: 180ms;
-  --lima-motion-return: 200ms;
-  --lima-motion-gather: 220ms;
+  --lima-ease-spring: linear(0, 0.18 6%, 0.52 13%, 0.86 21%, 1.05 29%, 1.08 34%, 1.07 39%, 1.02 48%, 0.99 57%, 0.985 64%, 1 80%, 1);
+  --lima-motion-open: var(--lima-duration-fast);
+  --lima-motion-move: var(--lima-duration-base);
+  --lima-motion-return: var(--lima-duration-slow);
+  --lima-motion-gather: var(--lima-duration-slow);
 
   /* The Cookbook (cookbook.css): a paper sketchbook on a desk, in New York.
      Its lime marks (highlighter, swash, the timer's arc) are the signal. */
@@ -179,7 +238,7 @@
 [lima-signal="glow"] {
   --lima-signal-level: 1;
   box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--lima-signal) 80%, transparent) !important;
-  animation: lima-signal-glow-in 220ms var(--lima-ease) 1 both;
+  animation: lima-signal-glow-in var(--lima-duration-slow) var(--lima-ease) 1 both;
 }
 @keyframes lima-signal-glow-in { from { --lima-signal-level: 0; } }
 /* check: a small check at the row's end that fades. */
@@ -207,12 +266,51 @@
 @keyframes lima-signal-still { 0%, 83% { --lima-signal-level: 1; } 100% { --lima-signal-level: 0; } }
 @keyframes lima-signal-check-still { 0%, 80% { opacity: 1; } 100% { opacity: 0; } }
 
+/* The switch, drawn once. A setting that takes effect at once uses it:
+   Settings' setting-check and toggle rows, Lima Search's indicator and
+   schema forms' role="switch" checkbox. Checkboxes are for picking items in
+   a list, never for settings. */
+:root:is([lima-window], [data-lima-page]) :is(.lima-switch, .lima-s-switch, input.lima-form-switch,
+    .settings-pane input[type="checkbox"]:is(.setting-check > input, .appearance-checkbox > input),
+    .settings-pane label.toggle > input[type="checkbox"]) {
+  appearance: none; flex: none; position: relative; box-sizing: border-box;
+  inline-size: var(--lima-switch-w); block-size: var(--lima-switch-h); margin: 0; padding: 0; border: 0;
+  border-radius: var(--lima-radius-pill); background: var(--lima-switch-track);
+  transition: background-color var(--lima-duration-base) var(--lima-ease);
+}
+:root:is([lima-window], [data-lima-page]) .lima-s-switch { --lima-switch-w: 26px; --lima-switch-h: 16px; }
+:root:is([lima-window], [data-lima-page]) .settings-pane label.toggle > input[type="checkbox"] { margin-inline-start: auto; }
+:root:is([lima-window], [data-lima-page]) :is(.lima-switch, .lima-s-switch, input.lima-form-switch,
+    .settings-pane input[type="checkbox"]:is(.setting-check > input, .appearance-checkbox > input),
+    .settings-pane label.toggle > input[type="checkbox"])::after {
+  content: ""; position: absolute; inset-block-start: 2px; inset-inline-start: 2px;
+  inline-size: calc(var(--lima-switch-h) - 4px); block-size: calc(var(--lima-switch-h) - 4px); border-radius: 50%;
+  background: var(--lima-switch-thumb); box-shadow: var(--lima-switch-thumb-shadow);
+  transition: transform var(--lima-duration-base) var(--lima-ease), background-color var(--lima-duration-base) var(--lima-ease);
+}
+:root:is([lima-window], [data-lima-page]) :is(.lima-switch:checked, .lima-s-switch[data-on="true"], input.lima-form-switch:checked,
+    .settings-pane input[type="checkbox"]:is(.setting-check > input, .appearance-checkbox > input):checked,
+    .settings-pane label.toggle > input[type="checkbox"]:checked) { background: var(--lima-accent); }
+:root:is([lima-window], [data-lima-page]) :is(.lima-switch:checked, .lima-s-switch[data-on="true"], input.lima-form-switch:checked,
+    .settings-pane input[type="checkbox"]:is(.setting-check > input, .appearance-checkbox > input):checked,
+    .settings-pane label.toggle > input[type="checkbox"]:checked)::after {
+  transform: translateX(calc(var(--lima-switch-w) - var(--lima-switch-h))); background: var(--lima-accent-contrast);
+}
+:root:is([lima-window], [data-lima-page]) :is(.lima-switch, input.lima-form-switch, .settings-pane input[type="checkbox"]):disabled { opacity: var(--lima-state-disabled); }
+:root:is([lima-window], [data-lima-page]) :is(.lima-switch, input.lima-form-switch, .settings-pane input[type="checkbox"]):focus-visible { outline: 2px solid var(--lima-focus); outline-offset: 2px; }
+/* Reduce Motion: the thumb doesn't travel; it and the track crossfade. */
+@media (prefers-reduced-motion: reduce) {
+  :root:is([lima-window], [data-lima-page]) :is(.lima-switch, .lima-s-switch, input.lima-form-switch, .settings-pane input[type="checkbox"])::after {
+    transition: background-color var(--lima-duration-fast) linear;
+  }
+}
+
 /* A PIN as four dots (ui/pin-entry.sys.mjs): the lock screen, Censor Mode,
    Settings. A hidden numeric field sits over the dots and takes the keys;
    the digits are never drawn. */
 .lima-pin {
   position: relative; display: inline-flex; justify-content: center; align-items: center;
-  min-block-size: 44px; padding: 0 18px; box-sizing: border-box; border-radius: 22px;
+  min-block-size: 44px; padding: 0 18px; box-sizing: border-box; border-radius: var(--lima-radius-pill);
   color: var(--lima-fg);
 }
 /* !important: forms around it (sheets, Settings) style every input. */
@@ -220,14 +318,14 @@
   position: absolute !important; inset: 0 !important; inline-size: 100% !important; block-size: 100% !important;
   min-inline-size: 0 !important; margin: 0 !important; padding: 0 !important; border: 0 !important; box-shadow: none !important;
   outline: none !important; background: transparent !important; opacity: 0 !important; color: transparent !important;
-  caret-color: transparent; font-size: 16px; cursor: default; z-index: 1;
+  caret-color: transparent; font-size: var(--lima-text-lg); cursor: default; z-index: 1;
 }
 .lima-pin:focus-within { box-shadow: var(--lima-focus-ring); }
 .lima-pin-dots { display: flex; gap: 18px; pointer-events: none; }
 .lima-pin-dot {
   inline-size: 14px; block-size: 14px; border-radius: 50%; box-sizing: border-box;
   border: 1.5px solid color-mix(in srgb, var(--lima-fg) 45%, transparent); background: transparent;
-  transition: background-color 120ms var(--lima-ease), border-color 120ms var(--lima-ease), scale 120ms var(--lima-ease);
+  transition: background-color var(--lima-duration-fast) var(--lima-ease), border-color var(--lima-duration-fast) var(--lima-ease), scale var(--lima-duration-fast) var(--lima-ease);
 }
 .lima-pin-dot[filled] { background: var(--lima-fg); border-color: var(--lima-fg); scale: 1.05; }
 .lima-pin[wrong] .lima-pin-dot { border-color: var(--lima-error); background: var(--lima-error); }
