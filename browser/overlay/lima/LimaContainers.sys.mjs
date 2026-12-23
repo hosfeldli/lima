@@ -14,12 +14,20 @@
  *    Clear Container Data…, Close Tabs, Delete Container… (which asks; its
  *    sign-ins, data and identity go once Undo is no longer offered, or at
  *    the next launch). Links and tabs have Open in Container ▸.
+ *  - Pages opened from a tab in the folder (a link, ⌘-click, middle-click,
+ *    window.open, Open Link in New Tab, an expanded Glance), and pages Lima
+ *    opens in it (a site rule, Open Link in Container, New Tab in
+ *    Container), stay with it: they are its temporary tabs, at the end of
+ *    the folder under a "Temporary" label. ⌘W, middle-click, Clean Up and
+ *    Clear All close them like any temporary tab; Keep (or dragging one
+ *    above the tabs you keep) makes one a kept tab. Sync never sends them.
  *  - The folder ↔ container map is a pref (folder ids are kept across
  *    restarts); the tabs' containers are restored by Firefox's session store.
  *
  * Private windows have no containers. Nothing here runs in the background:
  * it reacts to tabs moving and to the menus. */
-import { CONTAINER_ICON, containerColor, containerName, DEFAULT_NAME, movesIntoContainer, nextColor, parseContainers, uniqueName } from "resource://lima-ui/containers.sys.mjs";
+import { afterMove, CONTAINER_ICON, containerColor, containerName, DEFAULT_NAME, firstTemporary, joinsTemporary, movesIntoContainer, nextColor, parseContainers,
+  TEMPORARY_ATTR, TEMPORARY_FIRST_ATTR, uniqueName } from "resource://lima-ui/containers.sys.mjs";
 import { setFolderColor } from "resource://lima/LimaFolderIcons.sys.mjs";
 import { callProtection } from "resource://lima/LimaCallProtection.sys.mjs";
 import { LimaZen } from "resource://lima/LimaZenAdapter.sys.mjs";
@@ -30,6 +38,7 @@ ChromeUtils.defineESModuleGetters(lazy, {
   LimaContainerRules: "resource://lima/LimaContainerRules.sys.mjs",
   TabStateFlusher: "moz-src:///browser/components/sessionstore/TabStateFlusher.sys.mjs",
   LimaSearchPanel: "resource://lima/LimaSearchPanel.sys.mjs",
+  LimaSignal: "resource://lima/LimaSignal.sys.mjs",
   LimaTabCleanup: "resource://lima/LimaBrowsingRewind.sys.mjs",
   PrivateBrowsingUtils: "resource://gre/modules/PrivateBrowsingUtils.sys.mjs",
   SessionStore: "moz-src:///browser/components/sessionstore/SessionStore.sys.mjs",
@@ -200,6 +209,158 @@ export const LimaContainers = {
     else tab.removeAttribute("lima-container-color");
   },
 
+  /** The container folder `folder` is, or sits inside, or null. */
+  homeOf(folder) {
+    for (let node = folder; node; node = parentFolder(node)) if (this.isContainer(node)) return node;
+    return null;
+  },
+
+  /** One of a container's temporary tabs: marked, pinned, and in its folder. */
+  isTemporary(tab) {
+    return !!tab?.hasAttribute?.(TEMPORARY_ATTR) && !!tab.pinned && !!folderOfTab(tab)?.closest?.("zen-folder[lima-container]");
+  },
+
+  /** Marks a tab as temporary (or kept), on the tab and in its session
+   * state, so the mark comes back after a restart, Undo or Reopen. */
+  markTemporary(tab, on) {
+    if (on) {
+      tab.setAttribute(TEMPORARY_ATTR, "true");
+      try { lazy.SessionStore.setCustomTabValue(tab, TEMPORARY_ATTR, "1"); } catch {}
+      return;
+    }
+    tab.removeAttribute(TEMPORARY_ATTR);
+    tab.removeAttribute(TEMPORARY_FIRST_ATTR);
+    try { lazy.SessionStore.deleteCustomTabValue(tab, TEMPORARY_ATTR); } catch {}
+  },
+
+  /** Puts `tab` at the end of `folder` (a container's), among its temporary
+   * tabs. Zen's folders hold pinned tabs, so it's pinned there, as Zen does
+   * with its own "tabs opened from a folder stay in it" setting; the mark
+   * is what makes it temporary. A tab in a call is never moved. */
+  toTemporary(win, tab, folder) {
+    if (!tab?.isConnected || tab.closing || !folder?.isZenFolder || callProtection(tab)) return false;
+    this.markTemporary(tab, true);
+    try {
+      if (!tab.pinned) win.gBrowser.pinTab(tab);
+      folder.addTabs([tab]);
+    } catch (error) {
+      log(`temporary: ${error}`);
+      this.markTemporary(tab, false);
+      return false;
+    }
+    this.paintTab(tab);
+    this.layoutSoon(win);
+    return true;
+  },
+
+  /** A tab that just opened from a tab in a container's folder (or from a
+   * Glance over one) joins that container's temporary tabs, if it runs in
+   * the same container. Decided a moment later, once the code that opened
+   * it has finished: Zen marks a Glance preview just after it opens. */
+  adopt(win, tab, opener = tab?.openerTab, { expanded = false } = {}) {
+    if (!opener || isPrivate(win)) return;
+    Promise.resolve().then(() => {
+      if (!tab.isConnected || tab.closing || settled.has(tab) || tab.hasAttribute(TEMPORARY_ATTR)) return;
+      const home = this.homeOf(folderOfTab(LimaZen.glanceParent(win, opener)));
+      const id = home ? this.containerOfFolder(home) : 0;
+      // Zen puts an expanded Glance beside the tab it was over, so one over
+      // a tab in the folder is already in it, pinned: it still joins.
+      const placed = expanded && !!home && this.homeOf(folderOfTab(tab)) === home;
+      if (!joinsTemporary(id, { userContextId: contextOf(tab), glance: tab.hasAttribute("zen-glance-tab"),
+        split: !!tab.group?.hasAttribute?.("split-view-group"), pinned: tab.pinned && !placed, essential: tab.hasAttribute("zen-essential"),
+        inFolder: !!folderOfTab(tab) && !placed })) return;
+      if (!this.toTemporary(win, tab, home)) return;
+      // In a closed folder a tab opened behind the page can't be seen: the
+      // folder's row lights once to say where it went.
+      if (home.collapsed && !tab.selected) lazy.LimaSignal.flash(home);
+    }).catch(error => log(`adopt: ${error}`));
+  },
+
+  /** Keep: a temporary tab becomes one of the container's kept tabs, just
+   * above the temporary ones, pinned to the page it shows now. */
+  keep(win, tab, { place = true } = {}) {
+    if (!this.isTemporary(tab)) return false;
+    const folder = folderOfTab(tab);
+    this.markTemporary(tab, false);
+    const first = place ? this.rows(folder).find(row => row.temporary)?.id : null;
+    if (first?.localName === "tab") {
+      try { win.gBrowser.moveTabBefore(tab, first); } catch {}
+    }
+    LimaZen.setPinnedPage(win, tab);
+    this.layoutSoon(win);
+    lazy.LimaSignal.check(tab);
+    return true;
+  },
+
+  /** A container folder's own rows in order (its tabs, split views and
+   * subfolders, not what's inside those): { id: node, temporary }. */
+  rows(folder) {
+    const home = folder?.groupContainer ?? folder;
+    return [...home?.children ?? []].flatMap(node => {
+      if (node.localName === "tab") {
+        return node.hasAttribute("zen-empty-tab") || node.hasAttribute("zen-glance-tab") || node.closing ? [] : [{ id: node, temporary: node.hasAttribute(TEMPORARY_ATTR) }];
+      }
+      if (node.isZenFolder) return [{ id: node, temporary: false }];
+      if (node.localName === "tab-group") {
+        const tabs = [...node.querySelectorAll(".tabbrowser-tab")];
+        return tabs.length ? [{ id: node, temporary: tabs.every(tab => tab.hasAttribute(TEMPORARY_ATTR)) }] : [];
+      }
+      return [];
+    });
+  },
+
+  /** The "Temporary" label goes on each container's first temporary tab. */
+  layout(win) {
+    for (const folder of win.gBrowser.tabContainer.querySelectorAll("zen-folder[lima-container]")) {
+      const first = firstTemporary(this.rows(folder));
+      for (const tab of folder.querySelectorAll(`.tabbrowser-tab[${TEMPORARY_FIRST_ATTR}]`)) if (tab !== first) tab.removeAttribute(TEMPORARY_FIRST_ATTR);
+      if (first?.localName === "tab") first.setAttribute(TEMPORARY_FIRST_ATTR, "true");
+    }
+  },
+  layoutSoon(win) {
+    if (win.limaContainerLayout) return;
+    win.limaContainerLayout = true;
+    win.setTimeout(() => {
+      win.limaContainerLayout = false;
+      try { this.layout(win); } catch (error) { log(`layout: ${error}`); }
+    }, 0);
+  },
+
+  /** A temporary tab restored (a restart, Undo, Reopen Closed Tab) is still
+   * one: its session state holds the mark. A copy that lands outside the
+   * container drops it once the tabs settle. */
+  restoreMark(win, tab) {
+    if (tab?.localName !== "tab" || tab.hasAttribute(TEMPORARY_ATTR)) return;
+    let mark = null;
+    try { mark = lazy.SessionStore.getCustomTabValue(tab, TEMPORARY_ATTR); } catch {}
+    if (mark !== "1") return;
+    tab.setAttribute(TEMPORARY_ATTR, "true");
+    if (win.limaContainersReady) win.setTimeout(() => this.checkTemporary(win), 0);
+  },
+
+  /** Marks that no longer hold (a tab dragged out of its container, or
+   * unpinned) go, and the labels follow. */
+  checkTemporary(win) {
+    for (const tab of win.gBrowser.tabContainer.querySelectorAll(`.tabbrowser-tab[${TEMPORARY_ATTR}]`)) {
+      if (!this.isTemporary(tab)) this.markTemporary(tab, false);
+    }
+    this.layout(win);
+  },
+
+  /** After a row moves in a container's folder, the temporary section
+   * stays together: a temporary tab dragged above a kept one is kept, and a
+   * kept tab dropped among the temporary ones goes back above them. */
+  moved(win, tab) {
+    const folder = folderOfTab(tab);
+    if (!folder || !this.isContainer(folder) || tab.closing) return;
+    const next = afterMove(this.rows(folder), tab.group?.hasAttribute?.("split-view-group") ? tab.group : tab);
+    if (next?.keep && tab.hasAttribute(TEMPORARY_ATTR)) this.keep(win, tab, { place: false });
+    else if (next?.before?.localName === "tab" && !tab.hasAttribute(TEMPORARY_ATTR)) {
+      try { win.gBrowser.moveTabBefore(tab, next.before); } catch {}
+    }
+    this.layoutSoon(win);
+  },
+
   /**
    * Opens `tabs`' pages in container `id` (0: no container). `copy` keeps
    * the originals (Open in Container); otherwise each is replaced where it
@@ -364,7 +525,7 @@ export const LimaContainers = {
     LimaZen.moveTabToSpace(win, tab, LimaZen.activeSpaceId(win));
     if (folder) {
       folder.collapsed = false;
-      folder.addTabs([tab]);
+      this.toTemporary(win, tab, folder);
     } else {
       try { win.gBrowser.moveTabAfter(tab, win.gBrowser.selectedTab); } catch {}
     }
@@ -380,9 +541,8 @@ export const LimaContainers = {
     const tab = win.gBrowser.addTab("about:blank", { triggeringPrincipal: system(), userContextId: id, skipAnimation: true });
     settled.add(tab);
     folder.collapsed = false;
-    folder.addTabs([tab]);
+    this.toTemporary(win, tab, this.homeOf(folder) ?? folder);
     win.gBrowser.selectedTab = tab;
-    this.paintTab(tab);
     lazy.LimaSearchPanel.open(win, "", { mode: "here" });
     return tab;
   },
@@ -584,11 +744,22 @@ export const LimaContainers = {
         const target = win.TabContextMenu?.contextTab;
         return target?.multiselected ? win.gBrowser.selectedTabs : [target].filter(Boolean);
       };
-      tabMenu.append(menu);
+      // Keep in Alice: a container's temporary tab becomes one it keeps.
+      const keep = doc.createXULElement("menuitem");
+      keep.id = "lima-tabctx-container-keep";
+      keep.classList.add("menuitem-iconic", "lima-menuitem");
+      keep.setAttribute("image", MENU_ICON("pin"));
+      keep.addEventListener("command", () => {
+        for (const tab of contextTabs().filter(item => this.isTemporary(item))) this.keep(win, tab);
+      });
+      tabMenu.append(keep, menu);
       tabMenu.addEventListener("popupshowing", event => {
         if (event.target !== tabMenu) return;
         const tabs = contextTabs();
         menu.hidden = !this.list(win).length || !tabs.length || !tabs.some(tab => /^https?:/.test(lazy.tabURL(tab)));
+        const temporary = tabs.length && tabs.every(tab => this.isTemporary(tab));
+        keep.hidden = !temporary;
+        if (temporary) keep.setAttribute("label", `Keep in ${String(this.homeOf(folderOfTab(tabs[0]))?.label || "Container")}`);
       });
       list.addEventListener("popupshowing", event => {
         if (event.target !== list) return;
@@ -649,7 +820,13 @@ export const LimaContainers = {
       }
       this.paintAll(win);
       // Restored tabs settle into their folders first.
-      win.setTimeout(() => { ready = true; this.paintAll(win); }, 1000);
+      win.setTimeout(() => {
+        ready = true;
+        win.limaContainersReady = true;
+        this.paintAll(win);
+        for (const tab of win.gBrowser.tabs) this.restoreMark(win, tab);
+        this.checkTemporary(win);
+      }, 1000);
     }).catch(error => log(error));
 
     // Where tabs were before a drag, for Undo.
@@ -690,9 +867,48 @@ export const LimaContainers = {
       entry.list.push(tab);
       queued.set(key, entry);
     });
-    tabs.addEventListener("TabOpen", event => this.paintTab(event.target));
+    tabs.addEventListener("TabOpen", event => {
+      this.paintTab(event.target);
+      this.adopt(win, event.target);
+    });
     tabs.addEventListener("TabGroupCreate", () => win.setTimeout(() => this.paintAll(win), 0));
-    tabs.addEventListener("SSTabRestoring", event => this.paintTab(event.target));
+    tabs.addEventListener("SSTabRestoring", event => {
+      this.paintTab(event.target);
+      this.restoreMark(win, event.target);
+    });
+    // Undo and Reopen put a tab back (pinned, into its folder) after its
+    // state, which holds the mark, is restored.
+    for (const type of ["TabPinned", "TabGrouped"]) tabs.addEventListener(type, event => this.restoreMark(win, type === "TabGrouped" ? event.detail : event.target));
+    // The temporary section keeps together, and its label follows it.
+    tabs.addEventListener("TabMove", event => { if (ready) this.moved(win, event.target); });
+    for (const type of ["TabUngrouped", "TabUnpinned"]) {
+      tabs.addEventListener(type, event => {
+        const tab = type === "TabUngrouped" ? event.detail : event.target;
+        if (tab?.hasAttribute?.(TEMPORARY_ATTR)) win.setTimeout(() => { if (!this.isTemporary(tab)) this.markTemporary(tab, false); this.layoutSoon(win); }, 0);
+      });
+    }
+    tabs.addEventListener("TabClose", event => { if (event.target.hasAttribute(TEMPORARY_ATTR)) this.layoutSoon(win); });
+    // A Glance over a container's tab, expanded to a full tab, stays too.
+    LimaZen.onGlanceExpanded(win, (tab, parent) => this.adopt(win, tab, parent, { expanded: true }));
+    // ⌘W and middle-click close a temporary tab, as they close any
+    // temporary tab; Zen's keep-and-unload is for the tabs you keep.
+    const closeTemporary = (event, list) => {
+      if (!list.length || !list.every(tab => this.isTemporary(tab))) return false;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      win.gBrowser.removeTabs(list, { animate: true });
+      return true;
+    };
+    win.addEventListener("command", event => {
+      if (event.target?.id !== "cmd_close") return;
+      const current = win.gBrowser.selectedTab;
+      closeTemporary(event, current?.multiselected ? win.gBrowser.selectedTabs : [current].filter(Boolean));
+    }, true);
+    tabs.addEventListener("click", event => {
+      if (event.button !== 1) return;
+      const tab = event.target?.closest?.(".tabbrowser-tab");
+      if (tab) closeTemporary(event, [tab]);
+    }, true);
     win.document.addEventListener("ZenFolderRenamed", event => {
       if (!event.target?.isZenFolder) return;
       this.renamed(event.target);

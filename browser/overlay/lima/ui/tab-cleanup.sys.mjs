@@ -7,9 +7,12 @@
  * A tab is a plain object: { id, url, title, lastAccessed, pinned, essential,
  * selected, playing, sharing, busy, downloading, split, live,
  * folder, folderId, containerId, privateBrowsingId, unsavedInput, temporary,
- * unloaded, renamed, arranged, blank, applicationState }. `applicationState`
+ * unloaded, renamed, arranged, blank, applicationState, containerTemp }. `applicationState`
  * is [history state, session storage] when the page keeps its own. `arranged` marks a tab you moved by
  * hand, which Cleanup never touches; `blank` a new tab never used.
+ * `containerTemp` marks one of a container's temporary tabs (opened from it,
+ * at the end of its folder): it is as temporary as a loose tab, so it can
+ * close, but it is never filed, grouped or renamed out of its container.
  * A folder is { id, label, parent, parentLabel, tabs, folders, kept },
  * where `tabs` and `folders` list what is directly inside it, and `kept` is
  * true for permanent and live browser folders. A loaded tab may also carry
@@ -241,6 +244,8 @@ export function analyze(tabs, { now = Date.now(), inactiveDays = INACTIVE_DAYS, 
   // asked to tidy, so its duplicates and its sites count even though every
   // tab there is saved, and moving a tab in by hand doesn't protect it.
   const scoped = tab => !!scope && tab.folderId === scope;
+  // Saved in a folder (a container's temporary tabs only sit in one).
+  const saved = tab => !!(tab.folderId || tab.folder) && !tab.containerTemp;
   for (const tab of tabs) {
     // Tabs you arranged by hand stay exactly where you put them.
     const reason = protection(tab, now) ?? (tab.arranged && !scope ? "You arranged it by hand" : null);
@@ -267,7 +272,7 @@ export function analyze(tabs, { now = Date.now(), inactiveDays = INACTIVE_DAYS, 
   const identity = tab => JSON.stringify([tab.containerId ?? 0, tab.privateBrowsingId ?? 0, pageKey(tab.canonical || tab.url)]);
   const keptCopies = new Map();
   for (const tab of tabs) {
-    if (!/^https?:/.test(tab.url ?? "") || !(tab.pinned || tab.essential || (tab.folderId || tab.folder) && !scoped(tab) || tab.selected)) continue;
+    if (!/^https?:/.test(tab.url ?? "") || !(tab.pinned || tab.essential || saved(tab) && !scoped(tab) || tab.selected)) continue;
     // The one you're on wins over any other copy.
     if (!keptCopies.has(identity(tab)) || tab.selected) keptCopies.set(identity(tab), tab);
   }
@@ -275,7 +280,7 @@ export function analyze(tabs, { now = Date.now(), inactiveDays = INACTIVE_DAYS, 
   // The copy that stays has no change of its own, but can still be grouped.
   const keepers = new Set();
   for (const tab of open) {
-    if (tab.blank || (tab.grouped && !tab.automatic && !scoped(tab)) || (tab.folderId || tab.folder) && !scoped(tab) || tab.renamed || !/^https?:/.test(tab.url ?? "")) continue;
+    if (tab.blank || (tab.grouped && !tab.automatic && !tab.containerTemp && !scoped(tab)) || saved(tab) && !scoped(tab) || tab.renamed || !/^https?:/.test(tab.url ?? "")) continue;
     const key = identity(tab);
     if (!byPage.has(key)) byPage.set(key, []);
     byPage.get(key).push(tab);
@@ -326,7 +331,7 @@ export function analyze(tabs, { now = Date.now(), inactiveDays = INACTIVE_DAYS, 
   // are and are only unloaded.
   const days = tab => Math.floor((now - tab.lastAccessed) / DAY);
   const unused = open.filter(tab => !taken.has(tab.id) && now - (tab.lastAccessed || now) > inactiveDays * DAY);
-  const archived = archive ? unused.filter(tab => tab.temporary && !tab.grouped && !tab.renamed)
+  const archived = archive ? unused.filter(tab => tab.temporary && (!tab.grouped || tab.containerTemp) && !tab.renamed)
     .map(tab => take(tab, { action: "archive", reason: `Not used for ${plural(days(tab), "day")}` })) : [];
   suggest("archive", "Unused tabs", `${plural(archived.length, "open tab")} you haven't used for ${inactiveDays} days. Archived tabs are in History for 30 days.`, archived);
 
@@ -431,7 +436,7 @@ export function folderSuggestions(tabs, folders, { matches = () => false, limit 
   return scored.sort((a, b) => b.score - a.score || a.label.localeCompare(b.label)).slice(0, limit).map(({ score, ...rest }) => rest);
 }
 /** A temporary tab Cleanup may tidy: loose, or in a group the broom made. */
-export const isLoose = tab => !!tab.temporary && (!tab.grouped || !!tab.automatic) && !tab.renamed && !tab.arranged;
+export const isLoose = tab => !!tab.temporary && (!tab.grouped || !!tab.automatic || !!tab.containerTemp) && !tab.renamed && !tab.arranged;
 export function automaticChanges(tabs, options) {
   const loose = new Set(tabs.filter(isLoose).map(tab => tab.id));
   // Every tab is looked at, so a loose copy of a page you kept can close.

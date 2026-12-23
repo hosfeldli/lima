@@ -11,6 +11,7 @@ import { copyInFolder, matchesFolderRule, pickRule } from "resource://lima-ui/fo
 
 import { analyze, automaticChanges, changeFromKey, changeKey, isBlankTab, pageKey, protection } from "resource://lima/ui/tab-cleanup.sys.mjs";
 import { canonicalFor } from "resource://lima/ui/page-identity.sys.mjs";
+import { TEMPORARY_ATTR } from "resource://lima-ui/containers.sys.mjs";
 import { categorize, movable } from "resource://lima/ui/tab-categories.sys.mjs";
 import { learnedFilings } from "resource://lima/ui/learning.sys.mjs";
 import { similarityFrom, similarityText } from "resource://lima/ui/tab-semantic.sys.mjs";
@@ -790,9 +791,11 @@ function plainTab(win, tab, includeState = false) {
     // Only this window can unload its own copy.
     unloaded: !isLoaded(tab),
     // Below the bar: not saved, an Essential, or in a folder or split. A
-    // group there (the broom's, or yours) is still temporary.
-    temporary: !tab.pinned && !tab.hasAttribute("zen-essential") && !tab.splitView &&
+    // group there (the broom's, or yours) is still temporary, and so is a
+    // container's temporary tab (opened from it, at the end of its folder).
+    temporary: isContainerTemporary(tab) ? !tab.splitView : !tab.pinned && !tab.hasAttribute("zen-essential") && !tab.splitView &&
       (!tab.group || (!tab.group.isZenFolder && !tab.group.hasAttribute("split-view-group"))),
+    containerTemp: isContainerTemporary(tab),
     grouped: !!tab.group,
     // A group the broom made (and you haven't renamed) is the broom's to tidy.
     automatic: !!tab.group && !tab.group.isZenFolder && tab.group.getAttribute("lima-automatic-group") === tab.group.label,
@@ -1140,9 +1143,18 @@ export const KEEP_TYPED_PREF = "lima.clearAll.keepTyped";
 /** A new group flashes after the gather motion (220 ms) brings its rows in. */
 const GROUP_FLASH_AFTER_MS = 240;
 
+/** One of a container's temporary tabs (LimaContainers): pinned in its
+ * folder only because Zen's folders hold pinned tabs, and as temporary as a
+ * loose tab. */
+function isContainerTemporary(tab) {
+  return tab.hasAttribute(TEMPORARY_ATTR) && tab.pinned && !!tab.closest?.("zen-folder[lima-container]");
+}
+
 /** Not kept: below the Tabs header, outside Essentials, pinned tabs and
- * folders (a split view there counts too). Clear All closes these. */
+ * folders (a split view there counts too), or one of a container's
+ * temporary tabs. Clear All closes these. */
 function isTemporary(tab) {
+  if (isContainerTemporary(tab)) return true;
   if (tab.pinned || tab.hasAttribute("zen-essential")) return false;
   for (let group = tab.group; group; group = group.group) if (group.isZenFolder) return false;
   return true;

@@ -74,6 +74,47 @@
 :root:not([zen-sidebar-expanded="true"]) #navigator-toolbox zen-folder[lima-container] > .tab-group-label-container::after { display: none; }
 .lima-container-item[lima-container-color] > .menu-icon { stroke: var(--lima-folder-color); }
 
+/* A container's temporary tabs (LimaContainers): pages opened from it, at
+   the end of its folder, inside its panel. They're pinned only because Zen's
+   folders hold pinned tabs, so they look and close like temporary tabs: a
+   close button, not Zen's reset, and no "changed from its pinned page"
+   line. The first carries a small "Temporary" label, on a hairline that
+   separates them from the tabs the container keeps. The label is part of
+   the row's own margin, so a folder closing or opening (Zen's motion, or a
+   crossfade under Reduce Motion) carries it with the rows. */
+:root[zen-sidebar-expanded="true"] #navigator-toolbox zen-folder[lima-container]:not([collapsed]) .tabbrowser-tab[lima-container-temp-first] {
+  position: relative;
+  margin-top: 20px;
+}
+:root[zen-sidebar-expanded="true"] #navigator-toolbox zen-folder[lima-container]:not([collapsed]) .tabbrowser-tab[lima-container-temp-first]::before {
+  content: "Temporary";
+  position: absolute;
+  inset-inline: 10px 8px;
+  top: -16px;
+  height: 12px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--lima-ink-3);
+  font: 600 10px/12px var(--lima-font);
+  letter-spacing: .02em;
+  pointer-events: none;
+}
+/* The hairline, after the word. */
+:root[zen-sidebar-expanded="true"] #navigator-toolbox zen-folder[lima-container]:not([collapsed]) .tabbrowser-tab[lima-container-temp-first]::after {
+  content: "";
+  position: absolute;
+  inset-inline: 74px 10px;
+  top: -10px;
+  height: 1px;
+  background-color: color-mix(in srgb, var(--lima-ink-3) 35%, transparent);
+  pointer-events: none;
+}
+#navigator-toolbox #tabbrowser-tabs .tabbrowser-tab[lima-container-temp][pinned] .tab-reset-button,
+#navigator-toolbox #tabbrowser-tabs .tabbrowser-tab[lima-container-temp][pinned] .tab-reset-pin-button,
+#navigator-toolbox #tabbrowser-tabs .tabbrowser-tab[lima-container-temp][pinned] .zen-tab-sublabel { display: none !important; }
+:root[zen-sidebar-expanded="true"] #navigator-toolbox #tabbrowser-tabs .tabbrowser-tab[lima-container-temp][pinned] .tab-close-button { display: block !important; }
+
 /* The guide takes the colour; when it shows is the same for every folder (lima.css). */
 :root[zen-sidebar-expanded="true"] #navigator-toolbox zen-folder[lima-color] > .tab-group-container::before {
   background: var(--lima-folder-color);

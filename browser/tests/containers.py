@@ -9,6 +9,15 @@ signed in to it as a different person, side by side, and the check proves:
 - each container sees only its own cookie, storage, database, cache entry
   and HTTP sign-in, and an ordinary tab sees none of them;
 - a sign-in popup and a redirect from a container tab stay in its container;
+- every way a page opens a tab from a tab in a container's folder (⌘-click,
+  middle-click, window.open, Open Link in New Tab, an expanded Glance; a
+  target=_blank link opens in Glance) keeps it in the container, among its
+  temporary tabs at the end of the folder under one "Temporary" label: Keep
+  and a drag above the kept tabs keep one, ⌘W and middle-click close one,
+  Clear All closes them and its Undo brings them back, a closed folder stays
+  closed, a site rule for another container wins, a split view keeps
+  working, Sync's tree leaves them out, and they're still temporary after a
+  restart;
 - a tab moved into a container's folder reopens there at the same address,
   with a toast whose Undo puts the original back; a tab in a call isn't
   reopened (call protection);
@@ -30,6 +39,7 @@ from pathlib import Path
 import sys
 import tempfile
 import threading
+import time
 from urllib.parse import parse_qs, urlparse
 
 from lima_fixture import Lima, run_script
@@ -80,6 +90,13 @@ SEED = """<!doctype html><meta charset="utf-8"><title>seeding</title><script>
 POPUP = """<!doctype html><meta charset="utf-8"><title>opener</title><script>
 window.limaOpen = () => window.open("/redirect", "signin", "width=480,height=600");
 </script><p>Sign in</p>"""
+LINKS = """<!doctype html><meta charset="utf-8"><title>links</title>
+<style>a, button { display: block; margin: 12px; font: 16px sans-serif; }</style>
+<a id="blank" href="/whoami?blank" target="_blank">target=_blank</a>
+<a id="meta" href="/whoami?meta">command-click</a>
+<a id="middle" href="/whoami?middle">middle-click</a>
+<a id="menu" href="/whoami?menu">Open Link in New Tab</a>
+<button id="open" onclick="window.open('/whoami?open')">window.open</button>"""
 MEDIA = """<!doctype html><meta charset="utf-8"><title>call</title><script>
 navigator.mediaDevices.getUserMedia({ audio: true, video: true }).then(stream => { window.stream = stream; document.title = "in call"; },
   error => { document.title = "no call: " + error.name; });
@@ -113,6 +130,11 @@ class Site(BaseHTTPRequestHandler):
             self.page(SEED)
         elif url.path == "/popup":
             self.page(POPUP)
+        elif url.path == "/page":
+            title = query.get("t", ["Page"])[0].replace("<", "")
+            self.page(f"<!doctype html><title>{title}</title><h1 style='font: 28px sans-serif; margin: 40px'>{title}</h1>")
+        elif url.path == "/links":
+            self.page(LINKS)
         elif url.path == "/media":
             self.page(MEDIA)
         elif url.path == "/cached":
@@ -331,7 +353,7 @@ const [origin, done] = [arguments[0], arguments[arguments.length - 1]];
   const folders = LimaContainers.list(window);
   out.list = folders.map(({ id, name, color, folder }) => ({ id, name, color, marked: folder.getAttribute("lima-container"),
     tabs: [...folder.tabs].filter(tab => !tab.hasAttribute("zen-empty-tab")).map(tab => ({ ctx: ctx(tab), url: tab.linkedBrowser.currentURI.spec,
-      color: tab.getAttribute("lima-container-color") })) }));
+      color: tab.getAttribute("lima-container-color"), temporary: LimaContainers.isTemporary(tab) })) }));
   // Opening a restored tab: still signed in as its container's person.
   out.signedIn = [];
   for (const { folder } of folders) {
@@ -440,6 +462,288 @@ const [theme, done] = [arguments[0], arguments[arguments.length - 1]];
 """
 
 
+# Links opened from a container tab: each way a page opens a tab.
+LINKS_SETUP = COMMON + r"""
+const [origin, where, done] = [arguments[0], arguments[1], arguments[arguments.length - 1]];
+(async () => {
+  await until(() => window.limaAttached, 30000);
+  await gZenWorkspaces.promiseInitialized;
+  Services.prefs.setBoolPref("dom.disable_open_during_load", false);
+  let container = LimaContainers.list(window).find(item => item.name === "Alice");
+  if (!container) {
+    const folder = LimaContainers.create(window, { label: "Alice", rename: false });
+    await wait(300);
+    container = LimaContainers.list(window).find(item => item.name === "Alice");
+  }
+  const id = where === "container" ? container.id : 0;
+  const page = await load(origin + "/links?" + where, id);
+  if (where === "container") container.folder.addTabs([page]);
+  await wait(400);
+  gBrowser.selectedTab = page;
+  window.limaLinkPage = page;
+  window.limaLinksBefore = new Set(gBrowser.tabs);
+  return { id, folder: container.folder.id };
+})().then(done, error => done({ error: `${error}\n${error.stack}` }));
+"""
+LINKS_MENU = r"""
+const done = arguments[arguments.length - 1];
+(async () => {
+  const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+  const menu = document.getElementById("contentAreaContextMenu");
+  for (let i = 0; i < 50 && menu.state !== "open"; i++) await wait(100);
+  if (menu.state !== "open") return "no menu";
+  // In a container Firefox names the item for it ("Open Link in New Alice Tab").
+  const item = ["context-openlinkincontainertab", "context-openlinkintab"].map(id => document.getElementById(id)).find(node => node && !node.hidden);
+  if (!item) {
+    const shown = [...menu.children].filter(node => !node.hidden).map(node => node.id);
+    menu.hidePopup();
+    return "hidden: " + shown.join(",");
+  }
+  menu.activateItem(item);
+  await wait(300);
+  if (menu.state === "open") menu.hidePopup();
+  return item.id;
+})().then(done, error => done(String(error)));
+"""
+LINKS_READ = COMMON + r"""
+const [folderId, done] = [arguments[0], arguments[arguments.length - 1]];
+(async () => {
+  await wait(1500);
+  const folder = document.getElementById(folderId);
+  const folderOf = tab => { const group = tab.group; return group?.isZenFolder ? group : group?.parentElement?.closest?.("zen-folder") ?? null; };
+  const made = gBrowser.tabs.filter(tab => !window.limaLinksBefore.has(tab) && !tab.closing);
+  const page = window.limaLinkPage;
+  const out = { page: { pinned: page.pinned, inFolder: folderOf(page)?.id === folderId, temporary: page.hasAttribute("lima-container-temp") } };
+  for (const tab of made) {
+    const url = tab.linkedBrowser.currentURI?.spec ?? "";
+    const key = url.split("?")[1] || url;
+    out[key] = { ctx: ctx(tab), pinned: tab.pinned, inFolder: folderOf(tab)?.id === folderId, group: tab.group?.id ?? null,
+      temporary: tab.hasAttribute("lima-container-temp"), glance: tab.hasAttribute("zen-glance-tab"),
+      lastInFolder: folder ? [...folder.tabs].filter(item => !item.hasAttribute("zen-empty-tab")).includes(tab) : false,
+      afterPage: tab._tPos > page._tPos, title: tab.label };
+  }
+  out.made = made.map(tab => tab.linkedBrowser.currentURI?.spec ?? "");
+  out.order = folder ? [...folder.tabs].filter(tab => !tab.hasAttribute("zen-empty-tab")).map(tab => ((tab.linkedBrowser.currentURI?.spec ?? "").split("?")[1] ?? "") + (tab.hasAttribute("lima-container-temp") ? "*" : "")) : [];
+  return out;
+})().then(done, error => done({ error: `${error}\n${error.stack}` }));
+"""
+
+# What a container's temporary tabs do next: Glance expanded, Keep, a drag
+# above the kept tabs, ⌘W and middle-click, Clear All and its Undo, a closed
+# folder, a site rule for another container, and Sync's tree.
+LINKS_AFTER = COMMON + r"""
+const [origin, folderId, done] = [arguments[0], arguments[1], arguments[arguments.length - 1]];
+(async () => {
+  const out = {};
+  const folder = document.getElementById(folderId);
+  const a = LimaContainers.containerOfFolder(folder);
+  const page = window.limaLinkPage;
+  const byQuery = query => gBrowser.tabs.find(tab => !tab.closing && (tab.linkedBrowser.currentURI?.spec ?? "").endsWith("/whoami?" + query));
+  const temp = tab => !!tab && LimaContainers.isTemporary(tab);
+  const rows = () => [...folder.tabs].filter(tab => !tab.hasAttribute("zen-empty-tab")).map(tab =>
+    ((tab.linkedBrowser.currentURI?.spec ?? "").split("?")[1] ?? "") + (tab.hasAttribute("lima-container-temp") ? "*" : ""));
+  // The Glance target=_blank opened: expanded, it joins the temporary tabs.
+  const glance = gBrowser.tabs.find(tab => tab.hasAttribute("zen-glance-tab"));
+  if (glance) {
+    gBrowser.selectedTab = glance;
+    await wait(300);
+    await gZenGlanceManager.fullyOpenGlance();
+    await wait(800);
+  }
+  const expanded = byQuery("blank");
+  out.glance = { found: !!glance, temporary: temp(expanded), inFolder: !!expanded && folder.contains(expanded), glance: expanded?.hasAttribute("zen-glance-tab") ?? null };
+  out.label = { first: [...folder.tabs].filter(tab => tab.hasAttribute("lima-container-temp-first")).length,
+    text: (() => { const first = folder.querySelector("[lima-container-temp-first]"); return first ? getComputedStyle(first, "::before").content : null; })(),
+    close: (() => { const tab = byQuery("meta"); const button = tab?.querySelector(".tab-close-button"); return button ? getComputedStyle(button).display : null; })() };
+  gBrowser.selectedTab = page;
+  await wait(200);
+
+  // Keep: the tab stays in Alice for good, above the temporary ones.
+  const meta = byQuery("meta");
+  LimaContainers.keep(window, meta);
+  await wait(400);
+  out.keep = { temporary: temp(meta), pinned: meta.pinned, inFolder: folder.contains(meta), rows: rows() };
+  // A temporary tab dragged above a kept one is kept where you put it.
+  const middle = byQuery("middle");
+  gBrowser.moveTabBefore(middle, page);
+  await wait(400);
+  out.dragged = { temporary: temp(middle), inFolder: folder.contains(middle), rows: rows() };
+
+  // ⌘W closes a temporary tab (Zen would only unload a kept one).
+  const open = byQuery("open");
+  gBrowser.selectedTab = open;
+  await wait(200);
+  document.getElementById("cmd_close").doCommand();
+  await wait(800);
+  out.commandW = { closed: !open.isConnected || open.closing, pageUnloaded: false };
+  // ...and middle-click.
+  const menu = byQuery("menu");
+  if (menu) {
+    menu.dispatchEvent(new MouseEvent("click", { button: 1, bubbles: true, cancelable: true }));
+    await wait(800);
+  }
+  out.middleClick = { closed: !menu || !menu.isConnected || menu.closing };
+  // ⌘W on a kept tab is still Zen's own (it stays, unloaded).
+  gBrowser.selectedTab = meta;
+  await wait(200);
+  document.getElementById("cmd_close").doCommand();
+  await wait(800);
+  out.commandWKept = { open: meta.isConnected && !meta.closing };
+  gBrowser.selectedTab = page;
+  await wait(200);
+
+  // Sync's tree of a linked Alice leaves the temporary tabs out.
+  const { LimaSync } = ChromeUtils.importESModule("resource://lima/LimaSync.sys.mjs");
+  const SYNC = "lima.sync.containers";
+  const had = Services.prefs.getStringPref(SYNC, "");
+  Services.prefs.setStringPref(SYNC, JSON.stringify({ [a]: { mode: "map", channel: "c:alice", cookies: false } }));
+  try {
+    const records = await LimaSync.collect.containerTabs(window);
+    const text = JSON.stringify(records);
+    out.sync = { kept: text.includes("/links?container"), temporary: text.includes("/whoami?blank"), records: records.length };
+  } catch (error) { out.sync = { error: String(error) }; }
+  if (had) Services.prefs.setStringPref(SYNC, had); else Services.prefs.clearUserPref(SYNC);
+
+  // A split view of a kept tab and a temporary one: a link from it still joins, and the split stays.
+  const fromPage = query => gBrowser.addTab(origin + "/whoami?" + query, { triggeringPrincipal: system, userContextId: a, relatedToCurrent: true, inBackground: true });
+  const side = fromPage("side");
+  await wait(400);
+  try {
+    gZenViewSplitter.splitTabs([page, side], "vsep");
+    await wait(800);
+    gBrowser.selectedTab = page;
+    const fromSplit = fromPage("from-split");
+    await wait(400);
+    out.split = { split: !!page.group?.hasAttribute("split-view-group") && page.group === side.group, inFolder: folder.contains(page.group),
+      fromSplit: temp(fromSplit), sideTemp: side.hasAttribute("lima-container-temp") };
+    gZenViewSplitter.unsplitCurrentView();
+    await wait(800);
+  } catch (error) { out.split = { error: String(error) }; }
+  gBrowser.selectedTab = page;
+  await wait(300);
+  fromPage("clear-1"); fromPage("clear-2");
+  await wait(500);
+
+  // Clear All closes the temporary tabs; Alice's kept tabs stay; Undo brings them back, still temporary.
+  const { LimaTabCleanup } = ChromeUtils.importESModule("resource://lima/LimaBrowsingRewind.sys.mjs");
+  const before = rows();
+  const { temporaryCount } = ChromeUtils.importESModule("resource://lima/LimaSidebar.sys.mjs");
+  out.count = temporaryCount(gZenWorkspaces.activeWorkspaceElement);
+  const cleared = await LimaTabCleanup.clear(window);
+  await wait(600);
+  out.clear = { closed: cleared.closed, rows: rows(), before };
+  if (cleared.id) await LimaTabCleanup.undo(window, cleared.id);
+  await wait(1200);
+  out.undo = { rows: rows(), blank: temp(byQuery("blank")), clear: temp(byQuery("clear-1")) };
+
+  // A closed folder stays closed for a tab opened behind the page, and its row lights.
+  folder.collapsed = true;
+  await wait(400);
+  const behind = gBrowser.addTab(origin + "/whoami?behind", { triggeringPrincipal: system, userContextId: a, relatedToCurrent: true, inBackground: true });
+  await wait(30);
+  const { LimaSignal } = ChromeUtils.importESModule("resource://lima/LimaSignal.sys.mjs");
+  out.collapsed = { temporary: temp(behind), collapsed: folder.collapsed, signal: LimaSignal.of(folder) };
+  await wait(400);
+  folder.collapsed = false;
+
+  // A site rule for Bob wins over Alice's temporary tabs.
+  const { LimaContainerRules } = ChromeUtils.importESModule("resource://lima/LimaContainerRules.sys.mjs");
+  let bob = LimaContainers.list(window).find(item => item.name === "Bob");
+  if (!bob) { LimaContainers.create(window, { label: "Bob", rename: false }); await wait(300); bob = LimaContainers.list(window).find(item => item.name === "Bob"); }
+  const routed = origin.replace("127.0.0.1", "localhost") + "/whoami?routed";
+  LimaContainerRules.addRule("localhost", bob.id, "site");
+  gBrowser.addTab(routed, { triggeringPrincipal: system, userContextId: a, relatedToCurrent: true, inBackground: true });
+  const landed = await until(() => gBrowser.tabs.find(tab => !tab.closing && (tab.linkedBrowser.currentURI?.spec ?? "") === routed && ctx(tab) === bob.id), 8000);
+  await wait(500);
+  out.routed = { ctx: landed ? ctx(landed) : null, inBob: !!landed && bob.folder.contains(landed), temporary: temp(landed),
+    leftInAlice: gBrowser.tabs.filter(tab => !tab.closing && folder.contains(tab) && (tab.linkedBrowser.currentURI?.spec ?? "") === routed).length };
+  LimaContainerRules.setRules(LimaContainerRules.rules().filter(rule => rule.host !== "localhost"));
+  out.rows = rows();
+  return out;
+})().then(done, error => done({ error: `${error}\n${error.stack}` }));
+"""
+
+# For the screenshots: Alice with two tabs she keeps and three pages opened from them.
+SHOTS_SETUP = COMMON + r"""
+const [origin, done] = [arguments[0], arguments[arguments.length - 1]];
+(async () => {
+  await until(() => window.limaAttached, 30000);
+  await gZenWorkspaces.promiseInitialized;
+  await wait(1500);
+  let alice = LimaContainers.list(window).find(item => item.name === "Alice");
+  if (!alice) { LimaContainers.create(window, { label: "Alice", rename: false }); await wait(300); alice = LimaContainers.list(window).find(item => item.name === "Alice"); }
+  const kept = [];
+  for (const path of ["/page?t=Inbox", "/page?t=Team%20calendar"]) {
+    const tab = await load(origin + path, alice.id);
+    alice.folder.addTabs([tab]);
+    kept.push(tab);
+  }
+  await wait(1200);
+  gBrowser.selectedTab = kept[1];
+  for (const title of ["Q4 report", "Invoice 1042", "Account settings"]) {
+    gBrowser.addTab(origin + "/page?t=" + encodeURIComponent(title), { triggeringPrincipal: system, userContextId: alice.id, relatedToCurrent: true, inBackground: true });
+    await wait(300);
+  }
+  await wait(1500);
+  const first = alice.folder.querySelector("[lima-container-temp-first]");
+  const style = first && getComputedStyle(first, "::after");
+  return { rows: [...alice.folder.tabs].map(tab => tab.label + (tab.hasAttribute("lima-container-temp") ? " (temporary)" : "")),
+    line: style ? [style.content, style.width, style.backgroundColor, style.display] : null };
+})().then(done, error => done({ error: `${error}\n${error.stack}` }));
+"""
+
+
+def switch_to_page(send, suffix):
+    send("Marionette:SetContext", {"value": "content"})
+    handles = send("WebDriver:GetWindowHandles", {})
+    for handle in (handles if isinstance(handles, list) else handles.get("value", [])):
+        send("WebDriver:SwitchToWindow", {"handle": handle})
+        if send("WebDriver:GetCurrentURL", {})["value"].endswith(suffix):
+            return True
+    return False
+
+
+def link_click(send, selector, button=0, meta=False):
+    send("Marionette:SetContext", {"value": "content"})
+    element = send("WebDriver:FindElement", {"using": "css selector", "value": selector})["value"]
+    reference = {"element-6066-11e4-a52e-4f735466cecf": next(iter(element.values()))}
+    keys = [{"type": "keyDown", "value": ""}] if meta else [{"type": "pause", "duration": 0}]
+    send("WebDriver:PerformActions", {"actions": [
+        {"type": "key", "id": "keys", "actions": keys + [{"type": "pause", "duration": 0}, {"type": "pause", "duration": 0}]},
+        {"type": "pointer", "id": "mouse", "parameters": {"pointerType": "mouse"}, "actions": [
+            {"type": "pointerMove", "origin": reference, "x": 0, "y": 0},
+            {"type": "pointerDown", "button": button}, {"type": "pointerUp", "button": button}]}]})
+    send("WebDriver:ReleaseActions", {})
+    time.sleep(.6)
+
+
+def run_links(lima, origin, where="container"):
+    """Opens a tab every way a page can from a tab in Alice's folder (or a
+    plain tab), and reads where each landed."""
+    send = lima.send
+    made = run_script(send, "chrome", LINKS_SETUP, [origin, where])
+    if "error" in made:
+        raise RuntimeError(made["error"])
+    if not switch_to_page(send, "/links?" + where):
+        raise RuntimeError("the links page never appeared")
+    link_click(send, "#blank")
+    switch_to_page(send, "/links?" + where)
+    link_click(send, "#meta", meta=True)
+    link_click(send, "#middle", button=1)
+    link_click(send, "#open")
+    switch_to_page(send, "/links?" + where)
+    link_click(send, "#menu", button=2)
+    menu = run_script(send, "chrome", LINKS_MENU)
+    read = run_script(send, "chrome", LINKS_READ, [made["folder"]])
+    read["menuItem"] = menu
+    read["folder"] = made["folder"]
+    return read
+
+
+def run_links_after(lima, origin, folder):
+    return run_script(lima.send, "chrome", LINKS_AFTER, [origin, folder])
+
+
 def check(result, problems, test, message):
     if not test:
         problems.append(f"{message}: {json.dumps(result)[:900]}")
@@ -506,6 +810,54 @@ def main(app, shots=None):
             check(moves, problems, moves["forget"][0] == 0 and moves["forget"][1] >= 1 and moves["forget"][2] >= 1,
                   "Forget on Close should clear only the container whose last tab closed")
 
+            # Links from a tab in Alice's folder stay with Alice, as her temporary tabs.
+            links = run_links(lima, origin, "container")
+            print(json.dumps(links, indent=1))
+            if "error" in links:
+                raise RuntimeError(links["error"])
+            for kind in ("meta", "middle", "open", "menu"):
+                item = links.get(kind) or {}
+                check(links, problems, item.get("ctx") == made["a"] and item.get("pinned") and item.get("inFolder") and item.get("temporary"),
+                      f"a tab opened from Alice's folder ({kind}) should stay in Alice, among her temporary tabs")
+            check(links, problems, links.get("menuItem") == "context-openlinkincontainertab", "Open Link in New Tab should be on a container page's menu")
+            check(links, problems, (links.get("blank") or {}).get("glance"), "a target=_blank link should still open in Glance")
+            def section(rows):
+                """Kept rows first, then the temporary ones (marked *), never mixed."""
+                marks = [row.endswith("*") for row in rows]
+                return marks == sorted(marks)
+            check(links, problems, section(links["order"]) and "container" in links["order"] and links["order"][-1].endswith("*"),
+                  "the temporary tabs should follow the tabs Alice keeps")
+            after_links = run_links_after(lima, origin, links["folder"])
+            print(json.dumps(after_links, indent=1))
+            if "error" in after_links:
+                raise RuntimeError(after_links["error"])
+            check(after_links, problems, after_links["glance"] == {"found": True, "temporary": True, "inFolder": True, "glance": False},
+                  "a Glance from Alice's tab, expanded, should join her temporary tabs")
+            check(after_links, problems, after_links["label"]["first"] == 1 and "Temporary" in (after_links["label"]["text"] or "")
+                  and after_links["label"]["close"] == "block", "the temporary tabs should carry one Temporary label and a close button")
+            check(after_links, problems, not after_links["keep"]["temporary"] and after_links["keep"]["pinned"] and after_links["keep"]["inFolder"]
+                  and section(after_links["keep"]["rows"]) and after_links["keep"]["rows"].index("meta") == after_links["keep"]["rows"].index("container") + 1, "Keep should make a temporary tab one Alice keeps, above the temporary ones")
+            check(after_links, problems, not after_links["dragged"]["temporary"] and section(after_links["dragged"]["rows"])
+                  and after_links["dragged"]["rows"].index("middle") + 1 == after_links["dragged"]["rows"].index("container"),
+                  "a temporary tab dragged above a kept one should be kept where it was put")
+            check(after_links, problems, after_links["commandW"]["closed"] and after_links["middleClick"]["closed"] and after_links["commandWKept"]["open"],
+                  "⌘W and middle-click should close a temporary tab, and leave a kept one to Zen")
+            check(after_links, problems, after_links["sync"].get("kept") and after_links["sync"].get("temporary") is False,
+                  "a linked container's synced tree should leave its temporary tabs out")
+            split = after_links["split"]
+            check(after_links, problems, split.get("split") and split.get("inFolder") and split.get("fromSplit"),
+                  "a split view in Alice should keep working, and a link from it should join her temporary tabs")
+            clear = after_links["clear"]
+            check(after_links, problems, clear["closed"] >= 4 and not any(row.endswith("*") for row in clear["rows"]) and "container" in clear["rows"],
+                  "Clear All should close Alice's temporary tabs and keep the tabs she keeps")
+            check(after_links, problems, after_links["undo"]["rows"] == clear["before"] and after_links["undo"]["blank"] and after_links["undo"]["clear"],
+                  "Clear All's Undo should bring Alice's temporary tabs back, still temporary, where they were")
+            check(after_links, problems, after_links["collapsed"] == {"temporary": True, "collapsed": True, "signal": "flash"},
+                  "a tab opened behind the page in a closed container should join it, leave it closed and light its row")
+            check(after_links, problems, after_links["routed"].get("inBob") and after_links["routed"].get("temporary") and after_links["routed"].get("leftInAlice") == 0,
+                  "a site rule for Bob should win over Alice's temporary tabs")
+            temporary_before_restart = [row[:-1] for row in after_links["rows"] if row.endswith("*")]
+
             run_script(lima.send, "chrome", SETUP)
             run_script(lima.send, "chrome", CALL_OPEN, [origin])
             allowed = run_script(lima.send, "chrome", PROMPT, [True])
@@ -540,6 +892,9 @@ def main(app, shots=None):
                       and all(tab["ctx"] == made[key] and tab["color"] for tab in item["tabs"]),
                       f"{name}'s tabs should be restored in {name}'s container")
             check(after, problems, sorted(after["signedIn"]) == ["who:alice", "who:bob"], "restored container tabs should still be signed in")
+            restored = [tab["url"].split("?")[-1] for tab in names.get("Alice", {}).get("tabs", []) if tab.get("temporary")]
+            check(after, problems, temporary_before_restart and all(query in restored for query in temporary_before_restart),
+                  f"Alice's temporary tabs should still be temporary after a restart ({temporary_before_restart})")
             check(after, problems, after["cleared"][0] >= 1 and after["cleared"][1] == 0 and after["bobProbe"] and not after["bobProbe"]["cookie"]
                   and after["bobProbe"]["local"] is None and after["bobProbe"]["auth"] == 401,
                   "Clear Container Data should clear Bob's cookies, storage and sign-in, and keep Alice's")
