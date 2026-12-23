@@ -579,7 +579,7 @@ final class UpdateService: @unchecked Sendable {
         process.arguments = ["apply-update", "--source", source.path, "--target", configuration.app.path,
                              "--wait-pid", String(browserPID), "--state", directory.path, "--profile", profile.path] +
                             (keepBackup ? ["--keep-backup"] : []) + (relaunch ? [] : ["--no-relaunch"]) + extra
-        let log = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/Lima/update.log")
+        let log = Support.logs.appendingPathComponent("update.log")
         try? FileManager.default.createDirectory(at: log.deletingLastPathComponent(), withIntermediateDirectories: true)
         if !FileManager.default.fileExists(atPath: log.path) { FileManager.default.createFile(atPath: log.path, contents: nil, attributes: [.posixPermissions: 0o600]) }
         let handle = try FileHandle(forWritingTo: log)

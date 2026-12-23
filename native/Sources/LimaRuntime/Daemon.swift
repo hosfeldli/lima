@@ -306,7 +306,7 @@ public final class RuntimeClient: @unchecked Sendable {
         posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_SETSID | POSIX_SPAWN_CLOEXEC_DEFAULT))
         var actions: posix_spawn_file_actions_t?
         posix_spawn_file_actions_init(&actions)
-        let logDir = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/Lima")
+        let logDir = Support.logs
         try? FileManager.default.createDirectory(at: logDir, withIntermediateDirectories: true)
         posix_spawn_file_actions_addopen(&actions, 0, "/dev/null", O_RDONLY, 0)
         posix_spawn_file_actions_addopen(&actions, 1, logDir.appendingPathComponent("runtime.log").path, O_WRONLY | O_CREAT | O_APPEND, 0o600)

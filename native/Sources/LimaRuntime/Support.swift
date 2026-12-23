@@ -10,9 +10,24 @@ import LimaStorage
 /// and daily encrypted snapshots of Lima's store that can be restored.
 enum Support {
     static var logs: URL {
-        ProcessInfo.processInfo.environment["LIMA_LOG_DIR"].map { URL(fileURLWithPath: $0) }
-            ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/Lima")
+        if let folder = ProcessInfo.processInfo.environment["LIMA_LOG_DIR"] { return URL(fileURLWithPath: folder) }
+        // A run with a data folder of its own (every test profile, the visual
+        // harness) keeps its logs, hangs and reports beside it: the
+        // runtime it starts doesn't always inherit LIMA_LOG_DIR.
+        if let data = ProcessInfo.processInfo.environment["LIMA_DATA_DIR"] { return URL(fileURLWithPath: data).appendingPathComponent("logs", isDirectory: true) }
+        // The test suite writes made-up updates, hangs and reports: they go
+        // to a folder of its own, never into the Mac's real Lima logs.
+        if underTest { return FileManager.default.temporaryDirectory.appendingPathComponent("lima-test-logs-\(getpid())", isDirectory: true) }
+        return FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/Lima")
     }
+
+    /// Whether this process is the package's test runner.
+    static let underTest: Bool = {
+        let info = ProcessInfo.processInfo
+        if info.environment["XCTestConfigurationFilePath"] != nil || info.environment["XCTestBundlePath"] != nil { return true }
+        if info.processName.hasSuffix("PackageTests") || info.processName == "xctest" || info.processName == "swiftpm-testing-helper" { return true }
+        return Bundle.allBundles.contains { $0.bundlePath.hasSuffix(".xctest") }
+    }()
 
     /// Removes what a log line shouldn't carry out of the Mac: the home path,
     /// web addresses' paths and queries (only the site stays), email
