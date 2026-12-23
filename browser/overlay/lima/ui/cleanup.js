@@ -26,7 +26,8 @@ export async function renderCleanup(app, start) {
     el("div", { class: "cleanup-compare-body" }, now, after));
   const side = el("div", { class: "cleanup-more" });
   const body = el("main", { class: "page cleanup-page" },
-    el("div", { class: "cleanup-scope" }, el("label", {}, el("span", { text: "Review Cleanup" }), scopes)),
+    // The bar names the page; the heading reads as what you're doing: "Clean up [Current window]".
+    el("div", { class: "cleanup-scope" }, el("label", {}, el("span", { text: "Clean up" }), scopes)),
     el("p", { class: "muted cleanup-intro", text: "Tick a change to see it on the right. Suggestions come from your tabs’ titles, addresses, folders and when you last used them, worked out on this Mac." }),
     message,
     el("div", { class: "cleanup-review" }, groups, compare),

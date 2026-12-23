@@ -2356,6 +2356,11 @@ label.toggle.browser-setting > input { margin-top: 2px; }
 .settings-pane .card > p { margin: 0; padding-block: 8px; font-size: 13px; }
 .settings-pane .card > h2 + p.muted { margin-top: 0 !important; padding-top: 10px !important; }
 .settings-pane .card > p.muted { margin-top: -6px; padding-block: 0 10px; font-size: 12px; line-height: 1.45; color: var(--ink-3); }
+/* A status line takes room only once it says something (a backup verified,
+   a code copied): empty, its padding left blank bands in the cards. */
+.settings-pane .card p[role="status"]:empty { display: none; }
+/* A card whose rows come in one wrapper starts at the card's own padding. */
+.settings-pane .card > div > :first-child { margin-top: 0; }
 .settings-pane label.row { min-height: 26px; font-size: 13px; color: var(--ink); }
 .settings-pane label.row > :is(select, input[type="range"], input[type="text"], input[type="number"]):first-of-type { margin-inline-start: auto; }
 .settings-pane label.row.column { flex-direction: column; align-items: stretch; }
@@ -2393,6 +2398,9 @@ label.toggle.browser-setting > input { margin-top: 2px; }
 .settings-link-row small { font-size: 12px; }
 /* Advanced: a quiet disclosure under the groups. */
 .settings-pane details { margin-top: 30px; }
+/* That gap is for a section that folds away whole cards; a disclosure
+   inside a card ("Move a Notebook by hand") is one more row of it. */
+.settings-pane .card details { margin-top: 0; padding-block: 4px; }
 .settings-pane details > summary {
   display: flex; align-items: center; gap: 6px; inline-size: max-content; padding: 4px 6px; margin-inline-start: -6px;
   border-radius: 6px; font-size: 12px; font-weight: 600; color: var(--ink-2); list-style: none; cursor: default;
