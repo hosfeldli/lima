@@ -88,6 +88,16 @@ const BLOCKED = {
 };
 const BLOCKED_STEPS = ["Go back. Lima didn't load anything from the site.", "Safe Browsing's list says why; See Details has the report."];
 
+/** The state's one short name: the label over the heading and the tab's title. */
+const LABELS = {
+  dnsNotFound: "Site not found", connectionFailure: "Not answering", netTimeout: "Timed out", netReset: "Connection cut",
+  netInterrupt: "Connection cut", netOffline: "Offline", proxyConnectFailure: "Proxy not answering", proxyResolveFailure: "Proxy not found",
+  networkProtocolError: "Unreadable answer", captivePortal: "Sign-in needed", redirectLoop: "Redirect loop", malformedURI: "Invalid address",
+  unknownProtocolFound: "Unknown link", fileNotFound: "File not found", fileAccessDenied: "File not readable", contentEncodingError: "Damaged page",
+  unsafeContentType: "File not opened", corruptedContentErrorv2: "Damaged page", cspBlocked: "Not allowed here", xfoBlocked: "Not allowed here",
+  blockedByPolicy: "Blocked by policy", inadequateSecurityError: "Outdated security", unknownSocketType: "Unexpected answer", sslv3Used: "Outdated security",
+};
+
 function fill(text, site) { return text.replaceAll("{site}", site); }
 
 /** What the page says: { kind, title, body, steps, retry, game, saved,
@@ -119,7 +129,7 @@ export function describeError({ page = "neterror", code = "", url = "", certCode
     ? ["You're offline", "Your Mac isn't connected to a network. Lima will load {site} again when you're back.", ["Check Wi-Fi or your cable.", "Lima retries on its own when the network returns."]]
     : NETWORK[code] ?? ["Lima can't load {site}", "Something went wrong between Lima and the site.", ["Try again.", "Details below say what Firefox reported."]];
   const waiting = WAITING_ERRORS.has(code) || code === "redirectLoop" || !NETWORK[code];
-  return { kind: WAITING_ERRORS.has(code) ? "network" : "page", label: offline ? "Offline" : "Can't load page", title: fill(title, site), body: fill(body, site), reason: "",
+  return { kind: WAITING_ERRORS.has(code) ? "network" : "page", label: offline ? "Offline" : LABELS[code] ?? "Can't load page", title: fill(title, site), body: fill(body, site), reason: "",
     steps, retry: true, game: WAITING_ERRORS.has(code), saved: waiting, insights: true };
 }
 
@@ -152,16 +162,16 @@ export function insightLines({ failures = [], settings = {}, now = Date.now() } 
   return lines;
 }
 
-// MARK: Lime Orbit, the waiting game
+// MARK: Orbit, the waiting game
 //
-// A lime runs round a ring on one of two tracks. Lost packets sit on the
-// ring; Space, a click or a tap moves the lime to the other track. Every
-// packet passed is a point; every lap the lime speeds up and more packets
+// A dot runs round a ring on one of two tracks. Lost packets sit on the
+// ring; Space, a click or a tap moves the dot to the other track. Every
+// packet passed is a point; every lap the dot speeds up and more packets
 // appear. Pure state, stepped by the page.
 
 export const TAU = Math.PI * 2;
 const START_SPEED = 1.35; // radians a second
-const SAFE_AHEAD = 0.9; // no packet this close ahead of the lime when a lap starts
+const SAFE_AHEAD = 0.9; // no packet this close ahead of the dot when a lap starts
 const SPACING = 0.42;
 
 /** A small seeded random source, so a game replays the same in tests. */
@@ -194,7 +204,7 @@ export function newGame(seed = Date.now()) {
   return { angle: 0, travelled: 0, lane: 0, speed: START_SPEED, lap: 0, score: 0, over: false, next, packets: placePackets(0, 0, next) };
 }
 
-/** Moves the lime to the other track. */
+/** Moves the dot to the other track. */
 export function flip(game) {
   if (!game.over) game.lane = game.lane ? 0 : 1;
   return game;
@@ -209,7 +219,7 @@ export function step(game, seconds) {
   game.angle = game.travelled % TAU;
   for (const packet of game.packets) {
     if (packet.passed) continue;
-    // Where the packet is along the lime's whole run this lap.
+    // Where the packet is along the dot's whole run this lap.
     const lapStart = Math.floor(before / TAU) * TAU;
     let at = lapStart + packet.angle;
     if (at < before) at += TAU;

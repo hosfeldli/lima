@@ -4,7 +4,7 @@
  * about:httpsonlyerror) get Lima's "can't load this page": what went wrong
  * in plain words, what to try, Firefox's own buttons, Details, Console
  * insights from what LimaSiteHealth kept for the tab, Check Connection, a
- * saved copy when there is one, and Lime Orbit while you wait. Firefox's
+ * saved copy when there is one, and Orbit while you wait. Firefox's
  * buttons are moved, never copied, so their behaviour is Firefox's: a
  * certificate or Safe Browsing page gains no way past it.
  *
@@ -129,7 +129,7 @@ export class LimaFirefoxPageChild extends JSWindowActorChild {
       info.title ? this.el("h1", { text: info.title }) : null,
       info.body ? this.el("p", { class: "lima-page-body", text: info.body }) : null,
       info.start ? this.el("button", { type: "button", class: "lima-page-search", id: "lima-page-search",
-        onclick: () => this.sendAsyncMessage("search") }, this.el("span", { text: "Search or type an address" }), this.el("kbd", { text: "⌘T" })) : null);
+        onclick: () => this.sendAsyncMessage("search") }, this.el("span", { text: "Search or enter an address" }), this.el("kbd", { text: "⌘L" })) : null);
     const body = doc.body;
     if (info.start) {
       // The new-tab and private pages: Lima's start, over Firefox's own (kept, hidden).
@@ -170,6 +170,7 @@ export class LimaFirefoxPageChild extends JSWindowActorChild {
           const result = await this.sendQuery("check");
           paintInsights(insightLines({ failures: facts.failures ?? [], settings: facts.settings ?? {} }),
             (result?.lines ?? []).map(line => ({ tone: line.tone, text: line.text })));
+          details.open = true;
           consoleBox.open = true;
           status.textContent = result?.summary ?? "Checked.";
         } catch { status.textContent = "Lima couldn't check the connection."; }
@@ -198,22 +199,29 @@ export class LimaFirefoxPageChild extends JSWindowActorChild {
       this.el("ul", { class: "lima-error-steps" }, info.steps.map(text => this.el("li", { text }))),
       actions, status);
     doc.body.prepend(head);
+    // One name for the state: the tab says what the label above the heading
+    // says, not Firefox's own title ("Server Not Found").
+    const title = doc.querySelector("title");
+    title?.removeAttribute("data-l10n-id");
+    if (info.label) doc.title = info.label;
     // Below Firefox's own content (the certificate's Advanced panel stays where Firefox puts it).
-    const tail = this.el("div", { class: "lima-error-tail" }, details, info.insights ? consoleBox : null, info.game ? this.gameBox(facts.best ?? 0) : null);
+    // Console insights are for the curious, so they sit inside Details.
+    if (info.insights) details.append(consoleBox);
+    const tail = this.el("div", { class: "lima-error-tail" }, details, info.game ? this.gameBox(facts.best ?? 0) : null);
     doc.body.append(tail);
   }
 
-  // MARK: Lime Orbit
+  // MARK: Orbit
 
   gameBox(best) {
     const size = 280;
     const canvas = this.el("canvas", { width: size * 2, height: size * 2, class: "lima-orbit", id: "lima-orbit", tabindex: "0",
-      "aria-label": "Lime Orbit. Press Space or click to change track." });
+      "aria-label": "Orbit. Press Space or click to change track." });
     canvas.style.width = canvas.style.height = `${size}px`;
     const score = this.el("p", { class: "lima-orbit-score", role: "status", text: best ? `Best ${best}` : "" });
-    const play = this.el("button", { type: "button", id: "lima-orbit-play" }, "Play Lime Orbit");
+    const play = this.el("button", { type: "button", id: "lima-orbit-play" }, "Play Orbit");
     const box = this.el("section", { class: "lima-orbit-box", id: "lima-orbit-box" },
-      this.el("p", { class: "lima-orbit-hint", text: "While you wait: keep the lime on the ring. Space, a click or a tap switches track; dodge the lost packets." }),
+      this.el("p", { class: "lima-orbit-hint", text: "While you wait: keep the dot on the ring. Space, a click or a tap switches track; dodge the lost packets." }),
       play, canvas, score);
     canvas.hidden = true;
     let game = null;
@@ -223,7 +231,7 @@ export class LimaFirefoxPageChild extends JSWindowActorChild {
     const tokens = () => {
       const style = win.getComputedStyle(this.document.documentElement);
       const read = name => style.getPropertyValue(name).trim();
-      return { fg: read("--lima-fg") || "#222", muted: read("--lima-border") || "#ddd", signal: read("--lima-signal") || "#7c9a2e", error: read("--lima-error") || "#c0504d" };
+      return { fg: read("--lima-fg") || "#222", muted: read("--lima-border") || "#ddd", dot: read("--lima-info") || "#6586a6", error: read("--lima-error") || "#c0504d" };
     };
     const draw = () => {
       const context = canvas.getContext("2d");
@@ -247,7 +255,7 @@ export class LimaFirefoxPageChild extends JSWindowActorChild {
       const radius = radii[game.lane];
       const x = center + Math.cos(game.angle - Math.PI / 2) * radius;
       const y = center + Math.sin(game.angle - Math.PI / 2) * radius;
-      context.fillStyle = game.over ? colors.error : colors.signal;
+      context.fillStyle = game.over ? colors.error : colors.dot;
       context.beginPath(); context.arc(x, y, 15, 0, TAU); context.fill();
       context.fillStyle = colors.fg;
       context.font = "600 56px -apple-system, system-ui, sans-serif";

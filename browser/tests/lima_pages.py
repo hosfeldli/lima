@@ -5,7 +5,7 @@
 - A site that refuses the connection, and one that doesn't exist, show
   Lima's "can't load this page": a plain title, Firefox's own Try Again
   moved into Lima's actions, Check Connection, Details, Console insights
-  listing what LimaSiteHealth kept for the tab, and Lime Orbit, which plays.
+  listing what LimaSiteHealth kept for the tab, and Orbit, which plays.
   Try Again loads the page once the site is back.
 - A self-signed certificate shows Lima's heading over Firefox's own choices:
   no game, no Lima button past it, Advanced and Firefox's exception button
@@ -204,7 +204,7 @@ def main(app):
             check(problems, not refused["firefoxTitleVisible"], "…instead of Firefox's heading", refused)
             check(problems, "neterrorTryAgainButton" in refused["actions"] and "lima-error-check" in refused["actions"],
                   "…with Firefox's Try Again and Check Connection", refused["actions"])
-            check(problems, refused["game"], "…and Lime Orbit", refused)
+            check(problems, refused["game"], "…and Orbit", refused)
             check(problems, not set(refused["buttons"]) & {"exceptionDialogButton", "copyToClipboardTop"}, "…and none of Firefox's certificate buttons", refused["buttons"])
             check(problems, any("page on 127.0.0.1" in line for line in refused["insights"]),
                   "Console insights list the tab's failed page", refused["insights"])
@@ -212,7 +212,7 @@ def main(app):
                   "Details name Firefox's error", refused["details"])
             before, after = net["orbitBefore"] or {}, net["orbitAfter"] or {}
             check(problems, before.get("over") is False and after.get("lane") is not None and after.get("lane") != before.get("lane"),
-                  "Lime Orbit runs and a press switches track", [before, after])
+                  "Orbit runs and a press switches track", [before, after])
             check(problems, dns["title"] == "Lima can't find lima-pages-test.invalid", "an unknown site says Lima can't find it", dns["title"])
             checked = net.get("checked") or {}
             check(problems, len(checked.get("insights", [])) > len(dns["insights"]) and any("DNS" in line for line in checked.get("insights", [])),
