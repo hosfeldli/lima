@@ -439,8 +439,10 @@ function actions(win) {
     const result = found ? await found.run(ctx) : null;
     if (result?.notice) lazy.showToast(win, { title: result.notice });
   }), { disabled: !web });
-  const bookmark = action("lima-site-bookmark", "bookmark", starred ? "Bookmarked" : "Bookmark", starred ? "Edit this bookmark" : "Bookmark this page",
-    event => { closePanel(win); win.BookmarkingUI?.onStarCommand?.(event); }, { disabled: !web, pressed: starred, shortcut: "⌘D" });
+  // Lima's own Bookmark This Page (LimaBookmarkPage), as ⌘D: a toast with
+  // Undo, or Remove Bookmark when it's already there. No Firefox star panel.
+  const bookmark = action("lima-site-bookmark", "bookmark", starred ? "Bookmarked" : "Bookmark", starred ? "Already bookmarked" : "Bookmark this page",
+    () => { closePanel(win); ChromeUtils.importESModule("resource://lima/LimaBookmarkPage.sys.mjs").LimaBookmarkPage.run(win); }, { disabled: !web, pressed: starred, shortcut: "⌘D" });
   const note = action("lima-site-note", "note", "Notebook", "Save page to Notebook", thenClose(win, "Couldn't save the page", () => lazy.LimaNotebook.capturePage(win)),
     { disabled: !web || privately, shortcut: "⌥⌘S" });
   const inspect = action("lima-site-inspect", "outline", "Inspect", "Inspect page", thenClose(win, "Couldn't inspect the page", () => lazy.LimaPageInspector.open(win)),

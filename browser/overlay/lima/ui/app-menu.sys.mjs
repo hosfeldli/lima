@@ -69,7 +69,7 @@ export const ZOOM = {
 /** Fixed parts of the submenus; the rest (recent pages, bookmarks, containers, tools) is filled as each opens. */
 export const SUBMENUS = {
   bookmarks: [
-    { id: "bookmark-page", label: "Bookmark This Page…", icon: "bookmark", lima: "bookmark" },
+    { id: "bookmark-page", label: "Bookmark This Page", icon: "bookmark", lima: "bookmark" },
     { id: "manage-bookmarks", label: "Manage Bookmarks", icon: "list", command: "Browser:ShowAllBookmarks" },
     { id: "import-bookmarks", label: "Import Bookmarks…", icon: "inbox", lima: "import-bookmarks", private: false },
   ],
