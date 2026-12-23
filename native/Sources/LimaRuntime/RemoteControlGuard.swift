@@ -104,6 +104,6 @@ public enum RemoteControlGuard {
         // refused: this is a second line of defence, never a reason to break Lima.
         guard let launch = launch(of: parent) else { return nil }
         guard isRemoteControlled(arguments: launch.arguments, environment: launch.environment) else { return nil }
-        return isIsolatedRuntime(environment: environment) ? nil : "Lima’s runtime is unavailable while the browser is under remote control."
+        return isIsolatedRuntime(environment: environment) ? nil : "Lima's runtime is unavailable while the browser is under remote control."
     }
 }

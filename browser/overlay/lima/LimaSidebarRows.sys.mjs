@@ -41,7 +41,7 @@ function installTabButtons(win) {
     event.stopPropagation();
     event.preventDefault();
     root._blockDblClick = true;
-    unloadTabs(win, tab.multiselected ? gBrowser.selectedTabs : [tab]).catch(error => failed(win, "Couldn’t unload the tab", error));
+    unloadTabs(win, tab.multiselected ? gBrowser.selectedTabs : [tab]).catch(error => failed(win, "Couldn't unload the tab", error));
   }, true);
 }
 
@@ -76,7 +76,7 @@ export function syncNoteTitles(win) {
         // notes.changed renames every tab; this one follows the page now.
         follow(tab, noteTitleFallback(note));
       })
-      .catch(error => failed(win, "Couldn’t rename the note", error))
+      .catch(error => failed(win, "Couldn't rename the note", error))
       .finally(() => { if (sending.get(noteID) === label) sending.delete(noteID); });
   });
   const off = LimaBridge.onEvent(message => {

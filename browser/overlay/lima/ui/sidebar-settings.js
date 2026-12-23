@@ -9,10 +9,10 @@ export function sidebarFeatureCards() {
     return [input, el("label", { class: "row appearance-checkbox setting-check" }, input,
       el("span", {}, el("strong", { text: label }), detail ? el("small", { class: "muted", text: detail }) : null))];
   };
-  const [previews, previewRow] = checkbox("Preview tabs on hover");
+  const [previews, previewRow] = checkbox("Tab previews", "A picture of a tab when the pointer rests on it.");
   const [domains, domainRow] = checkbox("Show tab domains", "Show the website below its title when the row is tall enough.");
   const [guides, guideRow] = checkbox("Show folder guides");
-  const [lazy, lazyRow] = checkbox("Render large tab trees on demand", "When 80 or more tabs are open, defer drawing rows outside the sidebar viewport.");
+  const [lazy, lazyRow] = checkbox("Render large tab lists on demand", "When 80 or more tabs are open, defer drawing rows outside the sidebar viewport.");
   const close = el("select", { disabled: true }, [
     ["hover", "On hover or keyboard focus"], ["always", "Always"], ["never", "Never"],
   ].map(([value, text]) => el("option", { value, text })));
@@ -41,7 +41,7 @@ export function sidebarFeatureCards() {
       } catch {
         if (control.type === "checkbox") control.checked = !value;
         else control.value = control.dataset.saved;
-        showStatus("Couldn’t save this sidebar setting.");
+        showStatus("Couldn't save this sidebar setting.");
       } finally {
         control.dataset.saved = control.value;
         control.disabled = false;
@@ -55,10 +55,10 @@ export function sidebarFeatureCards() {
       control.disabled = false;
     }
   }
-  bridge.browser("sidebarPrefs", {}).then(paint).catch(() => showStatus("Couldn’t load sidebar settings."));
+  bridge.browser("sidebarPrefs", {}).then(paint).catch(() => showStatus("Couldn't load sidebar settings."));
   const restore = el("button", { onclick: async () => {
     try { paint(await bridge.browser("sidebarPrefs", { key: "restoreAppearance" })); showStatus(""); }
-    catch { showStatus("Couldn’t restore sidebar appearance."); }
+    catch { showStatus("Couldn't restore sidebar appearance."); }
   } }, "Restore defaults");
   return [
     ["Sidebar appearance", el("div", {}, el("label", { class: "row" }, "Sidebar width", width, "px"),

@@ -863,7 +863,7 @@ export async function renderStructured(app, note, shared) {
         recover.hidden = !conflicted;
         status.textContent = conflicted
           ? "This note changed elsewhere. Your edits are here. Save a copy to keep them."
-          : `Couldn’t save. ${errorText(error)}`;
+          : `Couldn't save. ${errorText(error)}`;
         // The runtime restarting or a full disk: try again shortly, so the
         // words reach disk without waiting for your next keystroke.
         if (!conflicted) setTimeout(() => { if (dirty && !conflicted) save(true); }, 2000);
@@ -956,7 +956,7 @@ export async function renderStructured(app, note, shared) {
           if (node.type === schema.nodes.image && node.attrs.src === address) tr.setNodeMarkup(pos, null, { ...node.attrs, src: `lima-attachment:${id}` });
         });
         if (tr.docChanged) view.dispatch(tr.setMeta("addToHistory", false));
-      } catch (error) { status.textContent = `Couldn’t keep a pasted picture: ${errorText(error)}`; }
+      } catch (error) { status.textContent = `Couldn't keep a pasted picture: ${errorText(error)}`; }
     }
   }
   async function downloadAttachment(href, label) {

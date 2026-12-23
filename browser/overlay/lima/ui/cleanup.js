@@ -27,7 +27,7 @@ export async function renderCleanup(app, start) {
   const side = el("div", { class: "cleanup-more" });
   const body = el("main", { class: "page cleanup-page" },
     el("div", { class: "cleanup-scope" }, el("label", {}, el("span", { text: "Review Cleanup" }), scopes)),
-    el("p", { class: "muted cleanup-intro", text: "Tick a change to see it on the right. Suggestions come from your tabs’ titles, addresses, folders and when you last used them, worked out on this Mac." }),
+    el("p", { class: "muted cleanup-intro", text: "Tick a change to see it on the right. Suggestions come from your tabs' titles, addresses, folders and when you last used them, worked out on this Mac." }),
     message,
     el("div", { class: "cleanup-review" }, groups, compare),
     side);
@@ -50,10 +50,10 @@ export async function renderCleanup(app, start) {
     try {
       const { kept } = await bridge.browser("cleanupUndo", { id });
       await analyze();
-      say(kept ? `Undone. ${count(kept, "thing")} you’ve changed since stayed as ${kept === 1 ? "it is" : "they are"}.` : "Undone. Everything is back where it was.");
+      say(kept ? `Undone. ${count(kept, "thing")} you've changed since stayed as ${kept === 1 ? "it is" : "they are"}.` : "Undone. Everything is back where it was.");
     } catch (error) {
       await analyze();
-      say(`Some of this couldn’t be undone: ${errorText(error)}`, id, "bad");
+      say(`Some of this couldn't be undone: ${errorText(error)}`, id, "bad");
     }
   }
   async function analyze() {

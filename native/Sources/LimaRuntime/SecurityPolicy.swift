@@ -33,7 +33,7 @@ extension Runtime {
     /// Settings and personal data that only Lima's own interface can use.
     static func requireLocalSettings(_ context: CallContext) throws {
         guard context.origin == .browser else {
-            throw BridgeError(.notAuthorized, "Only Lima’s browser interface can use this setting.")
+            throw BridgeError(.notAuthorized, "Only Lima's browser interface can use this setting.")
         }
     }
 }

@@ -84,7 +84,7 @@ const REACTS_TO = { complete: "complete", failed: "failed", blocked: "blocked", 
 export function setCompanionState(element, state, label) {
   const descriptions = { idle: "Ready", think: "Thinking", planning: "Planning", read: "Reading",
     tabs: "Working in tabs", write: "Writing", terminal: "Running a command", test: "Checking results",
-    waiting: "Waiting for you", blocked: "Needs your attention", complete: "Finished", failed: "Couldn’t finish",
+    waiting: "Waiting for you", blocked: "Needs your attention", complete: "Finished", failed: "Couldn't finish",
     delegate: "Handing off work", paused: "Paused", recover: "Recovering" };
   const title = label ?? descriptions[state] ?? "Working";
   if (element.title !== title) element.title = title;

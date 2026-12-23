@@ -360,7 +360,7 @@ public final class RuntimeClient: @unchecked Sendable {
             let count = read(fd, &buffer, buffer.count)
             if count < 0 && errno == EINTR { continue }
             if count < 0 && (errno == EAGAIN || errno == EWOULDBLOCK) {
-                throw BridgeError(.deadlineExceeded, "Lima’s runtime did not respond. An existing session may need to be closed before reopening Lima.")
+                throw BridgeError(.deadlineExceeded, "Lima's runtime did not respond. An existing session may need to be closed before reopening Lima.")
             }
             guard count > 0 else { throw BridgeError(.internalError, "runtime connection closed") }
             let payloads = try decoder.append(Data(buffer[0..<count]))

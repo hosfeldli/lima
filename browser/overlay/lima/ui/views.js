@@ -136,7 +136,7 @@ export async function renderIntegrations(app, section) {
       return [appearancePreview(), card("Theme", el("label", { class: "row" }, "Color scheme", theme)), card("Tab size", tabSizeSettings()), card("Sidebar shortcuts", sidebarSettings()),
         ...sidebarFeatureCards().map(([title, node]) => card(title, node)),
         advanced("Advanced", card("Toolbar", browsingToggle("tintToolbar", "Tint the toolbar to match the page", true)),
-          card("Folders", browsingToggle("folderStrips", "Show a thin colour strip beside coloured folders' tabs", false)))];
+          card("Folders", browsingToggle("folderStrips", "Show folder colour strips", false)))];
     },
     browsing: () => [
       card("Tabs", unloadSettings()),
@@ -205,7 +205,7 @@ export async function renderIntegrations(app, section) {
         policyLinks([["Data Retention", "retention"], ["Security Policy", "security"], ["Incident Response", "incident-response"]]))];
     },
     about: () => [
-      card("About Lima", el("div", { class: "about-lima" }, limaMark("about-mark", 64), el("p", { text: "Your browser, organized." })), legalNotices(),
+      card("About Lima", el("div", { class: "about-lima" }, limaMark("about-mark", 64), el("p", { text: "A calm Mac browser, built on Zen, that keeps your tabs in order." })), legalNotices(),
         el("div", { class: "row about-report" }, reportIssueButton(),
           el("small", { class: "muted", text: "Tell us what went wrong. You see every line before anything is sent." }))),
       card("Freezes", freezeSettings()),
@@ -903,7 +903,7 @@ function deviceSettings() {
     try {
       const failed = await bridge.browser("resetMediaPermissions");
       if (failed) permissionStatus.textContent = failed.length
-        ? `macOS couldn’t reset ${failed.join(", ")}. Check those permissions in System Settings.`
+        ? `macOS couldn't reset ${failed.join(", ")}. Check those permissions in System Settings.`
         : "Permissions reset. Quit and reopen Lima, then grant access when your site asks.";
     } catch (error) { permissionStatus.textContent = errorText(error); }
     finally { reset.disabled = false; }
@@ -912,11 +912,11 @@ function deviceSettings() {
     bridge.browser("mediaPermissionSettings", { pane: "screen" }).catch(error => { permissionStatus.textContent = errorText(error); });
   } }, "Open Screen Recording Settings");
   return el("div", {},
-    el("p", { class: "muted", text: "Check your devices here. To verify a site’s permissions, run its own call test." }),
+    el("p", { class: "muted", text: "Check your devices here. To verify a site's permissions, run its own call test." }),
     microphone, camera,
     el("div", { class: "device-test" }, el("div", { class: "row" }, el("strong", { text: "Speakers" }), el("span", { class: "spacer" }), sound), heard),
     el("details", {}, el("summary", { text: "Troubleshoot macOS permissions" }),
-      el("p", { class: "muted", text: "If permissions stopped working after an update, reset Lima’s camera, microphone and screen recording decisions." }),
+      el("p", { class: "muted", text: "If permissions stopped working after an update, reset Lima's camera, microphone and screen recording decisions." }),
       el("div", { class: "row" }, screen, reset), permissionStatus));
 }
 
@@ -1024,9 +1024,7 @@ function legalNotices() {
   const link = (label, url) => el("button", { class: "ghost", onclick: () => bridge.openTab(url) }, label);
   return el("div", { class: "legal-notices" },
     el("ul", { class: "privacy-facts" }, notices.map(([title, text]) => el("li", {}, icon("check"), el("span", {}, el("strong", { text: title }), " ", text)))),
-    el("div", { class: "row" },
-      link("Licenses", "about:license"),
-      link("Legal Center and PDFs", "https://lima.liamhosfeld.com/legal")),
+    el("div", { class: "row" }, link("Legal Center and PDFs", "https://lima.liamhosfeld.com/legal")),
     policyLinks([["Terms of Service", "terms"], ["End User License Agreement", "eula"], ["Open-source licenses", "licenses"],
       ["Connected Apps Policy", "ai-usage"], ["Partner Terms", "partner"]]));
 }
@@ -1222,8 +1220,8 @@ function rewindPictureSettings() {
 function privacySummary() {
   const facts = [
     "Lima encrypts Notebook data, Browsing Rewind and clipboard history on this Mac with a key only this Mac's Secure Enclave can unlock.",
-    "Lima collects no usage statistics or telemetry and doesn’t record your activity unless you turn on Remember what you read below, which stays on this Mac, encrypted.",
-    "Other apps can’t use Lima unless you let them in Integrations, and never see passwords, cookies or private windows.",
+    "Lima collects no usage statistics or telemetry and doesn't record your activity unless you turn on Remember what you read below, which stays on this Mac, encrypted.",
+    "Other apps can't use Lima unless you let them in Integrations, and never see passwords, cookies or private windows.",
     "Private browsing history stays out of Browsing Rewind and Recently Cleared.",
     "Page cleanup (hiding AI answers, ads and Shorts) runs on your Mac and sends nothing anywhere.",
     "Ad blocking runs on your Mac with uBlock Origin, built in. Its lists arrive only with Lima's own updates.",
@@ -1242,7 +1240,7 @@ function updateSettings() {
   const check = el("button", { class: "ghost", disabled: true, onclick: () => run("checkForUpdate") }, "Check for Updates");
   const install = el("button", { class: "primary", hidden: true, onclick: () => run("installUpdate") }, "Restart to Update");
   const notes = el("details", { id: "release-notes", class: "upgrade-notes", hidden: true, open: location.hash === "#release-notes" },
-    el("summary", { text: "What’s New" }));
+    el("summary", { text: "What's New" }));
   const notesContent = el("section");
   notes.append(notesContent);
   const whatsNew = el("button", { class: "ghost", onclick: () => {
@@ -1261,7 +1259,7 @@ function updateSettings() {
     idle: ["Lima is up to date", ""],
     checking: ["Checking for updates…", "Contacting the Lima release server."],
     available: ["Downloading update…", "Preparing the download."],
-    downloading: ["Downloading update…", "Lima verifies the update’s signature before offering to install it."],
+    downloading: ["Downloading update…", "Lima verifies the update's signature before offering to install it."],
     verifying: ["Verifying update…", "Checking the signature and code signing before offering to install it."],
     ready: ["Ready to Restart", "Restart now, or it installs when you quit Lima. Lima reopens with this browser profile, tabs, folders and settings."],
     installing: ["Restarting Lima…", "Saving the browser session before replacing the app."],

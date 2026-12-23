@@ -73,7 +73,7 @@ function renderStart(root) {
   setPage("Lima");
   root.replaceChildren(el("main", { class: "page narrow" },
     el("h1", { text: "Lima" }),
-    el("p", { class: "muted", text: "Your browser, organized." }),
+    el("p", { class: "muted", text: "A calm Mac browser, built on Zen, that keeps your tabs in order." }),
     el("div", { class: "row" },
       el("button", { class: "primary", onclick: () => bridge.browser("searchText", { text: "" }) }, "Search the web"),
       el("button", { class: "ghost", onclick: () => bridge.openTab("about:lima?view=notes") }, "Open Notebook"))));

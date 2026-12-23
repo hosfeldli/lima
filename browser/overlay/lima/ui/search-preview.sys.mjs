@@ -189,7 +189,7 @@ export const KEYS = Object.freeze([
   ["↩", "Open the result"],
   ["⌘↩", "Open in a new tab"],
   ["⌘L", "Open in this tab"],
-  ["→", "Show the result’s actions"],
+  ["→", "Show the result's actions"],
   ["⇥  ⇧⇥", "Next or previous scope"],
   ["esc", "Clear, then close"],
 ]);

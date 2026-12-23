@@ -118,14 +118,14 @@ enum Support {
               let info = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
               let identifier = info["CFBundleIdentifier"] as? String,
               let name = info["CFBundleExecutable"] as? String else {
-            return result("unknown", "Lima isn’t running from a browser app bundle.")
+            return result("unknown", "Lima isn't running from a browser app bundle.")
         }
         let executable = app.appendingPathComponent("Contents/MacOS").appendingPathComponent(name)
         var problems: [String] = []
         for (key, name) in [("NSCameraUsageDescription", "camera"), ("NSMicrophoneUsageDescription", "microphone")] {
             let text = info[key] as? String
             if text?.localizedCaseInsensitiveContains(name) != true || text?.localizedCaseInsensitiveContains("dictation") == true {
-                problems.append("The browser’s \(name) explanation is missing or incorrect.")
+                problems.append("The browser's \(name) explanation is missing or incorrect.")
             }
         }
         let engine = executable.deletingLastPathComponent().appendingPathComponent("zen")
@@ -136,7 +136,7 @@ enum Support {
             guard SecStaticCodeCreateWithPath(binary as CFURL, [], &code) == errSecSuccess, let code,
                   SecCodeCopySigningInformation(code, SecCSFlags(rawValue: kSecCSSigningInformation), &info) == errSecSuccess,
                   let details = info as? [String: Any] else {
-                problems.append("The signature of \(binary.lastPathComponent) couldn’t be read.")
+                problems.append("The signature of \(binary.lastPathComponent) couldn't be read.")
                 continue
             }
             if details[kSecCodeInfoIdentifier as String] as? String != identifier {
@@ -150,7 +150,7 @@ enum Support {
             }
         }
         return problems.isEmpty
-            ? result("ok", "The browser’s signing identity, media entitlements, and permission explanations match.")
+            ? result("ok", "The browser's signing identity, media entitlements, and permission explanations match.")
             : result("bad", problems.joined(separator: " "))
     }
 

@@ -8,7 +8,7 @@ import { upgradeGuide } from "./upgrade-guide.sys.mjs";
  * its commit messages) gets a card with an illustration drawn for it, and
  * the page's Pip celebrates. */
 export async function renderWhatsNew(app) {
-  setPage("What’s New", "spark");
+  setPage("What's New", "spark");
   document.body.classList.add("whats-new-page");
   // Lima's own theme, which may differ from the Mac's appearance.
   const dark = () => document.documentElement.getAttribute("lima-theme") === "dark";
@@ -45,9 +45,9 @@ export async function renderWhatsNew(app) {
     el("header", { class: "whats-new-hero" }, confetti, pip,
       el("div", {},
         el("p", { class: "whats-new-kicker" }, limaMark("whats-new-mark", 22), version ? `Lima ${version}` : "Lima"),
-        el("h1", { text: "What’s new" }),
+        el("h1", { text: "What's new" }),
         el("p", { class: "whats-new-lede", text: sections.length
-          ? `${sections.length} change${sections.length === 1 ? "" : "s"} in this update. Here’s what they mean for you.`
+          ? `${sections.length} change${sections.length === 1 ? "" : "s"} in this update. Here's what they mean for you.`
           : "This update brings small improvements and fixes." }))),
     guideCard,
     el("section", { class: "whats-new-grid", "aria-label": "Changes in this update" }, cards),

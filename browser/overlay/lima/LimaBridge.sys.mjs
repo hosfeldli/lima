@@ -86,7 +86,7 @@ class Bridge {
 
   async #ensureStarted() {
     if (this.#proc) return;
-    if (this.status === "failed") throw this.#startupError ?? new Error("Lima’s runtime exited repeatedly. Reopen Lima to retry.");
+    if (this.status === "failed") throw this.#startupError ?? new Error("Lima's runtime exited repeatedly. Reopen Lima to retry.");
     this.#starting ??= this.#start().finally(() => (this.#starting = null));
     await this.#starting;
   }
@@ -169,7 +169,7 @@ class Bridge {
     this.#buffer = new Uint8Array(0);
     for (const handle of this.#pending.values()) {
       handle.timer.cancel();
-      handle.reject(this.#startupError ?? new Error(`Lima’s runtime exited (${exitCode})`));
+      handle.reject(this.#startupError ?? new Error(`Lima's runtime exited (${exitCode})`));
     }
     this.#pending.clear();
     // Only exits in quick succession count: a runtime that ran a while and

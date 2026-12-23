@@ -49,7 +49,7 @@ export function renderWelcome(app) {
       chooser.addEventListener("import-undone", () => { imported = false; });
       return el("section", { class: "welcome-screen welcome-import" },
         heading("Bring your bookmarks"),
-        lede("Each browser’s bookmarks go into a folder of their own. Nothing changes in the other browser. You can skip this."),
+        lede("Each browser's bookmarks go into a folder of their own. Nothing changes in the other browser. You can skip this."),
         chooser,
         actions(back(), el("span", { class: "spacer" }), defaultRow, start));
     },

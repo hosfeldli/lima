@@ -1573,7 +1573,7 @@ async function renderClassic(app, note) {
         recover.hidden = !conflicted;
         status.textContent = conflicted
           ? "This note changed elsewhere. Your edits are here. Save a copy to keep them."
-          : `Couldn’t save. ${errorText(error)}`;
+          : `Couldn't save. ${errorText(error)}`;
       }
     });
     return saving;
