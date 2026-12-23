@@ -5,7 +5,7 @@ summary: Install Lima, bring your bookmarks and find your way around in a few mi
 ## Install Lima
 1. [Download Lima](/download) and open Lima.dmg.
 2. Drag Lima to Applications, then open it. It's signed and notarized by Apple, and there's no account to create.
-3. On the Welcome page, choose **Get Started**, bring your bookmarks over if you like, then **Start Browsing**. You can import later (see [Import bookmarks](/help/import-bookmarks)).
+3. On the Welcome page, choose **Get Started**, bring your bookmarks over if you like, then **Start Browsing**. Two boxes beside it, both unticked, make Lima your default browser and show [Today](/help/today-and-google) each morning. You can import later (see [Import bookmarks](/help/import-bookmarks)).
 4. A short tour (a few minutes) then shows what Lima does on the real controls, one thing per card: Lima Search, the sidebar, the broom and Clear All, the Notebook, Browsing Rewind, Glance and split view, Mini Lima, the music player, locking Lima, Automations and Teach Lima, connecting your AI apps, and what to do when a site won't load. **Try It** opens or does the thing for real; when you do it yourself (pin a tab, save a note), the card ticks itself off and moves on. **Skip** ends it; search for `tutorial` to see it again.
 
 Lima needs a Mac with Apple Silicon and macOS 14 or later.

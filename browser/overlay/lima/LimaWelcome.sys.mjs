@@ -10,6 +10,7 @@ const TUCKED = "lima.welcome.sidebarTucked";
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
   LimaTour: "resource://lima/LimaTour.sys.mjs",
+  LimaSearchPanel: "resource://lima/LimaSearchPanel.sys.mjs",
   ShellService: "moz-src:///browser/components/shell/ShellService.sys.mjs",
 });
 // Long enough for the sidebar to slide back in before the tour points at it.
@@ -48,6 +49,22 @@ async function retireBasics(win, keep = null) {
   }
 }
 
+/** First launch: Welcome is the tab in front. Zen opens Lima Search on the
+ * empty startup tab (zen.urlbar.open-on-startup); an untouched one closes
+ * so Welcome isn't hidden behind it. Zen's own startup focus runs once, so
+ * a second look a moment later covers it opening after this. */
+function showWelcome(win, tab) {
+  const settle = () => {
+    if (win.closed || !tab.isConnected || tab.closing) return;
+    if (win.gBrowser.selectedTab !== tab) win.gBrowser.selectedTab = tab;
+    const panel = lazy.LimaSearchPanel.panelFor(win);
+    if (panel?.isOpen && !panel.input.value) panel.close({ restoreFocus: false });
+    tab.linkedBrowser.focus();
+  };
+  settle();
+  win.setTimeout(() => { if (win.gBrowser.selectedTab === tab) settle(); }, 1200);
+}
+
 /** After the walkthrough, the sidebar slides back in from the left. */
 function revealSidebar(win) {
   if (!Services.prefs.getBoolPref(TUCKED, false)) return;
@@ -67,13 +84,14 @@ export const LimaWelcome = {
   },
 
   /** Ends the walkthrough and starts the Welcome Tour on the real window.
-   * `makeDefault` is the quiet checkbox on its last screen. */
-  async finish(win, browser, { makeDefault = false } = {}) {
+   * `makeDefault` and `showToday` are the quiet checkboxes on its last
+   * screen, both unticked: Today is opt-in (PRODUCT.md). */
+  async finish(win, browser, { makeDefault = false, showToday = false } = {}) {
     if (makeDefault) await this.makeDefaultBrowser().catch(error => console.error(error));
     revealSidebar(win);
     Services.prefs.setBoolPref(FINISHED, true);
-    // New installs start with Today on, from tomorrow (it never takes focus).
-    if (!Services.prefs.prefHasUserValue("lima.today.enabled")) {
+    // Ticked: Today from tomorrow morning (it never takes focus).
+    if (showToday && !Services.prefs.prefHasUserValue("lima.today.enabled")) {
       Services.prefs.setBoolPref("lima.today.enabled", true);
       const { dayKey } = ChromeUtils.importESModule("resource://lima/ui/today.sys.mjs");
       Services.prefs.setStringPref("lima.today.lastShown", dayKey());
@@ -103,5 +121,6 @@ export const LimaWelcome = {
     const walkthrough = finished ? null : existing ?? (firstLaunch ? introTab(win) : null);
     revealSidebar(win);
     await retireBasics(win, walkthrough);
+    if (firstLaunch && walkthrough) showWelcome(win, walkthrough);
   },
 };

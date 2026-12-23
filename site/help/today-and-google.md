@@ -5,7 +5,7 @@ summary: A calm page for the start of your day, and your unread mail and next me
 **Today** is a page for the start of your day: the date, the weather where you are, today's meetings with **Join** buttons, your unread mail, the notes you've been working on and the tabs you left open. Open it any time from Lima Search: type **Today**.
 
 ## Today, each morning
-Turn on **Show Today on your first Lima window each day** in Settings → Integrations → Today. New installs start with it on.
+Today is off until you turn it on: tick **Show Today each morning** on the Welcome page's last screen, or turn on **Show Today on your first Lima window each day** in Settings → Integrations → Today.
 
 Today appears once a day (a day starts at 4 AM): when you open Lima, or when you come back to your Mac after it slept or you were away. The first time, it covers the whole window for a moment: the date, **Good morning** (or afternoon, or evening) rising in, and the day at a glance (the weather, how many meetings and when the next one is, your unread mail). Then it shrinks into Today's tab in the sidebar. Click anywhere or press **Esc** to skip it, or choose **Open Today** to go straight to the page. With Reduce Motion on, it fades in and out without moving.
 
