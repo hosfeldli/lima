@@ -12,7 +12,7 @@ summary: One place to go anywhere and do anything. ⌘T, ⌘K, ⌘L and ⌘Space
 
 Everything is in one list, best first. A command ranks by how well its name matches what you typed, so `clear all` puts **Clear All Tabs** first and `new note` puts **New Note** first, with no special mode. The only difference between the shortcuts is where a page opens:
 - **⌘L** starts with the address of the page you're on, selected, and opens what you choose in this tab.
-- **⌘T**, **⌘K** and **⌘Space** open it in a new tab.
+- **⌘T**, **⌘K** and **⌘Space** open it in a new tab. (macOS keeps ⌘Space for Spotlight until you change Spotlight's shortcut; see [Search from any app](#search-from-any-app-space).)
 
 With nothing typed, Lima Search shows your recent places and recent commands together, at most eight. If you've selected text, the commands that suit it come first. Until you've run a command, it suggests a few first steps instead: **Import Bookmarks**, **Make Lima the Default Browser**, **Show the Welcome Tour** and **Open Settings**.
 
