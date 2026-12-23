@@ -12,7 +12,7 @@ import { TRANSFORMS } from "../overlay/lima/ui/formatter.sys.mjs";
 import {
   classifyIntent, formatShortcuts, fuseRanks, likeTerms, parseShortcuts, parseTimeFilter, shortcutMatch,
 } from "../overlay/lima/ui/search-ranking.sys.mjs";
-import { SETTINGS } from "../overlay/lima/ui/settings-index.sys.mjs";
+import { SETTING_ACTIONS, SETTINGS, settingById } from "../overlay/lima/ui/settings-index.sys.mjs";
 
 const source = path => readFileSync(new URL(`../overlay/lima/${path}`, import.meta.url), "utf8");
 
@@ -154,4 +154,34 @@ test("every Search setting can be found and changed from Search", () => {
   const unfindable = [...new Set(prefs)].filter(pref => !indexed.has(pref) && !lists.has(pref));
   assert.deepEqual(unfindable, []);
   for (const setting of SETTINGS) assert.ok(setting.title && setting.section && setting.pref, setting.id);
+});
+
+test("everyday browser words find their command or setting", () => {
+  // What someone from Safari or Chrome types first (the usability review's list).
+  const names = [...commandNames(), ...SETTINGS, ...SETTING_ACTIONS];
+  const expected = {
+    "pin": "Pin Tab", "pin tab": "Pin Tab", "unpin": "Unpin Tab", "split view": "Split View", "essentials": "Add to Shelf",
+    "add to shelf": "Add to Shelf", "print": "Print…", "zoom in": "Zoom In", "zoom out": "Zoom Out", "actual size": "Actual Size",
+    "extensions": "Extensions and Themes", "clear history": "Clear Recent History…", "clear browsing data": "Clear Recent History…",
+    "keyboard shortcuts": "Keyboard Shortcuts", "default browser": "Default Browser", "search engine": "Search Engine",
+    "duckduckgo": "Search Engine", "downloads folder": "Save Downloads To",
+  };
+  for (const [query, title] of Object.entries(expected)) {
+    const scored = names.map(command => ({ title: command.title, score: commandScore(query, command).score }));
+    const best = Math.max(...scored.map(entry => entry.score));
+    const mine = scored.find(entry => entry.title === title);
+    assert.ok(mine, `${title} exists`);
+    assert.ok(mine.score >= 80 && mine.score === best, `${query}: ${title} scores ${mine.score}, best ${best} (${scored.filter(entry => entry.score === best).map(entry => entry.title)})`);
+  }
+  // A picker opens its own row in Settings.
+  for (const action of SETTING_ACTIONS) assert.equal(settingById(action.id), action);
+  const panel = source("LimaSearchPanel.sys.mjs");
+  assert.match(panel, /SETTING_ACTIONS\.map\(action => \(\{ id: `setting:\$\{action\.id\}`/);
+  assert.match(panel, /&setting=\$\{encodeURIComponent\(action\.id\)\}/);
+  // Zen's own commands do the work.
+  const commands = source("LimaCommands.sys.mjs");
+  for (const id of ["cmd_zenTogglePinTab", "cmd_zenNewEmptySplit", "cmd_zenSplitViewUnsplit", "cmd_print", "cmd_fullZoomEnlarge", "cmd_fullZoomReduce", "cmd_fullZoomReset", "Tools:Addons", "Tools:Sanitize"]) {
+    assert.ok(commands.includes(`"${id}"`), id);
+  }
+  assert.match(commands, /gZenPinnedTabManager\?\.addToEssentials/);
 });

@@ -2,7 +2,7 @@ import { SETTLE } from "resource://lima/LimaMotion.sys.mjs";
 import { scanCardPlace } from "resource://lima/ui/window-geometry.sys.mjs";
 import { contextKinds, emptyRows, emptySections, leadingCommand, rankCommands } from "resource://lima/ui/commands.sys.mjs";
 import { buildSchemaForm, defaultValues, pruneValues } from "resource://lima/ui/schema-form.sys.mjs";
-import { SETTINGS, settingLabel, settingSchema } from "resource://lima/ui/settings-index.sys.mjs";
+import { SETTING_ACTIONS, SETTINGS, settingLabel, settingSchema } from "resource://lima/ui/settings-index.sys.mjs";
 import { readBrowserSetting, writeBrowserSetting } from "resource://lima/ui/browser-settings.sys.mjs";
 import {
   INITIAL_LIMIT, ResultSet, SCOPES, TARGETS, WEB_LIMIT, classifyIntent, fuseRanks, likeTerms, navigationURL, openTabMatch, parseShortcuts, parseTimeFilter, shortcutMatch,
@@ -1389,7 +1389,11 @@ class Panel {
   settingCommands() {
     // Settings rank below commands that match as well: "tab" finds tab
     // actions first, "tab previews" still finds its switch.
-    return SETTINGS.map(setting => ({ ...setting, id: `setting:${setting.id}`, group: "Settings", contexts: [], setting, weight: -25, run: () => {} }));
+    // Pickers and buttons (Default Browser, Search Engine) open their row in Settings.
+    const actions = SETTING_ACTIONS.map(action => ({ id: `setting:${action.id}`, title: action.title, description: action.description,
+      aliases: action.aliases ?? [], icon: "sliders", group: "Settings", contexts: [], weight: -10, private: true, openLabel: "Open",
+      run: () => { lazy.LimaTabs.openOrFocus(this.win, `about:lima?view=integrations&section=${action.section}&setting=${encodeURIComponent(action.id)}`); } }));
+    return [...SETTINGS.map(setting => ({ ...setting, id: `setting:${setting.id}`, group: "Settings", contexts: [], setting, weight: -25, run: () => {} })), ...actions];
   }
 
   /** Registered commands plus settings (settings only while typing). */
@@ -1430,7 +1434,7 @@ class Panel {
     return { key: command.id.startsWith("mcp:") ? command.id : `cmd:${command.id}`, kind: "command", icon: command.icon ?? "bolt",
       title: command.title, suffix: command.suffix, subtitle: alias && !description.toLowerCase().includes(alias) ? `“${alias}” · ${description}` : description,
       shortcut: command.shortcut || null, cmd: command, contextual, relevance: Math.min(100, score + (contextual ? 12 : 0)),
-      action: command.form && !command.quick ? "Open" : "Run", command: true, inline: true, run: () => this.runCommand(command) };
+      action: command.openLabel ?? (command.form && !command.quick ? "Open" : "Run"), command: true, inline: true, run: () => this.runCommand(command) };
   }
 
   /** Every command and setting for `text`, best first: the selection,

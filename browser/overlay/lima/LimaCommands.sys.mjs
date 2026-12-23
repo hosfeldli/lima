@@ -64,6 +64,10 @@ const RECENT = "lima.commands.recent";
 const readList = pref => { try { const value = JSON.parse(Services.prefs.getStringPref(pref, "[]")); return Array.isArray(value) ? value.filter(item => typeof item === "string") : []; } catch { return []; } };
 const writeList = (pref, list) => Services.prefs.setStringPref(pref, JSON.stringify(list.slice(0, 40)));
 const open = url => ctx => { lazy.LimaTabs.openOrFocus(ctx.win, url); };
+/** Runs one of the window's own commands (Zen's or Firefox's), as its menu item would. */
+const windowCommand = id => ctx => { ctx.win.document.getElementById(id)?.doCommand(); };
+const selectedTab = ctx => ctx?.win?.gBrowser?.selectedTab ?? null;
+const realTab = tab => !!tab && !tab.hasAttribute("zen-empty-tab") && !tab.hasAttribute("zen-glance-tab");
 const system = () => Services.scriptSecurityManager.getSystemPrincipal();
 const markdownURL = url => `<${String(url).replace(/[<>\s]/g, encodeURIComponent)}>`;
 
@@ -297,8 +301,61 @@ const BUILTINS = [
       if (!tabs.length) return { notice: "Select the tabs to keep first." };
       ctx.win.gZenFolders.createFolder(tabs, { renameFolder: true });
     } },
+  // Zen's own tab and page commands (its command palette offers the same,
+  // ZenUBGlobalActions), under the names Safari and Chrome use.
+  { id: "pin-tab", title: "Pin Tab", description: "Keep this tab at the top of the sidebar; Clear All leaves it", icon: "pin", group: "Tabs",
+    order: 6.1, private: true, aliases: ["pin", "pin this tab", "keep tab"], leadsFor: ["pin"],
+    available: ctx => { const tab = selectedTab(ctx); return !ctx || (realTab(tab) && !tab.pinned); },
+    run: windowCommand("cmd_zenTogglePinTab") },
+  { id: "unpin-tab", title: "Unpin Tab", description: "Make this pinned tab an ordinary temporary tab again", icon: "pin", group: "Tabs",
+    order: 6.1, private: true, aliases: ["unpin", "pin"], leadsFor: ["unpin", "pin"],
+    available: ctx => { const tab = selectedTab(ctx); return !!ctx && realTab(tab) && tab.pinned && !tab.hasAttribute("zen-essential"); },
+    run: windowCommand("cmd_zenTogglePinTab") },
+  { id: "add-to-shelf", title: "Add to Shelf", description: "Keep this site as a tile at the top of the sidebar (Zen calls it Essentials)", icon: "star",
+    group: "Tabs", order: 6.15, private: true, aliases: ["essentials", "add to essentials", "shelf", "tile"], leadsFor: ["essentials", "shelf"],
+    available: ctx => {
+      const tab = selectedTab(ctx);
+      if (!ctx) return true;
+      try { return realTab(tab) && !tab.hasAttribute("zen-essential") && ctx.win.gZenPinnedTabManager?.canEssentialBeAdded(tab) !== false; } catch { return false; }
+    },
+    run: ctx => { ctx.win.gZenPinnedTabManager?.addToEssentials(ctx.win.gBrowser.selectedTab); } },
+  { id: "remove-from-shelf", title: "Remove from Shelf", description: "Take this tile off the Shelf; the tab stays open", icon: "star",
+    group: "Tabs", order: 6.15, private: true, aliases: ["remove from essentials", "essentials", "shelf"], leadsFor: ["essentials", "shelf"],
+    available: ctx => !!ctx && !!selectedTab(ctx)?.hasAttribute("zen-essential"),
+    run: ctx => { ctx.win.gZenPinnedTabManager?.removeEssentials(ctx.win.gBrowser.selectedTab); } },
+  { id: "split-view", title: "Split View", description: "This tab beside another one; with tabs selected, those side by side", icon: "split",
+    group: "Window", private: true, aliases: ["split", "split screen", "side by side", "split tabs", "two tabs"], leadsFor: ["split"],
+    available: ctx => !ctx || (!!ctx.win?.gZenViewSplitter && !ctx.win.gZenViewSplitter.splitViewActive && realTab(selectedTab(ctx))),
+    run: ctx => {
+      const tabs = ctx.win.gBrowser.selectedTabs.filter(realTab);
+      if (tabs.length > 1) ctx.win.gZenViewSplitter.splitTabs(tabs);
+      else ctx.win.document.getElementById("cmd_zenNewEmptySplit")?.doCommand();
+    } },
+  { id: "unsplit-view", title: "Close Split View", description: "Back to one tab at a time; every tab stays open", icon: "split",
+    group: "Window", private: true, aliases: ["unsplit", "split view", "split", "end split view"], leadsFor: ["unsplit", "split"],
+    available: ctx => !!ctx?.win?.gZenViewSplitter?.splitViewActive, run: windowCommand("cmd_zenSplitViewUnsplit") },
+  { id: "print", title: "Print…", description: "Print this page or save it as a PDF", icon: "print", shortcut: "⌘P", group: "Window", private: true,
+    aliases: ["print page", "print to pdf", "printer"], leadsFor: ["print"],
+    available: ctx => !ctx || realTab(selectedTab(ctx)), run: windowCommand("cmd_print") },
+  { id: "zoom-in", title: "Zoom In", description: "Make this site's pages bigger", icon: "plus", shortcut: "⌘+", group: "Window", private: true,
+    aliases: ["bigger", "larger text", "enlarge", "make bigger"], run: windowCommand("cmd_fullZoomEnlarge") },
+  { id: "zoom-out", title: "Zoom Out", description: "Make this site's pages smaller", icon: "minus", shortcut: "⌘−", group: "Window", private: true,
+    aliases: ["smaller", "smaller text", "make smaller"], run: windowCommand("cmd_fullZoomReduce") },
+  { id: "zoom-reset", title: "Actual Size", description: "This site's pages back to the default zoom", icon: "search", shortcut: "⌘0", group: "Window", private: true,
+    aliases: ["reset zoom", "zoom reset", "100%", "normal size", "zoom 100"], run: windowCommand("cmd_fullZoomReset") },
+  { id: "extensions", title: "Extensions and Themes", description: "Add, turn off or remove extensions and themes", icon: "puzzle", shortcut: "⇧⌘A",
+    group: "Window", aliases: ["extensions", "add-ons", "addons", "themes", "plugins", "ad blocker extension"], leadsFor: ["extensions"],
+    run: windowCommand("Tools:Addons") },
+  // Firefox's Clear Recent History (the History menu's item). Lima's own
+  // Delete Data… clears what Lima keeps; this one clears the browser's.
+  { id: "clear-history", title: "Clear Recent History…", description: "Delete history, cookies and cached pages for a time range you choose", icon: "trash",
+    shortcut: "⇧⌘⌫", group: "Settings", aliases: ["clear history", "clear browsing data", "delete history", "clear cookies", "clear cache", "erase history"], run: windowCommand("Tools:Sanitize") },
+  { id: "keyboard-shortcuts", title: "Keyboard Shortcuts", description: "Lima's shortcuts, and the ones you can change", icon: "keyboard", group: "Settings",
+    private: true, aliases: ["shortcuts", "hotkeys", "key bindings", "keys", "keyboard"],
+    run: open("about:lima?view=integrations&section=shortcuts") },
   { id: "rewind", title: "Browsing Rewind", description: "History, recently closed and recently cleared tabs in one timeline", icon: "history",
-    group: "Tabs", order: 6, aliases: ["history", "recently closed", "recently cleared", "closed tabs", "restore tabs", "timeline"], run: open("about:lima?view=rewind") },
+    group: "Tabs", order: 6, aliases: ["history", "recently closed", "recently cleared", "closed tabs", "restore tabs", "timeline"], leadsFor: ["history"],
+    run: open("about:lima?view=rewind") },
   { id: "find", title: "Find in Page", description: "Search the text of this page", icon: "search", shortcut: "⌘F", group: "Window", private: true, contexts: ["page"],
     aliases: ["search page", "find text", "find on page"], run: ctx => { ctx.win.gLazyFindCommand?.("onFindCommand") ?? ctx.win.gBrowser.getFindBar().then(bar => bar.onFindCommand()); } },
   { id: "bookmark", title: "Bookmark This Page", description: "Add the current page to your bookmarks", icon: "bookmark", group: "Window", contexts: ["page"],
@@ -307,7 +364,7 @@ const BUILTINS = [
     group: "Window", aliases: ["import", "import from chrome", "import from safari", "import from arc", "move from another browser"],
     run: open("about:lima?view=import") },
   { id: "downloads", title: "Show Downloads", description: "Files you downloaded", icon: "download", group: "Window", private: true,
-    aliases: ["downloads", "downloaded files"], run: open("about:downloads") },
+    aliases: ["downloads", "downloaded files"], leadsFor: ["downloads"], run: open("about:downloads") },
   { id: "mini", title: "Open Mini Lima", description: "A small floating browser window", icon: "web", group: "Window",
     aliases: ["mini window", "quick view", "floating window"], run: () => { lazy.LimaMini.open(); } },
   { id: "glance-tab", title: "Open Glance as Tab", description: "Keep the page you're previewing as an ordinary tab", icon: "tab", shortcut: "⌘O",
@@ -353,7 +410,7 @@ const BUILTINS = [
     aliases: ["sync", "sync map", "sync between macs", "other mac", "link spaces", "pair", "join sync", "sync code", "icloud"],
     run: ctx => { lazy.LimaSyncMap.open(ctx.win); } },
   { id: "settings", title: "Open Settings", description: "All of Lima's settings", icon: "sliders", shortcut: "⌘,", group: "Settings", private: true,
-    aliases: ["preferences", "options"], run: open("about:lima?view=integrations") },
+    aliases: ["preferences", "options"], leadsFor: ["settings", "preferences"], run: open("about:lima?view=integrations") },
   // The one Lock (LimaAppLock, LimaCensor): blur and lock until your PIN,
   // Touch ID or your Mac's password. Censor Mode's words still find it.
   { id: "lock-lima", title: "Lock Lima", description: "Blur the screen and lock it until your PIN, Touch ID or Mac password", icon: "lock", shortcut: "⌃⌘H",

@@ -1357,8 +1357,10 @@ export function jumpToSetting(content, id) {
   const rows = [...content.querySelectorAll(".settings-pane:not([hidden]) :is(label, .row, .settings-link-row, li)")]
     .filter(node => node.offsetParent !== null || node.closest("details:not([open])"));
   const text = node => node.textContent.toLowerCase();
-  const found = rows.filter(node => words.some(word => word && text(node).includes(word)))
-    .sort((a, b) => a.textContent.length - b.textContent.length)[0];
+  // Firefox's and Zen's rows carry their id; Lima's are found by their words.
+  const found = content.querySelector(`.settings-pane:not([hidden]) [data-setting="${CSS.escape(id)}"]`)
+    ?? rows.filter(node => words.some(word => word && text(node).includes(word)))
+      .sort((a, b) => a.textContent.length - b.textContent.length)[0];
   if (!found) return null;
   for (let details = found.closest("details"); details; details = details.parentElement?.closest("details")) details.open = true;
   found.scrollIntoView({ block: "center" });
