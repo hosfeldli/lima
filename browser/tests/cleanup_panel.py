@@ -488,8 +488,14 @@ def main(app):
                       "Approve All closes one copy, with Undo, and closes the panel", whole)
 
                 # Review's Clear temporary tabs: Clear All, with Undo in the window's toast.
+                lima.run('const done = arguments[arguments.length - 1]; gBrowser.selectedTab = gBrowser.addTab("about:lima?view=cleanup",'
+                         ' { triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal() }); setTimeout(() => done(true), 1500);')
                 lima.send("Marionette:SetContext", {"value": "content"})
-                lima.send("WebDriver:Navigate", {"url": "about:lima?view=cleanup"})
+                handles = lima.send("WebDriver:GetWindowHandles", {})
+                for handle in (handles.get("value", []) if isinstance(handles, dict) else handles):
+                    lima.send("WebDriver:SwitchToWindow", {"handle": handle})
+                    if lima.send("WebDriver:GetCurrentURL", {})["value"].startswith("about:lima?view=cleanup"):
+                        break
                 clicked = lima.send("WebDriver:ExecuteAsyncScript", {"script": REVIEW_CLEAR_CLICK, "args": []})["value"]
                 lima.send("Marionette:SetContext", {"value": "chrome"})
                 undone = lima.run(REVIEW_CLEAR_UNDO) if not clicked.get("error") else {}
