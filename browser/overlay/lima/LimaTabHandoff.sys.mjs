@@ -13,13 +13,17 @@
  * Tabs open on your other Macs (Settings → Sync → "Show tabs in use on your
  * other Macs", on once your Macs are paired): this Mac tells your others,
  * sealed through Lima's relay, which pages it has open and which is in
- * front; a tab another Mac is using shows a small lock, and opening it here
- * offers Take Over, which brings the page with its scroll position and form
- * contents and leaves the other Mac's copy unloaded. The rules are in
- * ui/tab-elsewhere.sys.mjs. Never private windows; never a tab in a call. */
+ * front; a tab another Mac is using shows a small lock, and here it's view
+ * only (view-only.css, LimaViewOnlyChild): its edges blur, its middle stays
+ * sharp, clicks and typing are kept out, and a bar across the top says
+ * which Mac has it, with Take Over. That brings the page with its scroll
+ * position and form contents; the other Mac's copy turns view only, saying
+ * who took it, with Take Back. The rules are in ui/tab-elsewhere.sys.mjs.
+ * Never private windows; never a tab in a call. */
 
 import { handoffWords, itemFromTabState, tabStateFromItem } from "resource://lima/ui/page-parts.sys.mjs";
-import { ANSWER_MS, answerTakeOver, elsewhereWords, inUseElsewhere, presenceKey, presenceTabs, takeableTabs } from "resource://lima/ui/tab-elsewhere.sys.mjs";
+import { ANSWER_MS, answerTakeOver, IN_USE_MS, inUseElsewhere, presenceKey, presenceTabs, SETTLE_MS, takeableTabs, viewOnlyWords } from "resource://lima/ui/tab-elsewhere.sys.mjs";
+import { MOTION } from "resource://lima/LimaSidebarMotion.sys.mjs";
 import { registerSidebarAction } from "resource://lima/LimaSidebarActions.sys.mjs";
 
 const lazy = {};
@@ -40,10 +44,19 @@ ChromeUtils.defineESModuleGetters(lazy, {
 export const SETTINGS_URL = "about:lima?view=integrations&section=browsing";
 const state = { started: false, status: null, received: [], pairRequests: [], opened: [], scrolled: [] };
 const LIVE_PREF = "lima.sync.liveTabs";
+/** Tabs opening, closing and titles loading settle first; a new page in
+ * front goes at once (a burst of select and location change is one). */
 const LIVE_AFTER_MS = 1500;
-/** Tabs in use on your other Macs: what they said, what's marked here, and Take Overs under way. */
-const live = { sent: "", macs: [], marks: new Map(), handedOff: new Map(), settled: new Map(), waiting: new Map(), offered: new Map(), timer: null,
-  log: [] };
+const LIVE_FRONT_MS = 60;
+const VIEW_ACTOR = "LimaViewOnly";
+const VIEW_KEY = "lima.viewOnly";
+const VIEW_SHEET = "resource://lima/view-only.css";
+const reducedMotion = win => win.matchMedia("(prefers-reduced-motion: reduce)").matches;
+/** Tabs in use on your other Macs: what they said, what's marked here, the
+ * page in front and since when, pages this Mac took over or handed off,
+ * Take Overs under way, and the view-only pages' bars. */
+const live = { sent: "", macs: [], me: "", asked: 0, marks: new Map(), handedOff: new Map(), took: new Map(), front: { tab: null, key: null, since: 0 }, waiting: new Map(),
+  views: new Map(), shared: "", actor: false, timer: null, due: 0, expiry: null, publishing: false, again: false, log: [], timing: [], nudged: 0 };
 
 function log(message) {
   Services.console.logStringMessage(`[lima] tab handoff: ${message}`);
@@ -293,10 +306,17 @@ export const LimaTabHandoff = {
       if (!win?.gBrowser || lazy.PrivateBrowsingUtils.isWindowPrivate(win) || win.limaLiveTabs) return;
       win.limaLiveTabs = true;
       const soon = () => this.publishLiveSoon();
+      // What's in front changed: your other Macs hear at once, and this Mac
+      // shows at once whether the page in front is in use elsewhere.
+      const front = () => { this.noteFront(); this.publishLiveSoon(true); this.mark(); };
       for (const type of ["TabOpen", "TabClose", "TabAttrModified"]) win.gBrowser.tabContainer.addEventListener(type, soon);
-      win.gBrowser.tabContainer.addEventListener("TabSelect", event => { soon(); this.offer(win, event.target); });
-      win.gBrowser.addTabsProgressListener({ onLocationChange(browser, progress) { if (progress.isTopLevel) soon(); } });
-      win.addEventListener("activate", soon);
+      win.gBrowser.tabContainer.addEventListener("TabSelect", front);
+      win.gBrowser.tabContainer.addEventListener("TabBrowserInserted", () => { if (live.marks.size) this.syncViews(); });
+      win.gBrowser.addTabsProgressListener({ onLocationChange: (browser, progress) => {
+        if (!progress.isTopLevel) return;
+        if (browser === win.gBrowser.selectedBrowser) front(); else soon();
+      } });
+      win.addEventListener("activate", front);
     };
     for (const win of Services.wm.getEnumerator("navigator:browser")) watch(win);
     Services.obs.addObserver(subject => watch(subject), "browser-delayed-startup-finished");
@@ -306,50 +326,89 @@ export const LimaTabHandoff = {
     this.readInbox().catch(() => {});
   },
 
+  /** The page in front of the front window, and since when: a page's claim
+   * starts when it comes to front (another tab, or another page in the same
+   * tab), and a Take Over lasts while it stays. */
+  noteFront() {
+    const win = frontWindow();
+    const tab = win?.gBrowser?.selectedTab ?? null;
+    const key = tab ? presenceKey(lazy.tabURL(tab)) : null;
+    if (live.front.tab === tab && live.front.key === key) return live.front;
+    for (const taken of [...live.took.keys()]) if (taken !== key) live.took.delete(taken);
+    live.front = { tab, key, since: Date.now() };
+    return live.front;
+  },
+
   /** This Mac's open web pages (never private windows), the front window's selected tab as in front. */
   localPresence() {
     const front = frontWindow();
+    const { tab: frontTab, since } = this.noteFront();
     const tabs = [];
     for (const win of Services.wm.getEnumerator("navigator:browser")) {
       if (win.closed || lazy.PrivateBrowsingUtils.isWindowPrivate(win) || win.limaMini) continue;
       for (const tab of win.gBrowser.tabs) {
         if (tab.closing) continue;
-        tabs.push({ url: lazy.tabURL(tab) ?? "", title: tab.label ?? "", selected: win === front && tab === win.gBrowser.selectedTab, used: tab.lastAccessed || 0 });
+        const selected = win === front && tab === frontTab;
+        const url = lazy.tabURL(tab) ?? "";
+        tabs.push({ url, title: tab.label ?? "", selected, used: tab.lastAccessed || 0, since: selected ? since : 0,
+          took: selected ? live.took.get(presenceKey(url)) ?? 0 : 0 });
       }
     }
     return presenceTabs(tabs, { handedOff: live.handedOff });
   },
 
-  publishLiveSoon() {
+  /** Publishes soon: at once (`fast`, a new page in front) or after things
+   * settle (tabs opening, closing, titles loading). An earlier publish
+   * already coming covers a later one. */
+  publishLiveSoon(fast = false) {
     const win = frontWindow();
     if (!win) return;
+    const delay = fast ? LIVE_FRONT_MS : LIVE_AFTER_MS;
+    const due = Date.now() + delay;
+    if (live.timer && live.due <= due) return;
     win.clearTimeout(live.timer);
-    live.timer = win.setTimeout(() => { this.publishLive().catch(() => {}); }, LIVE_AFTER_MS);
+    live.due = due;
+    live.timer = win.setTimeout(() => { live.timer = null; live.due = 0; this.publishLive().catch(() => {}); }, delay);
   },
 
   async publishLive() {
-    const tabs = this.liveOn() ? this.localPresence() : [];
-    const active = !!Services.focus.activeWindow;
-    // Only what changed goes (titles settling while a page loads don't).
-    const sent = JSON.stringify([active, tabs.map(tab => [tab.key, tab.selected])]);
-    if (sent !== live.sent) {
-      // Not paired: the runtime says so, and nothing leaves this Mac.
-      const result = await lazy.LimaBridge.request("sync.tabs.publish", { tabs, active }).catch(() => null);
-      if (result) live.sent = sent;
+    if (live.publishing) { live.again = true; return; }
+    live.publishing = true;
+    try {
+      const tabs = this.liveOn() ? this.localPresence() : [];
+      const active = !!Services.focus.activeWindow;
+      // Only what changed goes (titles settling while a page loads don't).
+      const sent = JSON.stringify([active, tabs.map(tab => [tab.key, tab.selected, tab.since, tab.took])]);
+      if (sent !== live.sent) {
+        // Not paired: the runtime says so, and nothing leaves this Mac.
+        const at = Date.now();
+        const result = await lazy.LimaBridge.request("sync.tabs.publish", { tabs, active }).catch(() => null);
+        if (result) { live.sent = sent; live.timing.push({ publish: Date.now() - at }); }
+      }
+      this.mark();
+    } finally {
+      live.publishing = false;
+      if (live.again) { live.again = false; this.publishLive().catch(() => {}); }
     }
-    this.mark();
   },
 
   async refreshOthers() {
     if (!this.liveOn()) { live.macs = []; this.mark(); return; }
+    // Pushes can cross: only the latest read's answer counts.
+    const asked = ++live.asked;
     const answer = await lazy.LimaBridge.request("sync.tabs.others").catch(() => null);
+    if (asked !== live.asked) return;
     live.macs = answer?.macs ?? [];
+    if (answer?.me) live.me = answer.me;
     this.mark();
   },
 
-  /** Marks the tabs here another Mac is using: a small lock and its name. */
+  /** Marks the tabs here another Mac holds (a small lock and its name) and
+   * makes them view only. */
   mark() {
-    live.marks = this.liveOn() ? inUseElsewhere(this.localPresence(), live.macs, { settled: live.settled }) : new Map();
+    const now = Date.now();
+    for (const [key, handed] of live.handedOff) if (now - handed.at > IN_USE_MS) live.handedOff.delete(key);
+    live.marks = this.liveOn() ? inUseElsewhere(this.localPresence(), live.macs, { now, handedOff: live.handedOff, device: live.me }) : new Map();
     for (const win of Services.wm.getEnumerator("navigator:browser")) {
       if (win.closed || lazy.PrivateBrowsingUtils.isWindowPrivate(win)) continue;
       for (const tab of win.gBrowser.tabs) {
@@ -357,48 +416,240 @@ export const LimaTabHandoff = {
         if (info) tab.setAttribute("lima-elsewhere", info.name); else tab.removeAttribute("lima-elsewhere");
       }
     }
+    this.syncViews();
+    this.expireLater(now);
   },
 
-  /** Opening a tab another Mac is using offers Take Over, once per lock. */
-  offer(win, tab) {
+  /** While a page is marked, one timer for when that Mac's word goes stale
+   * (nothing runs while nothing is marked). */
+  expireLater(now) {
+    const win = frontWindow();
+    if (!win) return;
+    win.clearTimeout(live.expiry);
+    live.expiry = null;
+    if (!live.marks.size) return;
+    let next = Infinity;
+    for (const mac of live.macs) if (mac.tabs?.some(tab => tab.selected && live.marks.get(tab.key)?.device === mac.device)) next = Math.min(next, (Number(mac.at) || 0) + IN_USE_MS);
+    for (const [key, handed] of live.handedOff) if (live.marks.get(key)?.device === handed.device) next = Math.min(next, handed.at + SETTLE_MS);
+    if (next === Infinity) return;
+    live.expiry = win.setTimeout(() => this.mark(), Math.max(1000, next - now + 50));
+  },
+
+  // MARK: View only
+
+  /** Every loaded tab another Mac holds is view only, with the edge and the
+   * bar on its page; the rest are as they always are. Never a private
+   * window's tab, never a tab in a call. */
+  syncViews() {
+    const wanted = new Map();
+    for (const win of Services.wm.getEnumerator("navigator:browser")) {
+      if (win.closed || lazy.PrivateBrowsingUtils.isWindowPrivate(win) || !win.gBrowser) continue;
+      for (const tab of win.gBrowser.tabs) {
+        const info = live.marks.get(presenceKey(lazy.tabURL(tab)));
+        const browser = tab.linkedBrowser;
+        if (!info || tab.closing || !tab.linkedPanel || !browser?.parentNode || lazy.callProtection(tab)) continue;
+        wanted.set(browser, { win, tab, info });
+      }
+    }
+    for (const [browser, view] of live.views) {
+      const want = wanted.get(browser);
+      if (!want || view.key !== presenceKey(lazy.tabURL(want.tab))) { if (view.phase !== "taking") this.removeView(browser); }
+    }
+    for (const [browser, { win, tab, info }] of wanted) this.showView(win, tab, browser, info);
+    this.shareViews();
+  },
+
+  showView(win, tab, browser, info) {
     const key = presenceKey(lazy.tabURL(tab));
-    const info = key && live.marks.get(key);
-    if (!info || live.offered.get(key) === info.used) return;
-    live.offered.set(key, info.used);
-    const words = elsewhereWords(info.name);
-    lazy.showSidebarNotice(win, { ...words, duration: 20_000, actions: [["Take Over", () => this.takeOver(win, tab).catch(error => this.failed(win, error))]] });
+    let view = live.views.get(browser);
+    if (!view) {
+      view = this.buildView(win, browser);
+      live.views.set(browser, view);
+      view.phase = "";
+    }
+    view.tab = tab;
+    view.key = key;
+    // A step under way, or its answer, stays until you act or the lock moves.
+    const settledPhase = info.taken ? "taken" : "held";
+    const sameMac = view.device === info.device;
+    if (!(sameMac && ["taking", "refused", "silent"].includes(view.phase))) view.phase = settledPhase;
+    view.device = info.device;
+    view.name = info.name;
+    this.drawView(view);
+  },
+
+  buildView(win, browser) {
+    const doc = win.document;
+    if (!win.limaViewOnlySheet) {
+      win.limaViewOnlySheet = true;
+      try { win.windowUtils.loadSheetUsingURIString(VIEW_SHEET, win.windowUtils.AUTHOR_SHEET); } catch (error) { log(`sheet: ${error}`); }
+    }
+    const html = (name, attrs = {}) => {
+      const node = doc.createElementNS("http://www.w3.org/1999/xhtml", name);
+      for (const [attr, value] of Object.entries(attrs)) node.setAttribute(attr, value);
+      return node;
+    };
+    const edge = html("div", { class: "lima-viewonly-edge", "aria-hidden": "true" });
+    edge.append(html("span", { class: "lima-viewonly-shade" }));
+    for (const ring of ["3", "2", "1"]) for (const side of ["top", "bottom", "left", "right"]) edge.append(html("span", { "data-ring": ring, "data-side": side }));
+    const bar = html("div", { class: "lima-viewonly-bar", role: "status", "aria-live": "polite" });
+    const glyph = html("span", { class: "lima-viewonly-glyph", "aria-hidden": "true" });
+    const copy = html("p", { class: "lima-viewonly-copy" });
+    const title = html("strong");
+    const detail = html("span");
+    copy.append(title, detail);
+    const action = html("button", { class: "lima-viewonly-action", type: "button" });
+    const progress = html("span", { class: "lima-viewonly-progress", "aria-hidden": "true" });
+    bar.append(glyph, copy, action, progress);
+    const view = { win, browser, edge, bar, title, detail, action };
+    action.addEventListener("click", () => {
+      const tab = view.tab;
+      if (!tab || view.phase === "taking") return;
+      this.takeOver(win, tab, { device: view.device, name: view.name }).catch(error => {
+        view.phase = "refused";
+        view.reason = String(error?.message ?? error);
+        this.drawView(view);
+      });
+    });
+    browser.parentNode.append(edge, bar);
+    // In: the bar drops a little into place and the edge fades in; under
+    // Reduce Motion nothing travels, both crossfade. The edge's parts fade
+    // one by one (a fading parent would stop their blur drawing).
+    const enter = { duration: MOTION.open, easing: "cubic-bezier(.2, .8, .25, 1)" };
+    bar.animate(reducedMotion(win) ? [{ opacity: 0 }, { opacity: 1 }] : [{ opacity: 0, transform: "translateY(-6px)" }, { opacity: 1, transform: "none" }], enter);
+    for (const part of edge.children) part.animate([{ opacity: 0 }, { opacity: 1 }], { ...enter, duration: MOTION.settle });
+    return view;
+  },
+
+  drawView(view) {
+    const words = viewOnlyWords(view.phase, view.name, view.reason);
+    view.title.textContent = words.title;
+    view.detail.textContent = words.detail;
+    view.action.textContent = words.action;
+    view.action.hidden = !words.action;
+    view.bar.toggleAttribute("data-busy", !!words.busy);
+    if (words.tone) view.bar.dataset.tone = words.tone; else delete view.bar.dataset.tone;
+    view.bar.dataset.phase = view.phase;
+    view.bar.setAttribute("aria-label", `${words.title}. ${words.detail}`);
+  },
+
+  removeView(browser) {
+    const view = live.views.get(browser);
+    if (!view) return;
+    live.views.delete(browser);
+    const { win, bar, edge } = view;
+    const gone = () => { bar.remove(); edge.remove(); };
+    if (!bar.isConnected || win.closed) { gone(); return; }
+    // Out: a crossfade (and a short lift without Reduce Motion), so the page is simply live again.
+    const frames = reducedMotion(win) ? [{ opacity: 1 }, { opacity: 0 }] : [{ opacity: 1 }, { opacity: 0, transform: "translateY(-4px)" }];
+    const animation = bar.animate(frames, { duration: MOTION.settle, easing: "cubic-bezier(.5, 0, .75, .2)", fill: "forwards" });
+    for (const part of edge.children) part.animate([{ opacity: 1 }, { opacity: 0 }], { duration: MOTION.settle, fill: "forwards" });
+    animation.finished.then(gone, gone);
+    if (view.began) live.timing.push({ live: Date.now() - view.began });
+    this.shareViews();
+  },
+
+  /** The browsers whose pages are view only, for each page's frames
+   * (LimaViewOnlyChild), and a direct word to the frames already there. */
+  shareViews() {
+    const ids = [...live.views.keys()].map(browser => browser.browserId).filter(Boolean).sort();
+    const text = JSON.stringify(ids);
+    if (text === live.shared) return;
+    const before = new Set(JSON.parse(live.shared || "[]"));
+    live.shared = text;
+    if (ids.length && !live.actor) {
+      ChromeUtils.registerWindowActor(VIEW_ACTOR, {
+        parent: { esModuleURI: "resource://lima/actors/LimaViewOnlyParent.sys.mjs" },
+        child: { esModuleURI: "resource://lima/actors/LimaViewOnlyChild.sys.mjs", events: { DOMDocElementInserted: { capture: true }, pageshow: {} } },
+        matches: ["http://*/*", "https://*/*"],
+        allFrames: true,
+        messageManagerGroups: ["browsers"],
+        safeForUntrustedWebProcess: true,
+      });
+      live.actor = true;
+    }
+    try { Services.ppmm.sharedData.set(VIEW_KEY, ids); Services.ppmm.sharedData.flush(); } catch (error) { log(`share: ${error}`); }
+    const now = new Set(ids);
+    for (const win of Services.wm.getEnumerator("navigator:browser")) {
+      if (win.closed || !win.gBrowser) continue;
+      for (const browser of win.gBrowser.browsers) {
+        const id = browser.browserId;
+        if (now.has(id) === before.has(id)) continue;
+        this.tellFrames(browser, now.has(id));
+      }
+    }
+    if (!ids.length && live.actor) {
+      // Nothing is view only: every page's listeners go with the actor.
+      try { ChromeUtils.unregisterWindowActor(VIEW_ACTOR); } catch {}
+      live.actor = false;
+    }
+  },
+
+  tellFrames(browser, on) {
+    let contexts = [];
+    try { contexts = browser.browsingContext?.getAllBrowsingContextsInSubtree() ?? []; } catch {}
+    for (const context of contexts) {
+      try { context.currentWindowGlobal?.getActor(VIEW_ACTOR).sendAsyncMessage("set", { on }); } catch {}
+    }
+  },
+
+  /** A click or key a view-only page kept out: the bar says why, once more. */
+  nudge(browser) {
+    const view = live.views.get(browser);
+    if (!view?.bar.isConnected) return;
+    const frames = reducedMotion(view.win)
+      ? [{ backgroundColor: "var(--lima-elevated)" }, { backgroundColor: "color-mix(in srgb, var(--lima-bg) 92%, transparent)" }]
+      : [{ transform: "none" }, { transform: "scale(1.012)" }, { transform: "none" }];
+    view.bar.animate(frames, { duration: MOTION.settle * 1.5, easing: "ease-out" });
+    live.nudged++;
   },
 
   /** Asks the Mac using this page to hand it over, then opens it here
-   * where that Mac left off. */
+   * where that Mac left off. The bar shows each step. */
   async takeOver(win, tab, target = null) {
     const key = presenceKey(lazy.tabURL(tab));
     const info = target ?? (key && live.marks.get(key));
-    if (!key || !info) throw new Error("That page isn't open on another Mac.");
+    if (!key || !info?.device) throw new Error("That page isn't open on another Mac.");
+    const began = Date.now();
+    const view = live.views.get(tab.linkedBrowser);
+    const step = (phase, reason = "") => { if (view && live.views.get(tab.linkedBrowser) === view) { view.phase = phase; view.reason = reason; this.drawView(view); } };
+    step("taking");
     const answer = new Promise(resolve => {
       live.waiting.set(key, resolve);
       win.setTimeout(() => { if (live.waiting.get(key) === resolve) { live.waiting.delete(key); resolve(null); } }, ANSWER_MS);
     });
-    await lazy.LimaBridge.request("sync.message.send", { to: info.device, type: "takeover-request", body: { key, url: lazy.tabURL(tab) } });
-    // The answer may already be waiting if the push came quickly.
-    this.readInbox().catch(() => {});
+    try {
+      await lazy.LimaBridge.request("sync.message.send", { to: info.device, type: "takeover-request", body: { key, url: lazy.tabURL(tab) } });
+    } catch (error) {
+      live.waiting.delete(key);
+      step("silent");
+      throw error;
+    }
     const message = await answer;
-    live.settled.set(key, Date.now());
-    live.log.push({ key, answer: message?.type ?? "none" });
+    live.log.push({ key, answer: message?.type ?? "none", ms: Date.now() - began });
     let words;
     if (message?.type === "takeover-state" && message.body?.item?.url) {
+      // Yours from now: this Mac holds the page while it stays in front.
+      if (win.gBrowser.selectedTab !== tab) win.gBrowser.selectedTab = tab;
+      this.noteFront();
+      live.took.set(key, Date.now());
+      live.handedOff.delete(key);
       lazy.SessionStore.setTabState(tab, tabStateFromItem(message.body.item, tab.userContextId || 0));
       this.restoreScroll(win, [tab], [message.body.item]);
-      win.gBrowser.selectedTab = tab;
       words = `Took over from ${info.name}`;
+      if (view) { view.phase = "held"; view.began = began; }
+      this.mark();
+      if (view && live.views.get(tab.linkedBrowser) === view) this.removeView(tab.linkedBrowser);
     } else if (message?.type === "takeover-refused") {
       words = `${info.name} kept it: ${message.body?.reason ?? "it said no"}`;
+      step("refused", message.body?.reason ?? "");
     } else {
       words = `${info.name} didn't answer. The page here is as it was.`;
+      step("silent");
     }
-    this.mark();
     this.publishLive().catch(() => {});
-    lazy.showSidebarNotice(win, { title: words, tone: message?.type === "takeover-state" ? undefined : "bad" });
+    // The bar said it; a page that had no bar (⌘K's new tab) gets a notice.
+    if (!view) lazy.showSidebarNotice(win, { title: words, tone: message?.type === "takeover-state" ? undefined : "bad" });
     return words;
   },
 
@@ -412,27 +663,39 @@ export const LimaTabHandoff = {
   },
 
   /** Another Mac asked for a page open here: send its state, unless it's
-   * in a call, and stop counting it as in use here. */
+   * in a call, and stop claiming it here. Its tab here stays as it is,
+   * view only, saying who took it, with Take Back. */
   async handOver(message) {
     const key = message.body?.key;
     let found = null, win = null;
+    // The tab in front first, then any other.
+    const candidates = [];
     for (const candidate of Services.wm.getEnumerator("navigator:browser")) {
       if (candidate.closed || lazy.PrivateBrowsingUtils.isWindowPrivate(candidate)) continue;
-      const tab = [...candidate.gBrowser.tabs].find(item => !item.closing && presenceKey(lazy.tabURL(item)) === key);
-      if (tab) { found = tab; win = candidate; break; }
+      for (const item of candidate.gBrowser.tabs) if (!item.closing && presenceKey(lazy.tabURL(item)) === key) candidates.push([item, candidate]);
     }
+    [found, win] = candidates.find(([item, candidate]) => item === candidate.gBrowser.selectedTab) ?? candidates[0] ?? [null, null];
+    // What was typed in the last moment reaches SessionStore first (briefly: a stuck page doesn't hold the answer up).
+    const flush = found?.linkedPanel ? win.gBrowser.TabStateFlusher?.flush : null;
+    if (flush) await Promise.race([flush.call(win.gBrowser.TabStateFlusher, found.linkedBrowser).catch(() => {}), new Promise(resolve => win.setTimeout(resolve, 400))]);
     const reply = answerTakeOver(message.body, found && { inCall: !!lazy.callProtection(found), item: this.itemsFor([found])[0] });
     await lazy.LimaBridge.request("sync.message.send", { to: message.from, type: reply.type, body: reply.body });
     live.log.push({ key, handed: reply.type });
     if (reply.type !== "takeover-state") return;
-    live.handedOff.set(key, Date.now());
-    live.settled.set(key, Date.now());
-    if (found !== win.gBrowser.selectedTab) { try { win.gBrowser.discardBrowser(found); } catch {} }
+    live.handedOff.set(key, { at: Date.now(), device: message.from, name: message.name ?? "your other Mac" });
+    live.took.delete(key);
+    const shown = found === win.gBrowser.selectedTab;
+    if (!shown) { try { win.gBrowser.discardBrowser(found); } catch {} }
+    this.mark();
     this.publishLive().catch(() => {});
-    lazy.showSidebarNotice(win, { title: `Continued on ${message.name ?? "your other Mac"}`, detail: found.label || lazy.tabURL(found) });
+    if (!shown) lazy.showSidebarNotice(win, { title: `Continued on ${message.name ?? "your other Mac"}`, detail: found.label || lazy.tabURL(found) });
   },
 
   /** For tests. */
   debug() { return { status: state.status, received: state.received, pairRequests: state.pairRequests, opened: state.opened.length, scrolled: state.scrolled,
-    live: { macs: live.macs, marks: [...live.marks], log: live.log, handedOff: [...live.handedOff.keys()] } }; },
+    live: { macs: live.macs, me: live.me, marks: [...live.marks], log: live.log, handedOff: [...live.handedOff.keys()], took: [...live.took.keys()], timing: live.timing,
+      nudged: live.nudged, actor: live.actor,
+      views: [...live.views.values()].map(view => ({ url: lazy.tabURL(view.tab), phase: view.phase, name: view.name, title: view.title.textContent,
+        detail: view.detail.textContent, action: view.action.hidden ? "" : view.action.textContent, busy: view.bar.hasAttribute("data-busy"),
+        selected: view.tab === view.win.gBrowser.selectedTab, shown: view.bar.isConnected })) } }; },
 };

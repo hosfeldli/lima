@@ -1,0 +1,143 @@
+/* A page in use on another Mac (LimaTabHandoff): view only. The edges of the
+ * page blur and dim softly while its middle stays sharp, and a bar across
+ * the top says which Mac has it, with Take Over (or Take Back on the Mac
+ * that gave it up). Both sit on the <browser>'s own stack, like the find
+ * pill, so they move with Glance, split view and Mini Lima. Loaded into a
+ * window the first time one of its pages is view only. */
+
+.browserStack:has(> .lima-viewonly-bar) { position: relative; }
+
+/* The edge: three rings of strips, each blurring what's under it a little
+ * more towards the outside, so the blur fades in from the edges and the
+ * middle stays sharp (strips, not a mask: a masked backdrop filter doesn't
+ * draw over a page), and a neutral shade under them that reads on a white
+ * page and a dark one alike. */
+.lima-viewonly-edge {
+  position: absolute;
+  inset: 0;
+  z-index: 9;
+  pointer-events: none;
+}
+
+.lima-viewonly-edge > span { position: absolute; pointer-events: none; }
+
+.lima-viewonly-shade {
+  inset: 0;
+  background: radial-gradient(ellipse 82% 80% at 50% 52%, transparent 58%, rgb(110 114 120 / .3) 100%);
+  box-shadow: inset 0 0 0 1px rgb(110 114 120 / .14);
+}
+
+.lima-viewonly-edge > [data-ring="1"] { --size: 18px; backdrop-filter: blur(5px); }
+.lima-viewonly-edge > [data-ring="2"] { --size: 42px; backdrop-filter: blur(2.5px); }
+.lima-viewonly-edge > [data-ring="3"] { --size: 76px; backdrop-filter: blur(1px); }
+.lima-viewonly-edge > [data-side="top"] { inset-block-start: 0; inset-inline: 0; block-size: var(--size); }
+.lima-viewonly-edge > [data-side="bottom"] { inset-block-end: 0; inset-inline: 0; block-size: var(--size); }
+.lima-viewonly-edge > [data-side="left"] { inset-inline-start: 0; inset-block: var(--size); inline-size: var(--size); }
+.lima-viewonly-edge > [data-side="right"] { inset-inline-end: 0; inset-block: var(--size); inline-size: var(--size); }
+
+.lima-viewonly-bar {
+  position: absolute;
+  top: 10px;
+  inset-inline: 12px;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-block-size: 40px;
+  box-sizing: border-box;
+  padding: 4px 6px 4px 12px;
+  overflow: hidden;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--lima-bg) 92%, transparent);
+  backdrop-filter: blur(18px) saturate(1.4);
+  border: 1px solid var(--lima-hairline);
+  box-shadow: var(--lima-overlay-shadow);
+  color: var(--lima-fg);
+  font: var(--lima-text-label)/1.3 var(--lima-font);
+  -moz-window-dragging: no-drag;
+}
+
+/* The find pill keeps its corner: the bar steps down under it. */
+.browserStack:has(> .lima-find:not([hidden])) > .lima-viewonly-bar { top: 56px; }
+
+.lima-viewonly-glyph {
+  flex: none;
+  inline-size: 15px;
+  block-size: 15px;
+  background: var(--lima-muted);
+  mask: url("resource://lima-ui/icons/lock.svg") center / contain no-repeat;
+}
+
+.lima-viewonly-copy {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+  margin: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.lima-viewonly-copy > strong { font-weight: 600; }
+.lima-viewonly-copy > span { color: var(--lima-muted); }
+.lima-viewonly-copy > span::before { content: " · "; }
+.lima-viewonly-bar[data-tone="bad"] .lima-viewonly-copy > strong { color: var(--lima-error); }
+.lima-viewonly-bar[data-tone="bad"] { border-color: color-mix(in srgb, var(--lima-error) 45%, var(--lima-hairline)); }
+
+.lima-viewonly-action {
+  flex: none;
+  block-size: 28px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--lima-radius);
+  background: var(--lima-accent);
+  color: var(--lima-accent-contrast);
+  font: 600 var(--lima-text-meta)/1 var(--lima-font);
+  white-space: nowrap;
+  appearance: none;
+  transition: background-color 120ms var(--lima-ease), transform 120ms var(--lima-ease);
+}
+
+.lima-viewonly-action:hover { background: var(--lima-accent-hover); }
+.lima-viewonly-action:active { transform: scale(.97); }
+.lima-viewonly-action:focus-visible { outline: none; box-shadow: var(--lima-focus-ring); }
+.lima-viewonly-action[hidden] { display: none; }
+
+/* Taking over: Lima is acting, so a lime line runs along the bar's foot. */
+.lima-viewonly-progress {
+  position: absolute;
+  inset-inline: 0;
+  bottom: 0;
+  block-size: 2px;
+  overflow: hidden;
+  opacity: 0;
+  transition: opacity 140ms var(--lima-ease);
+}
+
+.lima-viewonly-bar[data-busy] .lima-viewonly-progress { opacity: 1; }
+
+.lima-viewonly-progress::before {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  inline-size: 34%;
+  border-radius: 2px;
+  background: var(--lima-signal);
+  animation: lima-viewonly-run 1.1s var(--lima-ease) infinite;
+}
+
+@keyframes lima-viewonly-run {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(300%); }
+}
+
+@keyframes lima-viewonly-breathe {
+  from { opacity: .35; }
+  to { opacity: 1; }
+}
+
+/* Nothing travels under Reduce Motion: the whole line breathes in place. */
+@media (prefers-reduced-motion: reduce) {
+  .lima-viewonly-progress::before { inset-inline: 0; inline-size: auto; animation: lima-viewonly-breathe .9s ease-in-out infinite alternate; }
+  .lima-viewonly-action { transition: none; }
+  .lima-viewonly-action:active { transform: none; }
+}

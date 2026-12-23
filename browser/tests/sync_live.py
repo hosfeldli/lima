@@ -28,16 +28,28 @@ other's changes pushed, as two real Macs do:
      A, an edit to it and a new name reach B as quickly, and an edit made
      on B shows in A's editor while you're typing there, merged with what
      you typed.
-  6. B turns sync off in Settings → Sync: its logs leave the relay, A's
+  6. Tabs in use: a page A has in front shows on B as in use within half a
+     second. Opened on B it's view only: the edges blur, a bar says "In
+     use on <A>" with Take Over, and a click on its link, typing in its
+     field and submitting its form change nothing, while it still scrolls.
+     Take Over brings A's typing to B and makes B's page live; A's copy
+     turns view only, "Taken over by <B>", with Take Back, and Take Back
+     makes it A's again. A page in a call on B is refused, the bar says so
+     and Try Again asks again; a Mac that doesn't answer is said plainly.
+     Before and after numbers print (`--tabs` runs only this part).
+  7. B turns sync off in Settings → Sync: its logs leave the relay, A's
      map no longer shows it, and a tab A adds to Bank next doesn't reach B.
      B joins again with A's code, links Money again and gets it.
 
-    python3 browser/tests/sync_live.py build/Lima.app
+    python3 browser/tests/sync_live.py build/Lima.app [--tabs]
 """
+import functools
+import http.server
 import json
 import sqlite3
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
 
@@ -340,6 +352,289 @@ def wait_for(test, seconds=25, every=1.0):
         time.sleep(every)
 
 
+# ---- Tabs in use on your other Macs: view only, Take Over, Take Back, refusals
+
+PLAN_PAGE = ("<!doctype html><title>Plan</title><body style='font: 16px sans-serif; margin: 40px'>"
+             "<h1>Quarterly plan</h1><p><a id=link href='/elsewhere.html'>A link that goes elsewhere</a></p>"
+             "<form id=form action='/sent.html'><input id=field name=q size=40> <button id=send>Send</button></form>"
+             + "".join(f"<p>Paragraph {n}: the plan in some detail, so the page scrolls. " + "Every line runs right across the page to its edges. " * 4 + "</p>"
+                    for n in range(120)) + "</body>")
+
+
+def serve_pages(root):
+    """Plain local pages for the tabs-in-use checks."""
+    root.mkdir(exist_ok=True)
+    for name, body in {"plan.html": PLAN_PAGE, "call.html": "<title>Call</title><h1>Call</h1>", "ghost.html": "<title>Ghost</title><h1>Ghost</h1>",
+                       "elsewhere.html": "<title>Elsewhere</title>elsewhere", "sent.html": "<title>Sent</title>sent"}.items():
+        (root / name).write_text(body)
+    class Quiet(http.server.SimpleHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+    handler = functools.partial(Quiet, directory=str(root))
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server, f"http://127.0.0.1:{server.server_address[1]}"
+
+
+HANDOFF = r"""
+const { LimaTabHandoff } = ChromeUtils.importESModule("resource://lima/LimaTabHandoff.sys.mjs");
+const live = () => LimaTabHandoff.debug().live;
+const tabAt = url => [...win.gBrowser.tabs].find(tab => tabURL(tab) === url);
+const viewOf = url => live().views.find(view => view.url === url) ?? null;
+const bar = () => win.gBrowser.selectedBrowser.parentNode.querySelector(".lima-viewonly-bar");
+"""
+
+LIVE_OPEN = HANDOFF + r"""
+const tab = win.gBrowser.addTrustedTab(args.url, { inBackground: !args.front });
+if (args.front) win.gBrowser.selectedTab = tab;
+await until(() => tab.linkedBrowser.currentURI?.spec === args.url && !tab.hasAttribute("busy"), 10000);
+if (args.call) tab.setAttribute("sharing", "camera");
+return true;
+"""
+
+LIVE_AWAY = HANDOFF + r"""
+const tab = tabAt("about:blank") ?? win.gBrowser.addTrustedTab("about:blank", {});
+win.gBrowser.selectedTab = tab;
+return true;
+"""
+
+LIVE_SELECT = HANDOFF + r"""
+const at = Date.now();
+win.gBrowser.selectedTab = tabAt(args.url);
+return at;
+"""
+
+LIVE_MARKED = HANDOFF + r"""
+const tab = tabAt(args.url);
+await until(() => tab.hasAttribute("lima-elsewhere"), 15000);
+return tab.hasAttribute("lima-elsewhere") ? { at: Date.now(), name: tab.getAttribute("lima-elsewhere") } : null;
+"""
+
+LIVE_VIEW = HANDOFF + r"""
+const want = args.phase;
+await until(() => { const view = viewOf(args.url); return want === "none" ? !view : view?.phase === want && (!args.title || view.title.includes(args.title)); }, args.ms ?? 12000);
+const view = viewOf(args.url);
+const node = bar();
+const edge = win.gBrowser.selectedBrowser.parentNode.querySelector(".lima-viewonly-edge");
+const rings = edge ? [...edge.querySelectorAll("[data-ring]")].map(node => [node.dataset.ring, win.getComputedStyle(node).backdropFilter, Math.round(node.getBoundingClientRect().height)]) : [];
+// The page's middle: under none of the blurring strips.
+const box = edge?.getBoundingClientRect();
+const middle = edge ? [...edge.querySelectorAll("[data-ring]")].some(node => { const r = node.getBoundingClientRect(), x = box.left + box.width / 2, y = box.top + box.height / 2;
+  return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom; }) : null;
+return { at: Date.now(), view, edge: !!edge, rings, middleSharp: middle === false, edgePointer: edge ? win.getComputedStyle(edge).pointerEvents : null,
+  barTop: node ? Math.round(node.getBoundingClientRect().top - win.gBrowser.selectedBrowser.getBoundingClientRect().top) : null,
+  lock: tabAt(args.url)?.getAttribute("lima-elsewhere") ?? null, actor: live().actor, nudged: live().nudged, log: live().log.slice(-4), timing: live().timing.slice(-3) };
+"""
+
+LIVE_CLICK_BAR = HANDOFF + r"""
+await until(() => bar()?.querySelector(".lima-viewonly-action:not([hidden])"), 5000);
+const at = Date.now();
+bar().querySelector(".lima-viewonly-action").click();
+return at;
+"""
+
+LIVE_GHOST = HANDOFF + r"""
+const tab = tabAt(args.url);
+win.gBrowser.selectedTab = tab;
+const at = Date.now();
+const words = await LimaTabHandoff.takeOver(win, tab, { device: "00000000000000000000", name: "Ghost Mac" });
+return { words, ms: Date.now() - at };
+"""
+
+PAGE_STATE = "return { url: location.href, value: document.getElementById('field')?.value ?? null, y: Math.round(scrollY), focused: document.activeElement?.id ?? null };"
+
+
+def element(lima, selector):
+    return lima.send("WebDriver:FindElement", {"using": "css selector", "value": selector})["value"]
+
+
+def page_input(lima, steps):
+    """Real input in the page in front, through Marionette's actions: a
+    click on `#link`, typing in `#field`, Enter, and a wheel turn."""
+    handle = chrome(lima, 'const { NavigableManager } = ChromeUtils.importESModule("chrome://remote/content/shared/NavigableManager.sys.mjs");'
+                          "return NavigableManager.getIdForBrowser(win.gBrowser.selectedBrowser);")
+    lima.send("Marionette:SetContext", {"value": "content"})
+    lima.send("WebDriver:SwitchToWindow", {"handle": handle})
+    try:
+        for step in steps:
+            if step[0] == "click":
+                lima.send("WebDriver:ExecuteScript", {"script": "document.querySelector(arguments[0]).scrollIntoView({ block: 'center' });", "args": [step[1]]})
+                origin = element(lima, step[1])
+                lima.send("WebDriver:PerformActions", {"actions": [{"type": "pointer", "id": "mouse", "parameters": {"pointerType": "mouse"}, "actions": [
+                    {"type": "pointerMove", "origin": origin, "x": 0, "y": 0}, {"type": "pointerDown", "button": 0}, {"type": "pointerUp", "button": 0}]}]})
+            elif step[0] == "type":
+                lima.send("WebDriver:PerformActions", {"actions": [{"type": "key", "id": "keys", "actions":
+                    [item for char in step[1] for item in ({"type": "keyDown", "value": char}, {"type": "keyUp", "value": char})]}]})
+            elif step[0] == "wheel":
+                lima.send("WebDriver:PerformActions", {"actions": [{"type": "wheel", "id": "wheel", "actions": [
+                    {"type": "scroll", "x": 200, "y": 300, "deltaX": 0, "deltaY": step[1], "origin": "viewport"}]}]})
+            lima.send("WebDriver:ReleaseActions", {})
+            time.sleep(.3)
+        time.sleep(.6)
+        return lima.send("WebDriver:ExecuteScript", {"script": PAGE_STATE, "args": []})["value"]
+    finally:
+        lima.send("Marionette:SetContext", {"value": "chrome"})
+
+
+def tabs_in_use(a, b, check, pages, shots=None):
+    """Tabs in use on another Mac: marks, view only, Take Over and Take Back,
+    a refusal and no answer. Returns the timings measured."""
+    plan, call, ghost = f"{pages}/plan.html", f"{pages}/call.html", f"{pages}/ghost.html"
+    timings = {"mark": [], "takeOver": [], "otherSide": [], "takeBack": []}
+    # B has the plan open behind; A brings it to front, and B marks it.
+    chrome(b, COMMON + LIVE_OPEN, {"url": plan})
+    chrome(a, COMMON + LIVE_OPEN, {"url": plan})
+    time.sleep(2)
+    for _ in range(3):
+        chrome(a, COMMON + LIVE_AWAY)
+        time.sleep(2)
+        at = chrome(a, COMMON + LIVE_SELECT, {"url": plan})
+        seen = chrome(b, COMMON + LIVE_MARKED, {"url": plan})
+        timings["mark"].append(seen["at"] - at if seen else None)
+    print(f"  a page A brought to front was marked on B in {timings['mark']} ms")
+    check(all(ms is not None and ms < 500 for ms in timings["mark"]), f"a page in front on A shows as in use on B within half a second: {timings['mark']}")
+    # A types a draft while it holds the page.
+    typed = page_input(a, [("click", "#field"), ("type", "draft from A")])
+    check(typed and typed["value"] == "draft from A", f"A types in its page while it holds it: {typed}")
+    # B opens it: view only, at once, with the bar.
+    chrome(b, COMMON + LIVE_SELECT, {"url": plan})
+    held = chrome(b, COMMON + LIVE_VIEW, {"url": plan, "phase": "held"})
+    view = (held or {}).get("view") or {}
+    check(view.get("phase") == "held" and view.get("title", "").startswith("In use on ") and view.get("action") == "Take Over" and view.get("selected"),
+          f"B shows the page view only: In use on A, with Take Over: {held}")
+    check(held and held["edge"] and len(held["rings"]) == 12 and all("blur" in ring[1] for ring in held["rings"]) and held["middleSharp"]
+          and held["edgePointer"] == "none", f"the page's edges blur in three rings, its middle stays sharp, and the edge never takes clicks: {held}")
+    check(held and held["barTop"] is not None and 0 <= held["barTop"] < 30, f"the bar is across the top of the page: {held}")
+    if shots:
+        shots("held", b)
+    before = page_input(b, [("click", "#field"), ("type", "typed on B"), ("type", ""), ("click", "#link")])
+    check(before and before["url"] == plan and before["value"] in ("", None) and before["focused"] != "field",
+          f"a click on its link, typing in its field and Enter change nothing on B: {before}")
+    nudged = chrome(b, COMMON + LIVE_VIEW, {"url": plan, "phase": "held"})
+    check(nudged and nudged["nudged"] > 0, f"a click the page kept out nudges the bar: {nudged}")
+    scrolled = page_input(b, [("wheel", 900)])
+    check(scrolled and scrolled["y"] > 100 and scrolled["url"] == plan, f"and it still scrolls: {scrolled}")
+    # Take Over: progress in the bar, then the page is live with A's draft.
+    for round_ in range(2):
+        clicked = chrome(b, COMMON + LIVE_CLICK_BAR)
+        taking = chrome(b, COMMON + LIVE_VIEW, {"url": plan, "phase": "taking", "ms": 400})
+        gone = chrome(b, COMMON + LIVE_VIEW, {"url": plan, "phase": "none"})
+        given = chrome(a, COMMON + LIVE_VIEW, {"url": plan, "phase": "taken"})
+        timings["takeOver"].append(gone["at"] - clicked if gone and not gone["view"] else None)
+        timings["otherSide"].append(given["at"] - clicked if given and given["view"] else None)
+        if round_ == 0:
+            check(gone and not gone["view"] and not gone["lock"], f"Take Over: the bar and the edge go, and B's page is live: {gone}")
+            if taking and taking.get("view"):
+                check(taking["view"]["busy"] and taking["view"]["title"].startswith("Taking over from "), f"the bar shows the Take Over under way: {taking}")
+            gview = (given or {}).get("view") or {}
+            check(gview.get("phase") == "taken" and gview.get("title", "").startswith("Taken over by ") and gview.get("action") == "Take Back",
+                  f"A's copy turns view only: Taken over by B, with Take Back: {given}")
+            if shots:
+                shots("taken", a)
+            time.sleep(1.5)
+            live_b = page_input(b, [])
+            check(live_b and live_b["value"] == "draft from A", f"B has A's draft: {live_b}")
+            typed_b = page_input(b, [("click", "#field"), ("type", "!")])
+            check(typed_b and typed_b["value"] == "draft from A!", f"and B can type in it now: {typed_b}")
+            kept = page_input(a, [("click", "#link")])
+            check(kept and kept["url"] == plan, f"A's copy keeps clicks out: {kept}")
+        # Take Back, from A.
+        back_at = chrome(a, COMMON + LIVE_CLICK_BAR)
+        back = chrome(a, COMMON + LIVE_VIEW, {"url": plan, "phase": "none"})
+        b_gave = chrome(b, COMMON + LIVE_VIEW, {"url": plan, "phase": "taken"})
+        timings["takeBack"].append(back["at"] - back_at if back and not back["view"] else None)
+        check(back and not back["view"] and b_gave and (b_gave["view"] or {}).get("action") == "Take Back",
+              f"Take Back makes it A's again, and B's copy says it was taken: {back} {b_gave}")
+    print(f"  Take Over, click to live page on B: {timings['takeOver']} ms; A showing Taken over: {timings['otherSide']} ms; Take Back: {timings['takeBack']} ms")
+    check(all(ms is not None and ms < 1500 for ms in timings["takeOver"] + timings["takeBack"]), f"Take Over and Take Back finish within 1.5 s: {timings}")
+    # A page in a call on B: B says no, the bar says so, and Try Again asks again.
+    chrome(b, COMMON + LIVE_OPEN, {"url": call, "front": True, "call": True})
+    chrome(a, COMMON + LIVE_OPEN, {"url": call})
+    time.sleep(1)
+    chrome(a, COMMON + LIVE_SELECT, {"url": call})
+    held = chrome(a, COMMON + LIVE_VIEW, {"url": call, "phase": "held"})
+    check(held and held["view"], f"A shows B's call page view only: {held}")
+    on_b = chrome(b, COMMON + LIVE_VIEW, {"url": call, "phase": "none", "ms": 500})
+    check(on_b and not on_b["view"], f"a tab in a call is never view only on its own Mac: {on_b}")
+    chrome(a, COMMON + LIVE_CLICK_BAR)
+    refused = chrome(a, COMMON + LIVE_VIEW, {"url": call, "phase": "refused"})
+    rview = (refused or {}).get("view") or {}
+    check(rview.get("title", "").endswith("kept it") and "call" in rview.get("detail", "") and rview.get("action") == "Try Again",
+          f"refused: the bar says the other Mac kept it, why, and offers Try Again: {refused}")
+    if shots:
+        shots("refused", a)
+    asked = len([entry for entry in refused["log"] if entry.get("answer")]) if refused else 0
+    chrome(a, COMMON + LIVE_CLICK_BAR)
+    again = chrome(a, COMMON + LIVE_VIEW, {"url": call, "phase": "refused"})
+    check(again and again["view"] and again["log"][-1].get("answer") == "takeover-refused", f"Try Again asks again: {again} ({asked})")
+    # A Mac that doesn't answer.
+    chrome(a, COMMON + LIVE_OPEN, {"url": ghost, "front": True})
+    silent = chrome(a, COMMON + LIVE_GHOST, {"url": ghost})
+    check(silent and "didn't answer" in silent["words"], f"a Mac that doesn't answer is said plainly: {silent}")
+    return timings
+
+
+SHOT_THEME = r"""
+win.document.getElementById("lima-search-input")?.dispatchEvent(new win.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+Services.prefs.setStringPref("lima.theme", args.dark ? "dark" : "light");
+await wait(900);
+return true;
+"""
+
+
+def screenshots(folder):
+    """Saves the window, light and dark, as `<name>-light.png` and `<name>-dark.png`."""
+    import base64
+    folder.mkdir(parents=True, exist_ok=True)
+
+    def take(name, lima):
+        for dark in (False, True):
+            chrome(lima, SHOT_THEME, {"dark": dark})
+            data = lima.send("WebDriver:TakeScreenshot", {"full": False, "hash": False})["value"]
+            path = folder / f"{name}-{'dark' if dark else 'light'}.png"
+            path.write_bytes(base64.b64decode(data))
+            print(f"  saved {path}")
+        Services_reset = 'Services.prefs.clearUserPref("lima.theme"); return true;'
+        chrome(lima, Services_reset)
+    return take
+
+
+def tabs_only(app, shots_dir=None):
+    """Only the tabs-in-use part: two Macs pair and go straight to it."""
+    harness.APP = app
+    problems = []
+
+    def check(ok, message):
+        if not ok:
+            problems.append(message)
+
+    with tempfile.TemporaryDirectory(prefix="lsl-", dir="/tmp") as base:
+        base = Path(base)
+        server, pages = serve_pages(base / "pages")
+        relay, harness.RELAY_URL = start_relay(base)
+        sync_dir = base / "drive"
+        sync_dir.mkdir()
+        a = b = None
+        try:
+            a = start(base / "mac-a", sync_dir)
+            b = start(base / "mac-b", sync_dir)
+            code = chrome(a, 'const { code } = await call("sync.pair", {}); return code;')
+            check(chrome(b, 'await call("sync.pair", { code: args.code }); return (await call("sync.status")).paired;', {"code": code}), "B pairs")
+            tabs_in_use(a, b, check, pages, screenshots(shots_dir) if shots_dir else None)
+        finally:
+            for lima in (a, b):
+                if lima is not None and getattr(lima, "process", None) is not None:
+                    try:
+                        lima.quit()
+                    except Exception:
+                        lima.shut_down()
+            relay.terminate()
+            server.shutdown()
+    if problems:
+        raise SystemExit("sync live (tabs in use):\n  " + "\n  ".join(problems))
+    print("sync live (tabs in use): marked at once, view only with the bar and the edge, Take Over and Take Back, a refusal and no answer")
+
+
 def main(app):
     harness.APP = app
     problems = []
@@ -510,6 +805,13 @@ def main(app):
             print(f"  a tab added to Bank while the relay was away reached B {took} s after it came back")
             check(took is not None and took < 10, f"a change made while the relay was away reaches B once it's back: {took}")
 
+            # ---- Tabs in use: view only, Take Over and Take Back, a refusal.
+            server, pages = serve_pages(base / "pages")
+            try:
+                tabs_in_use(a, b, check, pages)
+            finally:
+                server.shutdown()
+
             # ---- B turns sync off in Settings.
             b.send("Marionette:SetContext", {"value": "content"})
             b.send("WebDriver:Navigate", {"url": "about:lima?view=integrations&section=sync"})
@@ -543,8 +845,12 @@ def main(app):
     print("sync live: two Macs at once kept a linked container's folders, nesting, order and closed folders, followed moves and removals "
           "pushed, went quiet, kept each main Space (pinned tabs, folders, Essentials) on its own Mac, left out the AI workspace's folder and "
           "hidden Spaces, synced container tabs and notes within a second and a half (browsing inside a tab changed nothing), merged an edit "
-          "into an open editor, and Turn Off stopped it")
+          "into an open editor, showed a page in use on the other Mac view only with Take Over and Take Back, and Turn Off stopped it")
 
 
 if __name__ == "__main__":
-    main(Path(sys.argv[1]))
+    if "--tabs" in sys.argv:
+        shots = next((arg.split("=", 1)[1] for arg in sys.argv if arg.startswith("--shots=")), None)
+        tabs_only(Path(sys.argv[1]), Path(shots) if shots else None)
+    else:
+        main(Path(sys.argv[1]))

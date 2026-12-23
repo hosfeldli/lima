@@ -114,12 +114,15 @@ final class HeardEvents: @unchecked Sendable {
     let code = try await a.notebookSync.pair(code: nil)
     _ = try await b.notebookSync.pair(code: code)
     let tabs: JSONValue = .array([.object(["key": .string("https://docs.example/plan"), "url": .string("https://docs.example/plan"),
-                                           "title": .string("Quarterly plan"), "selected": .bool(true), "used": .number(5)])])
+                                           "title": .string("Quarterly plan"), "selected": .bool(true), "used": .number(5),
+                                           "since": .number(4), "took": .number(3)])])
     #expect(await call(a, "sync.tabs.publish", ["tabs": tabs, "name": .string("Studio Mac"), "active": .bool(true)]).ok)
     let others = await call(b, "sync.tabs.others").result
     let mac = try #require(others?["macs"]?.arrayValue?.first)
     #expect(mac["name"]?.stringValue == "Studio Mac")
     #expect(mac["tabs"]?.arrayValue?.first?["title"]?.stringValue == "Quarterly plan")
+    #expect(mac["tabs"]?.arrayValue?.first?["since"]?.doubleValue == 4 && mac["tabs"]?.arrayValue?.first?["took"]?.doubleValue == 3,
+            "when it came to front and when it was taken over decide which Mac holds it")
     #expect(await call(a, "sync.tabs.others").result?["macs"]?.arrayValue?.isEmpty == true, "a Mac doesn't list itself")
     #expect(TestRelays.memory(for: folder).everything.range(of: Data("Quarterly".utf8)) == nil)
 

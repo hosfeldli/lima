@@ -610,6 +610,21 @@ actor SyncRelay {
 
 // MARK: Bridge: tabs open on your other Macs, and Take Over
 
+/// Message ids this runtime already gave the browser, so a read made while
+/// their acknowledgement is still on its way doesn't deliver one twice.
+actor DeliveredMessages {
+    static let shared = DeliveredMessages()
+    private var order: [String] = []
+    private var known: Set<String> = []
+
+    func firstTime(_ id: String) -> Bool {
+        guard known.insert(id).inserted else { return false }
+        order.append(id)
+        if order.count > 1_000 { known.remove(order.removeFirst()) }
+        return true
+    }
+}
+
 extension Runtime {
     func registerSyncLive() {
         @Sendable func userOnly(_ context: CallContext) throws {
@@ -634,7 +649,8 @@ extension Runtime {
             let tabs = Array((params?["tabs"]?.arrayValue ?? []).prefix(500)).map { tab -> JSONValue in
                 .object(["key": .string(String((tab["key"]?.stringValue ?? "").prefix(2_100))), "url": .string(String((tab["url"]?.stringValue ?? "").prefix(2_048))),
                          "title": .string(String((tab["title"]?.stringValue ?? "").prefix(300))), "selected": .bool(tab["selected"]?.boolValue == true),
-                         "used": .number(tab["used"]?.doubleValue ?? 0)])
+                         "used": .number(tab["used"]?.doubleValue ?? 0), "since": .number(tab["since"]?.doubleValue ?? 0),
+                         "took": .number(tab["took"]?.doubleValue ?? 0)])
             }
             let value: JSONValue = .object(["name": .string(String((params?["name"]?.stringValue ?? HandoffService.computerName()).prefix(80))),
                                             "tabs": .array(tabs), "at": .number((Date().timeIntervalSince1970 * 1000).rounded()), "active": .bool(params?["active"]?.boolValue == true)])
@@ -647,8 +663,10 @@ extension Runtime {
             try userOnly(context)
             let (credentials, device, relay) = try await paired(self)
             let mine = credentials.handle(device)
-            let live = Dictionary((try? await relay.transport.devices(credentials)) ?? [], uniquingKeysWith: { first, _ in first })
+            // Both at once: one round trip to the relay, not two.
+            async let devices = try? relay.transport.devices(credentials)
             let states = try await relayed { try await relay.transport.states(credentials, channel: credentials.channel(channel)) }
+            let live = Dictionary((await devices) ?? [], uniquingKeysWith: { first, _ in first })
             let macs: [JSONValue] = states.filter { $0.device != mine }.compactMap { state in
                 guard case .object(var value)? = SyncRelay.openLive(state.data, credentials) else { return nil }
                 value["device"] = .string(state.device)
@@ -676,10 +694,18 @@ extension Runtime {
             let handle = credentials.handle(device)
             let messages = try await relayed { try await relay.transport.inbox(credentials, device: handle) }
             var out: [JSONValue] = []
-            for message in messages {
+            for message in messages where await DeliveredMessages.shared.firstTime(message.id) {
                 // Delivered once: a message this Mac can't open is dropped too.
                 if let value = SyncRelay.openLive(message.data, credentials), (Date().timeIntervalSince1970 * 1000).rounded() - (value["at"]?.doubleValue ?? 0) < 10 * 60_000 { out.append(value) }
-                try? await relay.transport.acknowledge(credentials, device: handle, message: message.id)
+            }
+            // Acknowledged together, and the messages go to the browser without
+            // waiting for that, so a Take Over answers a round trip sooner. A read
+            // before the relay has heard is answered without them (above).
+            let ids = messages.map(\.id), transport = relay.transport
+            Task.detached {
+                await withTaskGroup(of: Void.self) { group in
+                    for id in ids { group.addTask { try? await transport.acknowledge(credentials, device: handle, message: id) } }
+                }
             }
             return .object(["messages": .array(out)])
         }

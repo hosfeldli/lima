@@ -88,6 +88,27 @@ While a Lima window is open and the Macs are paired, the runtime holds one `GET 
 
 **Tabs in use (item 36)** tell your other Macs which pages are open and which is in front, sealed. The setting "Show tabs in use on your other Macs" turns it off on a Mac, which then sends an empty list.
 
+## Tabs in use: view only and Take Over
+
+The rules are in `ui/tab-elsewhere.sys.mjs` (node-tested), the browser side in `LimaTabHandoff.sys.mjs`, the page side in `actors/LimaViewOnlyChild.sys.mjs`, the look in `view-only.css`.
+
+- **Who holds a page.** A Mac claims a page (address without its fragment) while it's the tab in front of its front window, and says since when (`since`) and, if it took the page over, when (`took`). Of two claims, the later Take Over wins, else the earlier `since`. So opening a page another Mac is using never takes it; only Take Over does. A Mac that handed a page off stops claiming it until it comes to front there again. Lima 6.5.9 and earlier don't send `since`; their last use counts instead.
+- **View only.** A tab here that another Mac holds shows the small lock in the sidebar and, loaded, is view only: three rings of blurring strips and a soft shade at the page's edges (its middle stays sharp; strips because a masked backdrop filter doesn't draw over a page), and a bar across the top: "In use on Studio · View only here" with **Take Over**. You can read and scroll it (wheel, trackpad, arrow, page and space keys) and use the browser's shortcuts; clicks, typing, Enter, forms, pasting and drops are kept out at the page's root, before the page's own listeners, and focus leaves its fields. A kept-out click nudges the bar. Nothing in the page changes, and it keeps running. Never in a private window, never a tab in a call here, and nothing listens to pages while no page is view only (the actor is registered only then).
+- **Take Over.** The bar shows "Taking over from Studio…" with a lime line (Lima acting; it breathes in place under Reduce Motion), the other Mac flushes the page's state (what you just typed included) and sends it, and the bar and edge fade out as the page comes back live where that Mac left off. That Mac's copy turns view only at once: "Taken over by Air · View only here" with **Take Back**, which is the same Take Over the other way. A refusal ("Studio kept it · It's in a call there.") or no answer within 8 s ("Studio didn't answer · It may be asleep or offline") stays in the bar with **Try Again**. The 20-second sidebar notice is gone; a sidebar notice is left only where there's no bar (a tab taken over from ⌘K, a background tab handed off).
+
+### Speed (Dec 23)
+
+Measured with two packaged Limas on one Mac through `relay.py`, behind a proxy adding 40 ms each way (an 80 ms round trip to the relay), and directly (about 1 ms):
+
+| | Before | After |
+|---|---|---|
+| A brings a page to front → B marks it, 80 ms RTT | 1,830–1,880 ms | 310–380 ms |
+| the same, local relay | 1,520–1,720 ms | 165–215 ms (the test reads every 150 ms) |
+| Take Over, request → page state applied, 80 ms RTT | 523–527 ms | 349–358 ms |
+| the same, local relay | 28–66 ms | 24–71 ms (the local relay hides round trips; click to live page about 160 ms with the fade) |
+
+Where the time went and what changed: a new page in front waited for the 1.5 s debounce meant for tabs opening and titles loading; it now goes after 60 ms (other changes still wait 1.5 s, and an unchanged list is never sent). `sync.tabs.others` asked the relay for the devices and then the states, one after the other; it now asks both at once. `sync.message.inbox` acknowledged each message before answering, so both Macs paid a round trip per message before acting; it now answers first and acknowledges in the background (ids already delivered are skipped meanwhile). B marks a page from what it already knows the moment you select it, without waiting for a publish. Nothing polls: one timer runs only while a page is marked, for when that Mac's word goes stale. The rest is the relay's: a publish, a push and a read each way. Putting the sealed state or message in the push event would save one more round trip each, but needs a relay change and a deploy.
+
 ## Checks
 
 ```
@@ -95,6 +116,7 @@ python3 -m unittest services/sync-relay/test_relay.py
 swift test --package-path native --filter "SyncRelay|RecordSync|NotebookSync|tabsOpenOnAnotherMac|theHTTPSClient"   # incl. the real relay.py over HTTP and SSE
 node --test browser/tests/sync-kinds.test.mjs browser/tests/tab-elsewhere.test.mjs
 python3 browser/tests/sync_everything.py build/Lima.app    # two profiles through a local relay.py
+python3 browser/tests/sync_live.py build/Lima.app --tabs   # tabs in use: view only, Take Over, Take Back, refusal, no answer, timings
 ```
 
 **Needs a person:** two physical Macs pairing through the deployed relay (sync.lima.liamhosfeld.com, deployed Dec 20).
