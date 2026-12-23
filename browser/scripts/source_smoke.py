@@ -619,7 +619,8 @@ const done = arguments[arguments.length - 1];
     const rest = { sameOrder: order() === ended, inPlace, firstStill: !moving(first), secondStill: !moving(second), belowIt: gap > 10 };
     const settled = Object.values(rest).every(Boolean);
     const now = order();
-    // Clear one folder's web pages while preserving a nested live folder.
+    // Review's Clear is Clear All: it offers only temporary tabs, never a
+    // folder's (nested or live), and closes only the ones it showed.
     const [inFolder, inNested, inOther, outside] = ["folder-a", "folder-b", "folder-c", "folder-out"].map(name => add(name));
     const nested = gZenFolders.createFolder([inNested], { label: "Nested" });
     const foreign = gZenFolders.createFolder([inOther], { label: "Foreign" });
@@ -629,13 +630,14 @@ const done = arguments[arguments.length - 1];
     gBrowser.tabContainer._invalidateCachedTabs();
     await wait(500);
     const open = tab => tab.isConnected && !tab.closing;
-    const before = await LimaTabCleanup.clearable(window, scope);
-    const scoped = await LimaTabCleanup.clearFolder(window, scope);
-    const folderCleared = before.changes.length === 2 && scoped.closed === 2 && !open(inFolder) && !open(inNested) &&
-      open(inOther) && open(outside) && scope.isConnected;
+    const before = await LimaTabCleanup.clearPlan(window);
+    const offered = new Set(before.changes.map(change => change.url));
+    const scoped = await LimaTabCleanup.clear(window, { only: before.changes.filter(change => change.url.endsWith("folder-out")).map(change => change.tabId) });
+    const folderCleared = offered.has("https://example.com/clear-folder-out") && ["a", "b", "c"].every(name => !offered.has(`https://example.com/clear-folder-${name}`)) &&
+      scoped.closed === 1 && open(inFolder) && open(inNested) && open(inOther) && !open(outside) && scope.isConnected;
     await LimaTabCleanup.undo(window, scoped.id);
     await wait(900);
-    const folderRestored = ["a", "b"].every(name => urls().includes(`https://example.com/clear-folder-${name}`));
+    const folderRestored = urls().includes("https://example.com/clear-folder-out");
     foreign.isLiveFolder = false;
     for (const tab of [...gBrowser.tabs].filter(item => /clear-folder-/.test(tabURL(item)))) if (open(tab)) gBrowser.removeTab(tab, { animate: false });
     for (const made of [foreign, nested, scope]) { try { if (made.isConnected) await made.delete(); } catch {} }
@@ -1002,22 +1004,22 @@ const server = arguments[0];
   gBrowser.removeTab([...gBrowser.tabs].find(tab => !tab.closing && tabURL(tab) === "https://dup.example/page"), { animate: false });
   const skipped = await LimaTabCleanup.applySuggestions(window, null, keysOf(stale.duplicates));
   result.rechecked = (skipped.skipped === 1 && skipped.closed === 0) || skipped;
-  // Clearing the whole Space keeps pinned pages until you say otherwise.
+  // Review's Clear never offers or closes a pinned page.
   const pin = add("https://pin.example/", "Pinned page");
   gBrowser.pinTab(pin);
-  const cautious = await LimaTabCleanup.clearable(window, null);
-  const bold = await LimaTabCleanup.clearable(window, null, { pinned: true });
+  const plan = await LimaTabCleanup.clearPlan(window);
   const has = (found, tab) => found.changes.some(change => change.tabId === tabId(tab));
   const pinOrder = layout();
-  const cleared = await LimaTabCleanup.clearFolder(window, null, { pinned: true, only: bold.changes.map(change => change.tabId) });
+  // Even asked by id, Clear leaves a pinned page alone.
+  const cleared = await LimaTabCleanup.clear(window, { only: [tabId(pin), ...plan.changes.map(change => change.tabId)] });
   await wait(500);
   const gone = !pin.isConnected || pin.closing;
   const foldersStay = [reading, trips, kept].every(node => node.isConnected);
   await LimaTabCleanup.undo(window, cleared.id);
   await wait(900);
   const clearedBack = layout();
-  result.clearSpace = (!has(cautious, pin) && cautious.protected.some(item => item.reason === "Pinned") && has(bold, pin) && gone && foldersStay && clearedBack === pinOrder) ||
-    { cautious: has(cautious, pin), bold: has(bold, pin), gone, foldersStay, difference: difference(pinOrder, clearedBack) };
+  result.clearSpace = (!has(plan, pin) && !gone && foldersStay && clearedBack === pinOrder) ||
+    { offered: has(plan, pin), gone, foldersStay, difference: difference(pinOrder, clearedBack) };
   // With a page in a folder, that folder is what gets cleaned up.
   gBrowser.selectedTab = live(tabId(sofa)) ?? [...gBrowser.tabs].find(tab => tabURL(tab) === "https://www.sofas.example/guide");
   await wait(300);

@@ -12,7 +12,8 @@
  * back pointing toward where the file went (the panel or its notice) for a
  * moment. Under Reduce Motion the states simply change. */
 
-import { popIn, sinkAway, SETTLE, SPRING } from "resource://lima/LimaMotion.sys.mjs";
+import { SETTLE, SPRING } from "resource://lima/LimaMotion.sys.mjs";
+import { dismissToast, showToast } from "resource://lima/LimaToast.sys.mjs";
 import { Rate, aim, formatLeft, formatProgress, formatSpeed, middleTruncate, percent, ring as ringDash } from "resource://lima/ui/polish.sys.mjs";
 
 const lazy = {};
@@ -185,9 +186,11 @@ export const LimaDownloads = {
         el(doc, "button", { class: "lima-downloads-folder", title: "Open the Downloads folder", "aria-label": "Open the Downloads folder", onclick: openFolder },
           glyph(doc, "folder"))),
       list, empty);
-    const toast = el(doc, "div", { class: "lima-download-toast", hidden: true, role: "status" });
+    // A file arriving with the panel closed says so in Lima's one toast
+    // (LimaToast), with the file's icon in its picture slot.
+    let toast = null;
     const home = dock.querySelector("#lima-dock-float") ?? dock.querySelector("#lima-dock-main");
-    home?.prepend(panel, toast);
+    home?.prepend(panel);
 
     const rows = new Map();
     const rates = new WeakMap();
@@ -195,7 +198,6 @@ export const LimaDownloads = {
     let unseen = 0;
     let downloadList;
     let ticker;
-    let toastTimer;
     let stateTimer;
     let aimTimer;
     let wasActive = false;
@@ -209,7 +211,7 @@ export const LimaDownloads = {
       // Times and speeds move while the panel is open; closed, nothing ticks.
       win.clearInterval(ticker);
       ticker = open ? win.setInterval(() => { for (const item of downloads) if (!item.stopped) paintRow(item); paintSummary(); }, 1000) : null;
-      if (open) { unseen = 0; paintButton(); paintList(); toast.hidden = true; }
+      if (open) { unseen = 0; paintButton(); paintList(); if (toast?.isConnected) dismissToast(toast); toast = null; }
     }
 
     function rateOf(download) {
@@ -220,7 +222,7 @@ export const LimaDownloads = {
 
     /** Where the file went: the panel when it's open, else the notice. */
     function aimAtFile() {
-      const target = !panel.hidden ? panel : !toast.hidden ? toast : null;
+      const target = !panel.hidden ? panel : toast?.isConnected ? toast : null;
       const from = button.getBoundingClientRect();
       const to = target?.getBoundingClientRect();
       if (!to?.width || !from.width) return 0;
@@ -435,13 +437,9 @@ export const LimaDownloads = {
 
     function announce(download) {
       if (!panel.hidden || !download.succeeded) return;
-      const name = el(doc, "span", { class: "lima-download-toast-name", text: fileName(download), title: fileName(download) });
-      toast.replaceChildren(el(doc, "img", { class: "lima-download-toast-file", alt: "", src: fileIcon(download) }), name,
-        el(doc, "button", { onclick: () => { sinkAway(toast, { flow: true }); open(download); } }, "Open"),
-        el(doc, "button", { onclick: () => { sinkAway(toast, { flow: true }); download.showContainingDirectory(); } }, "Show"));
-      popIn(toast, { flow: true });
-      win.clearTimeout(toastTimer);
-      toastTimer = win.setTimeout(() => sinkAway(toast, { flow: true }), 6000);
+      if (toast?.isConnected) dismissToast(toast);
+      toast = showToast(win, { title: fileName(download), detail: "Downloaded", preview: { icon: fileIcon(download) },
+        actions: [["Open", () => open(download)], ["Show in Finder", () => download.showContainingDirectory()]] });
     }
 
     const finished = new WeakSet();

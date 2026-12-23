@@ -251,6 +251,28 @@ export class LimaParent extends JSWindowActorParent {
     const browser = this.browsingContext.top.embedderElement;
     const pageSpec = this.#pageSpec();
     switch (kind) {
+      // One toast: a Lima page's notice in this window's LimaToast, so its
+      // Undo is in ⌘K's undo history too. Undo and the page's other actions
+      // come back to this page as a `toast.action` event; the page does the
+      // work. False when the window has nowhere to show it (the page shows
+      // its own then).
+      case "toast": {
+        if (!win || win.closed) return false;
+        const { showSidebarNotice } = ChromeUtils.importESModule("resource://lima/LimaSidebar.sys.mjs");
+        const id = String(payload?.id ?? "").slice(0, 64);
+        const text = (value, max) => String(value ?? "").replace(/\s+/g, " ").trim().slice(0, max);
+        const title = text(payload?.title, 160);
+        if (!title) return false;
+        const labels = (Array.isArray(payload?.actions) ? payload.actions : []).map(label => text(label, 32)).filter(label => label && label !== "Undo").slice(0, 2);
+        const actor = this;
+        const press = label => () => {
+          // The page has closed: its change can't be taken back from here.
+          if (!actors.has(actor)) throw new Error("That page is closed.");
+          actor.sendAsyncMessage("event", { event: "toast.action", data: { id, label } });
+        };
+        const actions = [...payload?.undo === true ? [["Undo", press("Undo")]] : [], ...labels.map(label => [label, press(label)])];
+        return !!showSidebarNotice(win, { title, detail: text(payload?.detail, 200), tone: payload?.tone === "bad" ? "bad" : "ok", actions });
+      }
       // A note script's lima.fetchJSON: the browser fetches, only from hosts
       // granted to that note, without cookies (LimaNoteScripts).
       case "noteScriptFetch":
@@ -960,11 +982,10 @@ export class LimaParent extends JSWindowActorParent {
         if (kind === "cleanupApply") {
           return LimaTabCleanup.applySuggestions(win, scope, strings(payload.keys), { reviewedAt: Number(payload.reviewedAt) || 0 });
         }
-        const folder = scope && win.document.getElementById(scope);
-        if (scope && !folder?.isZenFolder) throw new Error("That folder is gone.");
-        const pinned = payload.pinned === true;
-        if (kind === "cleanupClearable") return LimaTabCleanup.clearable(win, folder, { pinned });
-        return LimaTabCleanup.clearFolder(win, folder, { pinned, only: strings(payload.tabIds) });
+        // Review's Clear is Clear All: this window's temporary tabs, never
+        // pinned tabs, Essentials or tabs in folders, and only the ones you saw.
+        if (kind === "cleanupClearable") return LimaTabCleanup.clearPlan(win);
+        return LimaTabCleanup.clear(win, { only: strings(payload.tabIds) });
       }
       // Automations, from their editor (about:lima?view=automations): run once to preview
       // (each step really runs), the folders a step can open, and whether

@@ -61,6 +61,18 @@ The MCP server (`lima-host mcp`) only translates JSON-RPC: `tools/list` reads `m
   file, the browser shows a picker, pre-filled with the path the page suggested. Notebook sync's code,
   turning it on or off, and its export and import files (`noteHistory`) are Settings only.
   `storage.restoreSafety` and `storage.safetySnapshotNow` are Settings only too.
+- One toast: a Lima page's notices (`toast()` in `ui/components.js`) go to the window's own toast
+  (LimaToast) with the `browser` request `toast { id, title, detail?, tone: "ok" | "bad", undo?: bool,
+  actions?: [label] }` → `true` when shown, `false` when the window has nowhere to show it (the page then
+  shows its own small toast). Titles are cut to 160 characters, details to 200, and at most two actions
+  besides Undo, so a page's notice can't take over the sidebar. An Undo goes into ⌘K's undo history like
+  every other. Choosing Undo or an action sends that page alone the event `toast.action { id, label }`;
+  the page does the work, and if it has closed the chrome says so instead.
+- Review Cleanup's page (`about:lima?view=cleanup` only): `cleanupAnalyze { scope }`, `cleanupApply
+  { scope, keys, reviewedAt }`, `cleanupUndo { id }`, `cleanupClearable` → `{ changes: [{ tabId, title,
+  url }], protected: [{ id, title, reason }], total }` (what Clear All would close and keep in this window)
+  and `cleanupClear { tabIds }`, which is Clear All limited to those tabs: never pinned tabs, Essentials or
+  tabs in folders, and work in progress stays.
 - `system.openApp` opens only an app Lima Search lists: a bundle directly inside `/Applications`,
   `/System/Applications` (or their Utilities) or `~/Applications` that Launch Services knows by its bundle
   identifier.

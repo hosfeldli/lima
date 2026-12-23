@@ -32,16 +32,59 @@ export function skeleton(lines = 3) {
   return el("div", {}, Array.from({ length: lines }, (_, i) => el("div", { class: "skeleton", style: { width: `${90 - i * 15}%` } })));
 }
 
+/* One toast (LimaToast): a Lima page's notices show in the window's own
+ * toast at the foot of the sidebar, over the bridge (`toast`), so a page's
+ * Undo is in ⌘K's undo history like every other. The chrome calls back with
+ * a `toast.action` event when you choose Undo or another action. Only when
+ * there's no Lima window to show it in (or the bridge is missing) does the
+ * page show its own small toast. `detail` is a second line; `actions` are
+ * [label, run] pairs. */
+const toastActions = new Map();
+let toastEvents = null;
+function heardToastAction({ event, data }) {
+  if (event !== "toast.action") return;
+  const run = toastActions.get(data?.id)?.get(data?.label);
+  if (!run) return;
+  toastActions.delete(data.id);
+  Promise.resolve().then(run).catch(error => toast(errorText(error), "bad"));
+}
+
+export function toast(message, tone = "ok", iconName = tone === "bad" ? "warning" : "check", { undo = null, detail = "", actions = [] } = {}) {
+  if (bridge?.browser) {
+    const id = crypto.randomUUID();
+    const runs = new Map([...undo ? [["Undo", undo]] : [], ...actions]);
+    if (runs.size) toastActions.set(id, runs);
+    toastEvents ??= onEvent(heardToastAction);
+    bridge.browser("toast", { id, title: String(message), detail: String(detail ?? ""), tone: tone === "bad" ? "bad" : "ok",
+      undo: !!undo, actions: actions.map(([label]) => label) }).then(shown => {
+      if (shown) {
+        // The chrome's Undo waits in ⌘K's history for a while; so does this.
+        if (runs.size) setTimeout(() => toastActions.delete(id), 30 * 60_000);
+        return;
+      }
+      toastActions.delete(id);
+      pageToast(message, tone, iconName, { undo, detail, actions });
+    }, () => {
+      toastActions.delete(id);
+      pageToast(message, tone, iconName, { undo, detail, actions });
+    });
+    return null;
+  }
+  return pageToast(message, tone, iconName, { undo, detail, actions });
+}
+
 let toastHost = null;
-export function toast(message, tone = "ok", iconName = tone === "bad" ? "warning" : "check", { undo = null } = {}) {
+/** The fallback: a page's own toast, at its bottom left. */
+function pageToast(message, tone = "ok", iconName = "check", { undo = null, detail = "", actions = [] } = {}) {
   toastHost ??= document.body.appendChild(el("div", { class: "toasts", role: "status" }));
   // Like LimaToast: a few words and, for a change you can take back, Undo in
   // the accent. It closes when you act on it, otherwise after 10 seconds.
-  const node = el("div", { class: `toast ${tone}` }, icon(iconName), el("span", { text: message }),
-    undo ? el("button", { type: "button", class: "toast-undo", onclick: () => { node.remove(); undo(); } }, "Undo") : null);
+  const node = el("div", { class: `toast ${tone}` }, icon(iconName), el("span", { text: detail ? `${message} · ${detail}` : message }),
+    undo ? el("button", { type: "button", class: "toast-undo", onclick: () => { node.remove(); undo(); } }, "Undo") : null,
+    ...actions.map(([label, run]) => el("button", { type: "button", class: "toast-undo", onclick: () => { node.remove(); run(); } }, label)));
   for (const old of [...toastHost.children].slice(0, -1)) old.remove();
   toastHost.append(node);
-  setTimeout(() => node.remove(), undo ? 10_000 : 3200);
+  setTimeout(() => node.remove(), undo || actions.length ? 10_000 : 3200);
   return node;
 }
 

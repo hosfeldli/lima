@@ -208,7 +208,15 @@ run(async () => {
   gBrowser.selectedTab = T.icons.padded;
   await wait(300);
   out.shadow = { selected: style(T.icons.padded.querySelector(".tab-background"), "box-shadow"),
-    toast: style(document.querySelector(".lima-download-toast"), "box-shadow") };
+    toast: null };
+  {
+    // Every notice, a finished download's included, is LimaToast's card.
+    const { showToast } = ChromeUtils.importESModule("resource://lima/LimaToast.sys.mjs");
+    const card = showToast(window, { title: "report.pdf", detail: "Downloaded", preview: { icon: "moz-icon://.pdf?size=32" } });
+    await wait(400);
+    out.shadow.toast = style(card, "box-shadow");
+    card?.querySelector(".lima-toast-close")?.click();
+  }
   // 17. Toolbar tint eases over 150 ms.
   out.tint = style(document.getElementById("zen-appcontent-navbar-wrapper"), "transition-duration");
   // 8. Theme-tuned text weight (dark).

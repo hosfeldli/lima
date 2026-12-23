@@ -289,6 +289,21 @@ const done = arguments[arguments.length - 1];
     await wait(300);
   }
 
+  // A failure says which action failed and what to do, with Retry; the raw
+  // error stays out of the toast (it's in the log and Report Issue).
+  {
+    const { failed } = ChromeUtils.importESModule("resource://lima/LimaSidebar.sys.mjs");
+    let retried = 0;
+    failed(window, "Clear All", new TypeError("can't access property \"id\", tab is undefined"), () => { retried++; });
+    await wait(400);
+    const card = document.getElementById("lima-action-notice");
+    const text = card?.querySelector(".lima-toast-copy")?.textContent ?? "";
+    const retry = [...card?.querySelectorAll(".lima-toast-actions button") ?? []].find(button => button.textContent === "Retry");
+    retry?.click();
+    await wait(200);
+    result.failure = (text === "Couldn't clear tabsSomething went wrong. Try again." && card?.dataset.tone === "bad" && retried === 1) || { text, retried };
+  }
+
   // The Tabs header shows only while there are temporary tabs.
   const header = () => document.querySelector(".pinned-tabs-container-separator[lima-tabs-bar]");
   const visible = () => header()?.getBoundingClientRect().height > 0;

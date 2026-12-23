@@ -72,27 +72,34 @@ const done = arguments[arguments.length - 1];
 })().catch(error => done({ error: `${error}\n${error.stack}` }));
 """
 
-# Review Cleanup's page, as a person uses it: the list it shows first (from
-# before it reads the pages' own addresses), every change ticked, a moment
-# to read, then Apply.
+# Review Cleanup's page, as a person uses it, with the panel's model: the
+# list it shows first (from before it reads the pages' own addresses), ✓ and
+# ✕ on every row, a moment to read, then Approve All. Its toast is the
+# window's (LimaToast), read back in chrome.
 REVIEW = r"""
 const done = arguments[arguments.length - 1];
 (async () => {
   const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
   for (let i = 0; i < 100 && !document.querySelector(".cleanup-group, .cleanup-tidy"); i++) await wait(50);
   const groups = [...document.querySelectorAll(".cleanup-group")].map(group => group.dataset.group);
-  for (const box of document.querySelectorAll(".cleanup-group header input[type=checkbox]")) {
-    box.checked = true;
-    box.dispatchEvent(new Event("change"));
-  }
+  const rows = [...document.querySelectorAll(".cleanup-group li")];
+  const model = { checkboxes: document.querySelectorAll(".cleanup-group input[type=checkbox]").length,
+    approve: rows.every(row => row.querySelector(".cleanup-approve") && row.querySelector(".cleanup-dismiss")) && rows.length > 0,
+    pinnedBox: [...document.querySelectorAll("label")].some(label => /Keep pinned/.test(label.textContent)),
+    clearTitle: document.querySelector("#cleanup-clear-title")?.textContent ?? null };
   await wait(1200);
-  const apply = [...document.querySelectorAll("button.primary")].find(button => button.textContent.startsWith("Apply"));
+  const apply = [...document.querySelectorAll("button.primary")].find(button => button.textContent.startsWith("Approve All"));
   const label = apply?.textContent;
   apply?.click();
-  let message = null;
-  for (let i = 0; i < 100 && !(message = document.querySelector(".cleanup-message:not([hidden])")?.textContent); i++) await wait(50);
-  done({ scope: document.querySelector(".cleanup-scope select")?.value, groups, label, message });
+  for (let i = 0; i < 100 && document.querySelector(".cleanup-group li"); i++) await wait(50);
+  await wait(400);
+  done({ scope: document.querySelector(".cleanup-scope select")?.value, groups, label, model, left: document.querySelectorAll(".cleanup-group li").length });
 })().catch(error => done({ error: String(error?.message ?? error) }));
+"""
+
+TOAST = r"""
+const card = document.getElementById("lima-action-notice");
+arguments[arguments.length - 1]({ text: card?.querySelector(".lima-toast-copy")?.textContent ?? "", undo: !!card?.querySelector(".lima-toast-undo"), tone: card?.dataset.tone ?? null });
 """
 
 AFTER_REVIEW = r"""
@@ -393,8 +400,12 @@ def main(app):
                 review = lima.send("WebDriver:ExecuteAsyncScript", {"script": REVIEW, "args": []})["value"]
                 lima.send("Marionette:SetContext", {"value": "chrome"})
                 check(review.get("scope") == "" and "duplicates" in review.get("groups", []), "the window's review suggests the duplicate", review)
-                check(not str(review.get("message", "")).startswith("Nothing changed") and "left" not in str(review.get("message")),
-                      "Apply makes the reviewed change instead of skipping it", review)
+                model = review.get("model", {})
+                check(model.get("checkboxes") == 0 and model.get("approve") and not model.get("pinnedBox")
+                      and model.get("clearTitle") == "Clear temporary tabs", "the page uses the panel's ✓ and ✕, and Clear is Clear All's", review)
+                notice = lima.run(TOAST)
+                check(notice.get("undo") and notice.get("tone") == "ok" and not notice.get("text", "").startswith("Nothing changed") and "left" not in notice.get("text", ""),
+                      "Approve All makes the reviewed change, with Undo in the window's toast", notice)
                 tabs = lima.run(AFTER_REVIEW)
                 check(tabs == {"older": False, "newer": True, "variant": True}, "the older copy closed; the rest stayed", tabs)
 

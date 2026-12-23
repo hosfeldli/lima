@@ -1,5 +1,6 @@
 import { UTILITY_SHORTCUTS, utilityLayout } from "resource://lima-ui/sidebar-appearance.sys.mjs";
 import { keptWords } from "resource://lima-ui/tab-cleanup.sys.mjs";
+import { failureWords } from "resource://lima-ui/failure-words.sys.mjs";
 /* Lima in Zen's sidebar (docs/archive/sidebar-workspaces.md):
  *
  *  - Creation, in Zen's bottom ＋ and on right-click (empty sidebar, a
@@ -26,6 +27,7 @@ ChromeUtils.defineESModuleGetters(lazy, {
   LimaCustomizeDrag: "resource://lima/LimaCustomizeDrag.sys.mjs",
   LimaDownloads: "resource://lima/LimaDownloads.sys.mjs",
   LimaNotebook: "resource://lima/LimaNotebook.sys.mjs",
+  LimaOps: "resource://lima/LimaOps.sys.mjs",
   LimaSendTo: "resource://lima/LimaSendTo.sys.mjs",
   LimaWebNotes: "resource://lima/LimaWebNotes.sys.mjs",
   LimaRecipes: "resource://lima/LimaRecipes.sys.mjs",
@@ -105,10 +107,14 @@ export function showSidebarNotice(win, { title, detail = "", tone = "ok", action
   return toast;
 }
 
-/** A sidebar action failed: say which one and why, and offer a retry. */
+/** A sidebar action failed: the toast names the action ("Couldn't clear
+ * tabs") and says what to do, with Retry when it can be tried again. The
+ * error itself goes to the log and the operations journal (Report Issue),
+ * not the toast, unless it's one of Lima's own sentences (failureWords). */
 export function failed(win, label, error, retry) {
-  log(`${label}: ${error}`);
-  showSidebarNotice(win, { title: "Couldn't complete this action.", detail: `${label}: ${error?.message ?? error}`, tone: "bad",
+  log(`${label}: ${error}${error?.stack ? `\n${error.stack}` : ""}`);
+  try { lazy.LimaOps.note("error", `${label}: ${error?.message ?? error}`, { win, outcome: "failed" }); } catch {}
+  showSidebarNotice(win, { ...failureWords(label, error, { retry: !!retry }), tone: "bad",
     actions: retry ? [["Retry", retry]] : [] });
 }
 
@@ -1720,7 +1726,7 @@ function attachTabsBar(win) {
     if (words) showSidebarNotice(win, { ...words, actions: [["Undo", () => undoCleanup(win, done.id)]] });
     else showSidebarNotice(win, { title: "Already tidy" });
     return !!words;
-  }).catch(error => failed(win, "Clean Up", error));
+  }).catch(error => failed(win, "Clean Up", error, cleanUp));
   // One Clear All at a time: a double click clears once, and its toast
   // (with Undo) isn't replaced by "Nothing to clear".
   let clearing = null;
@@ -1735,10 +1741,10 @@ function attachTabsBar(win) {
       for (const node of buttons) delete node.dataset.state;
       clearing = null;
     }
-  })().catch(error => failed(win, "Clear All", error));
+  })().catch(error => failed(win, "Clear All", error, clear));
   win.limaClearTemporaryTabs = clear;
   win.limaCleanUpTabs = cleanUp;
-  win.limaCloseTemporaryTabsInAllWindows = () => closeTemporaryTabsInAllWindows(win).catch(error => failed(win, "Close Temporary Tabs", error));
+  win.limaCloseTemporaryTabsInAllWindows = () => closeTemporaryTabsInAllWindows(win).catch(error => failed(win, "Close Temporary Tabs", error, win.limaCloseTemporaryTabsInAllWindows));
   // After a restart this window has no runs to undo; the last Clear All
   // (in the past day, not yet restored) still comes back from Browsing Rewind,
   // in its order and groups, with each page's history and what you typed.
@@ -1782,14 +1788,14 @@ function attachTabsBar(win) {
     if (words) showSidebarNotice(win, { ...words, actions: [["Undo", () => undoCleanup(win, done.id)]] });
     else showSidebarNotice(win, { title: "Nothing to group" });
     return !!words;
-  }).catch(error => failed(win, "Group Tabs", error));
+  }).catch(error => failed(win, "Group Tabs", error, groupOnly));
   const archive = () => sweep(async () => {
     const done = await cleanupModule().archiveInactive(win);
     const archived = done?.archived ?? 0;
     if (archived) showSidebarNotice(win, { title: `${plural(archived)} archived`, detail: "In Browsing Rewind", actions: [["Undo", () => undoCleanup(win, done.id)]] });
     else showSidebarNotice(win, { title: "No inactive tabs" });
     return archived > 0;
-  }).catch(error => failed(win, "Archive Inactive Tabs", error));
+  }).catch(error => failed(win, "Archive Inactive Tabs", error, archive));
   win.limaGroupTemporaryTabs = groupOnly;
   win.limaArchiveInactiveTabs = archive;
   for (const entry of [
