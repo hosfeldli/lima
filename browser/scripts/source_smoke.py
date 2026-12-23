@@ -1046,7 +1046,8 @@ const done = arguments[arguments.length - 1];
   const select = document.querySelector(".cleanup-scope select");
   select.value = "";
   select.dispatchEvent(new Event("change", { bubbles: true }));
-  const section = await until(() => document.querySelector('[data-group="empty"]'));
+  // The window's review is drawn once its Clear section is there.
+  const section = await until(() => document.querySelector(".cleanup-clear h2") && document.querySelector('[data-group="empty"]'));
   if (!section) return { page: document.body.innerText.slice(0, 900) };
   // The panel's model: ✓ and ✕ on each suggestion, Approve All for the rest.
   const unticked = !document.querySelector(".cleanup-group input[type=checkbox]");
