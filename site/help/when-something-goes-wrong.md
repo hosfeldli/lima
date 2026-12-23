@@ -18,7 +18,7 @@ Lima keeps the version you had before each update. If the new one fails to start
 New versions also reach Macs in stages, starting with a small share. If people's reports show the new version crashing or freezing more, the rollout stops before it reaches you.
 
 ## Snapshots before updates
-Before each update, and before Lima changes how it stores your data, it keeps a snapshot of your notes and settings (still encrypted) and of your open tabs, folders and Spaces. The last three are in **Settings → Data → Before updates**. **Restore…** puts one back: Lima restarts, and what you had is kept as a backup.
+Before each update, and before Lima changes how it stores your data, it keeps a snapshot of your notes and settings (still encrypted) and of your open tabs and folders. The last three are in **Settings → Data & Backup → Before updates**. **Restore…** puts one back: Lima restarts, and what you had is kept as a backup.
 
 ## A feature that keeps failing
 Each Lima feature runs on its own. If one keeps failing, Lima switches it off, shows a short note, and carries on: the sidebar, your tabs and browsing keep working. You'll find it in **Settings → About Lima → Diagnostics and support → Features**, with the error and **Turn Back On**.

@@ -57,7 +57,7 @@ A page that loads in the wrong container stops before it reaches the site and op
 In **Settings → Browsing → Containers**, under **Links from apps**, choose a container for the app you were last in (Slack, Mail, Messages…). Its links then open in that container, in your Lima window or in Mini Lima. A site rule still wins.
 
 ## Suggestions
-With **Learn from how I organize** on (**Settings → Privacy**), Lima notices the sites you keep opening in a container and offers a small chip with the container's name, like **Work?**, at the end of the address. Nothing moves until you click it: **Open in Work** reopens the page there (Undo puts it back), **Always Open … in Work** adds a rule, and **Not for This Site** stops asking.
+With **Learn from how I organize** on (**Settings → Privacy & Security**), Lima notices the sites you keep opening in a container and offers a small chip with the container's name, like **Work?**, at the end of the address. Nothing moves until you click it: **Open in Work** reopens the page there (Undo puts it back), **Always Open … in Work** adds a rule, and **Not for This Site** stops asking.
 
 ## Staying in a container
 From a tab in a container, Lima Search, split view, Glance and Mini Lima open pages in that container, and Lima Search shows a chip with its name (and its label, if you gave it one) beside **New tab**. Its tabs come first when you search open tabs. The site panel shows the same chip for the page you're on.
@@ -85,7 +85,7 @@ When you save or use a password in a container, Lima remembers which container (
 If a page you drag into a container has text you've typed, moving it would lose the text (it has to reopen). Lima puts it back and asks: **Open a Copy** opens the page in the container and keeps the original with your text, **Move Anyway** moves it, **Cancel** leaves it.
 
 ## Storage, by container
-**Settings → Data → Storage by container** lists what each container stores, site by site, with the space and cookies it uses. **Clear** signs you out of one site in one container and leaves the others alone. The site panel's **Clear … in Work** does the same for the page you're on, and **Undo** puts its cookies back.
+**Settings → Data & Backup → Storage by container** lists what each container stores, site by site, with the space and cookies it uses. **Clear** signs you out of one site in one container and leaves the others alone. The site panel's **Clear … in Work** does the same for the page you're on, and **Undo** puts its cookies back.
 
 ## Moving your containers to another Mac
 **Export Setup…** in **Settings → Browsing → Containers** saves your containers' names, colours, labels, settings, site rules and app rules to a file; **Import Setup…** on another Mac adds them, matching containers by name. It never includes cookies, sign-ins, passwords or open tabs. A vault's settings and rules come along, but a vault is only made on the Mac where you use Touch ID.

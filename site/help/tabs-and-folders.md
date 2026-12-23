@@ -14,6 +14,9 @@ Lima's sidebar has five kinds of things, from top to bottom. The first three are
 
 Temporary tabs are what [Clear All](/help/clear-all-and-cleanup) closes. The Shelf, pinned tabs and folders stay.
 
+## Coming from Zen or Arc
+Lima has one sidebar, with no Spaces. What you kept in Spaces has two homes here: a **folder** keeps pages together, such as a project or a trip, and a [container](/help/containers) is a folder whose tabs also keep their own cookies and sign-ins, so work and home accounts sit side by side. Zen's Essentials are the **Shelf**. Arc's unpinned tabs are Lima's temporary tabs, which Clear All closes when you're done with them. Type **spaces** in Lima Search to make a container.
+
 ## Keep a tab
 - **Pin it:** right-click the tab and choose **Pin Tab**, or drag it above the Tabs header.
 - **Put it on the Shelf:** right-click the tab and choose **Add to Shelf**, or drag it into the tiles at the top. (Zen, which Lima is built on, calls the Shelf "Essentials".)
@@ -106,7 +109,7 @@ Lima does a few things so pages come up sooner. None of them changes how you bro
 - **Background work waits.** Housekeeping (storage cleanup, compacting the Notebook's sync log, sync pulls nobody asked for, due page-watch checks, reading text in pictures for Remember what you read) runs only once you've left the Mac alone for a minute, on power and with a charged battery, and stops at your first key or click. **Sync Now**, **Clean Up Now** and checking a watch by hand still run at once.
 
 ## When a tab crashes
-If the page in front crashes, Lima reloads that one tab and says **This page crashed and was reloaded**. Other tabs are untouched. If the same page crashes again within a minute, Lima leaves the crashed page with **Try Again** instead. Settings → Help lists the sites whose tabs crashed this session, and the sites that Back couldn't restore instantly, by name only, never the address.
+If the page in front crashes, Lima reloads that one tab and says **This page crashed and was reloaded**. Other tabs are untouched. If the same page crashes again within a minute, Lima leaves the crashed page with **Try Again** instead. Settings → About Lima → Diagnostics lists the sites whose tabs crashed this session, and the sites that Back couldn't restore instantly, by name only, never the address.
 
 ## Trackpad
 On a Mac with a Force Touch trackpad, you feel a light tap when a tab snaps into a folder, a group forms or a split view locks in. It follows **Force Click and haptic feedback** in System Settings → Trackpad.

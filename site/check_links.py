@@ -8,7 +8,9 @@ $uri/ index.html, plus its exact locations) against site/public, and checks
 #fragments against the target page's ids. External links are not fetched.
 PENDING lists assets another change adds; they're reported, not failed.
 It also fails when features.html is out of date with the help pages or
-release notes (site/catalog/build.py --check).
+release notes (site/catalog/build.py --check), and when a help page names a
+Settings section ("Settings → Privacy") that Lima's Settings doesn't have
+(browser/overlay/lima/ui/settings-sections.sys.mjs).
 """
 import importlib.util
 import re
@@ -18,6 +20,7 @@ from pathlib import Path
 from urllib.parse import urljoin, urlsplit
 
 SITE = Path(__file__).resolve().parent
+SECTIONS = SITE.parent / "browser" / "overlay" / "lima" / "ui" / "settings-sections.sys.mjs"
 PUBLIC = SITE / "public"
 # Served by nginx.conf locations rather than files.
 ROUTES = {"/download": "download.html", "/download/mac": None, "/n": "n.html", "/health": None}
@@ -57,6 +60,19 @@ def catalog_is_current():
     return catalog.main(["--check"]) == 0
 
 
+def settings_names():
+    """Help's "Settings → X" names that aren't one of Settings' sections."""
+    labels = sorted(re.findall(r'^\s*\["[a-z]+", "([^"]+)",', SECTIONS.read_text(), flags=re.M), key=len, reverse=True)
+    wrong = []
+    for page in sorted((SITE / "help").glob("*.md")):
+        for line_number, line in enumerate(page.read_text().splitlines(), 1):
+            for match in re.finditer(r"(?<!System )(?<!macOS )Settings → (?:\*\*)?", line):
+                rest = line[match.end():]
+                if not any(re.match(re.escape(label) + r"(?![\w&])", rest) for label in labels):
+                    wrong.append(f"{page.name}:{line_number}: Settings → {rest[:30]}… (Settings has {', '.join(sorted(labels))})")
+    return wrong
+
+
 def main():
     pages = {}
     for file in PUBLIC.rglob("*.html"):
@@ -83,8 +99,11 @@ def main():
     for line in broken:
         print(f"broken: {line}")
     print(f"checked {len(pages)} pages, {len(broken)} broken")
+    names = settings_names()
+    for line in names:
+        print(f"no such Settings section: {line}")
     current = catalog_is_current()
-    return 1 if broken or not current else 0
+    return 1 if broken or names or not current else 0
 
 
 if __name__ == "__main__":
