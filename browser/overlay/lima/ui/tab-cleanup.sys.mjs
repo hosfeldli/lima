@@ -108,18 +108,48 @@ export function siteOf(url) {
 
 const TEMPORARY = /\/(log-?in|sign-?in|signin|sign_in|oauth2?|authorize|auth\/|callback|sso|saml|verify|verification|confirm|confirmation|checkout\/(thank|complete|success)|order-confirmation|thank-?you|unsubscribe|2fa|mfa|otp)\b/i;
 
+/** Work in progress: what every way of closing tabs keeps, Clear All, the
+ * broom, Review Cleanup, Close Folder and Delete Selected alike. A call
+ * (live, or in the ten minutes after one, while it may be reconnecting),
+ * sound playing, a download under way, text you typed and haven't sent,
+ * and a sign-in or confirmation from the last hour. The kind, or null. */
+export function workInProgress(tab, now = Date.now()) {
+  if (tab.sharing) return "call";
+  if (tab.recentCall) return "recentCall";
+  if (tab.playing) return "playing";
+  if (tab.downloading) return "downloading";
+  if (tab.unsavedInput) return "typed";
+  if (TEMPORARY.test(tab.url ?? "") && now - (tab.lastAccessed || 0) < 60 * 60_000) return "signin";
+  return null;
+}
+
+const WORK_REASONS = { call: "In a call or sharing a device", recentCall: "Recently in a call", playing: "Playing sound",
+  downloading: "Downloading", typed: "Has unsaved input", signin: "Signing in or confirming right now" };
+/** The sentence Review shows for a kind of work in progress. */
+export const workReason = kind => WORK_REASONS[kind] ?? null;
+
+/** What a clear kept, for its toast: "1 call kept", "3 kept: 1 call,
+ * 2 playing". `kept` counts each kind from workInProgress (a recent call
+ * counts as a call). Empty when nothing was kept. */
+export function keptWords(kept = {}) {
+  const nouns = [["call", "call", "calls"], ["playing", "playing", "playing"], ["downloading", "downloading", "downloading"],
+    ["typed", "with typing", "with typing"], ["signin", "signing in", "signing in"]];
+  const counts = { ...kept, call: (kept.call ?? 0) + (kept.recentCall ?? 0) };
+  const parts = nouns.filter(([kind]) => counts[kind] > 0).map(([kind, one, many]) => `${counts[kind]} ${counts[kind] === 1 ? one : many}`);
+  if (!parts.length) return "";
+  if (parts.length === 1) return `${parts[0]} kept`;
+  const total = nouns.reduce((sum, [kind]) => sum + (counts[kind] > 0 ? counts[kind] : 0), 0);
+  return `${total} kept: ${parts.join(", ")}`;
+}
+
 /** Why a tab must stay as it is, or null. */
 export function protection(tab, now = Date.now()) {
   if (tab.pinned || tab.essential) return "Pinned";
   if (tab.selected) return "You're on this tab";
-  if (tab.playing) return "Playing sound";
-  if (tab.sharing) return "In a call or sharing a device";
-  if (tab.recentCall) return "Recently in a call";
-  if (tab.downloading) return "Downloading";
+  const work = workInProgress(tab, now);
+  if (work) return WORK_REASONS[work];
   if (tab.split) return "In a split view";
   if (tab.live) return "In a live folder, which updates itself";
-  if (tab.unsavedInput) return "Has unsaved input";
-  if (TEMPORARY.test(tab.url ?? "") && now - (tab.lastAccessed || 0) < 60 * 60_000) return "Signing in or confirming right now";
   // A new tab you never typed into is the one browser page Cleanup may close.
   if (tab.blank) return null;
   if (!/^https?:/.test(tab.url ?? "")) return "A Lima or browser page";

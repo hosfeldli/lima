@@ -6,7 +6,7 @@
  *   Rename · Change Icon… · Folder Color ▸
  *   Move to Folder ▸ · Make Temporary
  *   Save to Notebook · Copy Links · Clean Up This Folder… · Folder Rules…
- *   Close Folder · More ▸ (Duplicate, Merge Into ▸, Flatten, Unload Tabs, Archive)
+ *   Close Folder and Tabs · More ▸ (Duplicate, Merge Into ▸, Flatten, Unload Tabs, Archive)
  *
  * Move to Folder and Merge Into show your folders as they're nested in the
  * sidebar (folderTree). Every change it makes has one Undo in its toast.
@@ -230,8 +230,8 @@ export const LimaFolderMenu = {
       act(win, "Make Temporary", () => lazy.LimaTabCleanup.makeTemporary(win, folder),
         done => ({ title: `${folder.label} is temporary`, detail: plural(done.moved) })));
     const [move, moveList] = submenu("lima-folder-move", "Move to Folder", "folder");
-    const close = item("lima-folder-close", "Close Folder", "close", folder =>
-      act(win, "Close Folder", () => lazy.LimaTabCleanup.closeFolder(win, folder),
+    const close = item("lima-folder-close", "Close Folder and Tabs", "close", folder =>
+      act(win, "Close Folder and Tabs", () => lazy.LimaTabCleanup.closeFolder(win, folder),
         done => ({ title: `${folder.label} closed`, detail: [done.closed && plural(done.closed), done.kept && `${done.kept} in use, kept`].filter(Boolean).join(" · ") })));
     const [more, morePopup] = submenu("lima-folder-more", "More", "more");
     const [merge, mergeList] = submenu("lima-folder-merge", "Merge Into", "gather");
@@ -295,7 +295,7 @@ export const LimaFolderMenu = {
       const within = !!lazy.LimaContainers.containerOfFolder(folder);
       const inContainer = other => !!lazy.LimaContainers.containerOfFolder(other);
       newTab.setAttribute("label", within ? "New Tab in Container" : "New Tab in Folder");
-      close.setAttribute("label", container ? "Close Tabs" : "Close Folder");
+      close.setAttribute("label", container ? "Close Tabs" : "Close Folder and Tabs");
       clearData.hidden = remove.hidden = !container;
       move.disabled = !folderTree(win, moveList, {
         skip: other => inside(other) || inContainer(other),

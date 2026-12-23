@@ -406,9 +406,10 @@ def privacy(run):
 
 
 def organization(run):
-    run.open("organization", "Keep pages you've typed into")
-    run.flip("Keep pages you've typed into", "lima.clearAll.keepTyped")
-    run.set("Keep pages you've typed into", False)
+    run.open("organization", "Group tabs by meaning")
+    run.flip("Group tabs by meaning", "lima.cleanup.similar", on=False, off=True)
+    # Clear All keeps typed pages always (one rule with Cleanup): no switch.
+    run.check(not run.content(READY, "Keep pages you've typed into"), "No \"Keep pages you've typed into\" switch")
 
 
 def notes(run):

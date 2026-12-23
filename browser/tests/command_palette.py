@@ -181,12 +181,19 @@ const done = arguments[arguments.length - 1];
   await p.wait(50);
   out.restored = Services.prefs.getBoolPref(pref, false) === before;
 
-  // Close Temporary Tabs in All Windows asks first.
+  // Close Temporary Tabs in All Windows clears at once, with Undo and no question.
+  const extra = gBrowser.addTab("about:blank#all-windows", { triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal(), inBackground: true });
+  extra.setAttribute("zen-workspace-id", gZenWorkspaces.activeWorkspace);
+  await p.wait(200);
   await p.type("close temporary tabs in all windows");
   p.press("Enter");
-  await p.wait(100);
-  out.confirm = document.getElementById("lima-search-status")?.dataset.tone === "ask";
-  p.press("Escape");
+  for (let i = 0; i < 40 && extra.isConnected && !extra.closing; i++) await p.wait(100);
+  await p.wait(300);
+  const allNotice = document.getElementById("lima-action-notice");
+  out.allWindows = { asked: document.getElementById("lima-search-status")?.dataset.tone === "ask" || allNotice?.dataset.tone === "ask",
+    closed: !extra.isConnected || extra.closing, undo: !!allNotice?.querySelector(".lima-toast-undo"), text: allNotice?.textContent ?? "" };
+  allNotice?.querySelector(".lima-toast-undo")?.click();
+  await p.wait(800);
   p.press("Escape");
   p.press("Escape");
   await p.wait(100);
@@ -440,7 +447,7 @@ def main(app):
                 expect("setting found by name", checks["setting"] == "set:tab-previews", checks["setting"])
                 expect("setting shows its switch", checks["switch"], checks["switch"])
                 expect("Return flips it in place", checks["toggled"] and checks["restored"], (checks["toggled"], checks["restored"]))
-                expect("all-windows clear asks first", checks["confirm"], checks["confirm"])
+                expect("all-windows clear: no question, one Undo", not checks["allWindows"]["asked"] and checks["allWindows"]["closed"] and checks["allWindows"]["undo"], checks["allWindows"])
                 expect(f"search panel visible under {visible:.0f} ms", (checks["searchOpenMs"] or 999) < visible, f"{checks['searchOpenMs']:.1f} ms")
                 expect(f"search first results under {first:.0f} ms", (checks["searchFirstMs"] or 999) < first, f"{checks['searchFirstMs']:.1f} ms")
                 expect("@ shows the scopes", checks["scopes"][:9] == ["@tabs", "@notes", "@cookbook", "@history", "@bookmarks", "@files", "@apps", "@clipboard", "@mcp"], checks["scopes"])

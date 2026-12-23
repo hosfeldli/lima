@@ -39,11 +39,13 @@ Right-click a folder for a short menu in groups:
 - **Rename**, **Change Icon…** and **Folder Color**
 - **Move to Folder** (your folders, nested as in the sidebar) and **Make Temporary**
 - **Save to Notebook**, **Copy Links**, **Clean Up This Folder…** and **Folder Rules…**
-- **Close Folder**, and **More** for Duplicate, Merge Into, Flatten, Unload Tabs and Archive
+- **Close Folder and Tabs**, and **More** for Duplicate, Merge Into, Flatten, Unload Tabs and Archive
 
 **Copy Links** copies the folder's pages as a list: with links when you paste into Mail, Notes or a document, and as Markdown in plain text. Folders inside it become nested lists. **Duplicate** makes a copy of the folder, and the folders inside it, just below it. The copies don't load until you open them.
 
 Every change shows a short message with **Undo**.
+
+To remove several folders at once, ⌘-click their names, then right-click and choose **Delete N Selected**, or press Delete. Their tabs close with them, and so do any tabs you selected too. Nothing asks first: **Undo** brings back the folders, with their names, icons, colours and the folders inside them, and their tabs, in place. Tabs in a call, playing sound, downloading or with something you've typed stay open, and so does the folder they're in.
 
 ## Folder Rules (optional)
 A rule files matching tabs into a folder when you run Cleanup.

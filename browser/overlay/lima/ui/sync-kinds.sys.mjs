@@ -56,7 +56,7 @@ export const SYNC_PREFS = Object.freeze([
   "lima.search.zenAddressBar", "lima.search.sources.tabs", "lima.search.sources.notes", "lima.search.sources.history",
   "lima.youtube.hideShorts", "lima.sites.shortcuts",
   "lima.glance.shiftClick", "lima.glance.popups", "lima.glance.linkLists",
-  "lima.clearAll.keepTyped", "lima.cleanup.similar", "lima.cleanup.automatic",
+  "lima.cleanup.similar", "lima.cleanup.automatic",
   "lima.liveTabs.intervalMinutes", "lima.liveTabs.maxItems", "lima.liveTabs.markNew", "lima.liveTabs.dimRead",
   "lima.liveTabs.unloadAfterMinutes", "lima.liveTabs.pauseOnBattery", "lima.power.saveOnBattery",
   "lima.recipes.timerSound", "lima.splitScroll.together",

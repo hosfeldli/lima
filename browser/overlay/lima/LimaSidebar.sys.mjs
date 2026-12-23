@@ -1,4 +1,5 @@
 import { UTILITY_SHORTCUTS, utilityLayout } from "resource://lima-ui/sidebar-appearance.sys.mjs";
+import { keptWords } from "resource://lima-ui/tab-cleanup.sys.mjs";
 /* Lima in Zen's sidebar (docs/archive/sidebar-workspaces.md):
  *
  *  - Creation, in Zen's bottom ＋ and on right-click (empty sidebar, a
@@ -10,7 +11,7 @@ import { folderIconURL, offerLimaIcons, paintFolderColor, paintFolderIcon, paint
 import { GOOGLE_PREF, googleEnabled, googleEssentialTabs, quietGoogleTabs, refreshGoogleEssentials } from "resource://lima/LimaGoogleEssentials.sys.mjs";
 import { isLeaving, popIn, sinkAway } from "resource://lima/LimaMotion.sys.mjs";
 import { LISTEN_PREF, attachMusicNotes, openAudioSettings } from "resource://lima/LimaMusicNotes.sys.mjs";
-import { ask, openSheet, showToast } from "resource://lima/LimaToast.sys.mjs";
+import { openSheet, showToast } from "resource://lima/LimaToast.sys.mjs";
 import { sidebarActions, sidebarWidth } from "resource://lima/LimaSidebarActions.sys.mjs";
 import { hideSpaceControls, keepInPlace } from "resource://lima/LimaSidebarLayout.sys.mjs";
 
@@ -1526,18 +1527,23 @@ function attachMultiSelect(win) {
     if (!event.metaKey && !event.ctrlKey && !event.shiftKey && event.target.closest?.("#navigator-toolbox")) clear();
   }, true);
 
+  /** Delete N Selected: the folders, their tabs and nesting, and the tabs
+   * chosen with them go in one run, with Undo in the toast (no question),
+   * as Close Folder and Tabs does. */
   async function deleteSelected() {
     const chosenFolders = folders().filter(selectable);
     // Tabs inside a chosen folder go with it.
     const chosenTabs = tabs().filter(tab => !chosenFolders.some(folder => folder.contains(tab)));
-    const inside = chosenFolders.reduce((sum, folder) => sum + folder.allItemsRecursive.filter(item => item.localName === "tab" && !item.hasAttribute("zen-empty-tab")).length, 0);
-    const parts = [chosenFolders.length && `${chosenFolders.length} folder${chosenFolders.length === 1 ? "" : "s"}${inside ? ` (with ${inside} tab${inside === 1 ? "" : "s"} inside)` : ""}`,
-      chosenTabs.length && `${chosenTabs.length} tab${chosenTabs.length === 1 ? "" : "s"}`].filter(Boolean);
-    if (!parts.length) return;
-    if (!await ask(win, { title: `Delete ${parts.join(" and ")}?`, detail: "You can reopen closed tabs from History.", confirm: "Delete" })) return;
+    if (!chosenFolders.length && !chosenTabs.length) return;
     clear();
-    if (chosenTabs.length) win.gBrowser.removeTabs(chosenTabs);
-    for (const folder of chosenFolders) { try { await folder.delete(); } catch (error) { log(`delete folder: ${error}`); } }
+    const outer = chosenFolders.filter(folder => !chosenFolders.some(other => other !== folder && other.contains(folder)));
+    const name = String(outer[0]?.label || "Folder");
+    await lazy.act(win, "Delete Selected", () => cleanupModule().closeFolders(win, outer, { tabs: chosenTabs }), done => {
+      const title = outer.length === 1 && done.folders === 1 ? `${name} deleted`
+        : done.folders ? `${plural(done.folders, "folder")} deleted` : `${plural(done.closed)} closed`;
+      const detail = [done.folders && done.closed && `${plural(done.closed)} closed`, done.kept && `${done.kept} in use, kept`].filter(Boolean).join(" · ");
+      return { title, detail };
+    });
   }
 
   const count = () => folders().length + tabs().length;
@@ -1554,7 +1560,7 @@ function attachMultiSelect(win) {
       const n = count();
       // In the tab menu, Firefox's Close Tabs covers tabs alone.
       menuitem.hidden = n < 2 || (id === "lima-delete-selected-tab" && !folders().length);
-      menuitem.setAttribute("label", `Delete ${n} Selected…`);
+      menuitem.setAttribute("label", `Delete ${n} Selected`);
     });
   };
   addItem(doc.getElementById("zenFolderActions"), "lima-delete-selected-folder");
@@ -1601,17 +1607,16 @@ function showKept(win, tabs) {
   }
 }
 
-const callsKept = (calls, typed = 0) => [calls && `${calls} call${calls === 1 ? "" : "s"} kept`,
-  typed && `${typed} with typing kept`].filter(Boolean).join(" · ");
-
-/** "18 tabs cleared · Undo", and "1 call kept" only when a call stayed. */
-function clearedToast(win, { closed, calls = 0, typed = 0, keptTabs = [] }, undo) {
+/** "18 tabs cleared · Undo", and what stayed when something did: "1 call
+ * kept", "3 kept: 1 call, 2 playing" (keptWords). */
+function clearedToast(win, { closed, keptKinds = {}, keptTabs = [] }, undo) {
   if (keptTabs.length) showKept(win, keptTabs);
+  const detail = keptWords(keptKinds);
   if (!closed) {
-    showSidebarNotice(win, { title: "Nothing to clear", detail: callsKept(calls, typed) });
+    showSidebarNotice(win, { title: "Nothing to clear", detail });
     return;
   }
-  showSidebarNotice(win, { title: `${plural(closed)} cleared`, detail: callsKept(calls, typed), actions: [["Undo", undo]] });
+  showSidebarNotice(win, { title: `${plural(closed)} cleared`, detail, actions: [["Undo", undo]] });
 }
 
 /** What a Cleanup did, as a title with a count and a short detail:
@@ -1631,23 +1636,24 @@ export function cleanupWords(done) {
   return parts.length ? { title: parts[0][0].toUpperCase() + parts[0].slice(1), detail: parts.slice(1).join(" · ") } : null;
 }
 
-/** ⌘K: "Close Temporary Tabs in All Windows…". Asks first, then clears
- * every window's temporary tabs (protected ones stay) with one Undo. */
+/** ⌘K: "Close Temporary Tabs in All Windows". Clears every window's
+ * temporary tabs at once (work in progress stays, as with Clear All), with
+ * one Undo for all of them: no question first. */
 export async function closeTemporaryTabsInAllWindows(win) {
   const LimaTabCleanup = cleanupModule();
+  // Regular windows (and this one, if it's private); not Mini Lima.
   const windows = [...Services.wm.getEnumerator("navigator:browser")].filter(other => !other.closed && other.gBrowser &&
-    !other.document.documentElement.hasAttribute("lima-mini"));
-  const confirmed = await ask(win, { title: `Close temporary tabs in ${plural(windows.length, "window")}?`,
-    detail: "The tab you're on and calls stay. You can undo this.", confirm: "Close Tabs" });
-  if (!confirmed) return { closed: 0, kept: 0, runs: [] };
+    !other.document.documentElement.hasAttribute("lima-mini") && (other === win || !lazy.PrivateBrowsingUtils.isWindowPrivate(other)));
   const runs = [];
-  let closed = 0, calls = 0;
+  const keptKinds = {};
+  let closed = 0, kept = 0;
   for (const other of windows) {
     try {
       const done = await LimaTabCleanup.clear(other);
       if (done.closed) runs.push([other, done.id]);
       closed += done.closed;
-      calls += done.calls ?? 0;
+      kept += done.kept ?? 0;
+      for (const [kind, count] of Object.entries(done.keptKinds ?? {})) keptKinds[kind] = (keptKinds[kind] ?? 0) + count;
       showKept(other, done.keptTabs ?? []);
     } catch (error) { log(`clear window: ${error}`); }
   }
@@ -1655,9 +1661,10 @@ export async function closeTemporaryTabsInAllWindows(win) {
     for (const [other, id] of runs) if (!other.closed) await LimaTabCleanup.undo(other, id);
     showSidebarNotice(win, { title: "Tabs back" });
   };
-  if (closed) showSidebarNotice(win, { title: `${plural(closed)} cleared`, detail: [callsKept(calls), windows.length > 1 && `${windows.length} windows`].filter(Boolean).join(" · "), actions: [["Undo", undo]] });
-  else showSidebarNotice(win, { title: "Nothing to clear", detail: callsKept(calls) });
-  return { closed, kept: calls, runs: runs.map(([, id]) => id) };
+  const detail = [keptWords(keptKinds), windows.length > 1 && `${windows.length} windows`].filter(Boolean).join(" · ");
+  if (closed) showSidebarNotice(win, { title: `${plural(closed)} cleared`, detail, actions: [["Undo", undo]] });
+  else showSidebarNotice(win, { title: "Nothing to clear", detail: keptWords(keptKinds) });
+  return { closed, kept, runs: runs.map(([, id]) => id) };
 }
 
 /** How many temporary tabs a Space has below its Tabs header (groups and

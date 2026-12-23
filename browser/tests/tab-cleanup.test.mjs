@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { analyze, automaticChanges, changeKey, cleanupSummary, clearerTitle, folderName, folderSuggestions, pageKey, previewLayout, protection, unwrapRedirect } from "../overlay/lima/ui/tab-cleanup.sys.mjs";
+import { analyze, automaticChanges, changeKey, cleanupSummary, clearerTitle, folderName, folderSuggestions, keptWords, pageKey, previewLayout, protection, unwrapRedirect, workInProgress } from "../overlay/lima/ui/tab-cleanup.sys.mjs";
 import { matchesFolderRule } from "../overlay/lima/ui/folder-rules.sys.mjs";
 
 const NOW = Date.UTC(2026, 10, 28);
@@ -264,4 +264,35 @@ test("a container's temporary tabs are tidied like loose tabs, and never leave t
   assert.deepEqual(automaticChanges(tabs, { now: NOW }).map(change => change.tabId).sort(), ["blank", "copy-of-kept", "old"]);
   // The same page in another container is never a duplicate.
   assert.equal(groups([temp("a", "https://x.example"), tab("b", "https://x.example", { temporary: true, containerId: 4 })]).duplicates, undefined);
+});
+
+test("one rule for work in progress: Clear All, the broom and Review keep the same tabs", () => {
+  const cases = [
+    [{ sharing: true }, "call", "In a call or sharing a device"],
+    [{ recentCall: true }, "recentCall", "Recently in a call"],
+    [{ playing: true }, "playing", "Playing sound"],
+    [{ downloading: true }, "downloading", "Downloading"],
+    [{ unsavedInput: true }, "typed", "Has unsaved input"],
+    [{ url: "https://accounts.example/signin", lastAccessed: NOW - 60_000 }, "signin", "Signing in or confirming right now"],
+  ];
+  for (const [extra, kind, reason] of cases) {
+    const item = tab("t", "https://a.example/page", extra);
+    assert.equal(workInProgress(item, NOW), kind);
+    // Cleanup's protection says the same, in words.
+    assert.equal(protection(item, NOW), reason);
+  }
+  // Pinned, selected, split and live are Cleanup's own: Clear All decides those itself.
+  for (const name of ["pinned", "selected", "split", "live"]) assert.equal(workInProgress(tab("t", "https://a.example", { [name]: true }), NOW), null);
+  // An old sign-in page is just a page.
+  assert.equal(workInProgress(tab("t", "https://accounts.example/signin", { lastAccessed: NOW - 2 * 3_600_000 }), NOW), null);
+});
+
+test("Clear All's toast says what stayed", () => {
+  assert.equal(keptWords({}), "");
+  assert.equal(keptWords({ call: 1 }), "1 call kept");
+  // A call that just ended counts as a call.
+  assert.equal(keptWords({ call: 1, recentCall: 1 }), "2 calls kept");
+  assert.equal(keptWords({ typed: 1 }), "1 with typing kept");
+  assert.equal(keptWords({ call: 1, playing: 2 }), "3 kept: 1 call, 2 playing");
+  assert.equal(keptWords({ downloading: 1, signin: 1 }), "2 kept: 1 downloading, 1 signing in");
 });

@@ -221,17 +221,9 @@ const BUILTINS = [
       if (ctx.win.limaClearTemporaryTabs) ctx.win.limaClearTemporaryTabs();
       else ctx.win.document.getElementById("cmd_zenCloseUnpinnedTabs")?.doCommand();
     } },
-  { id: "clear-all-windows", title: "Close Temporary Tabs in All Windows…", description: "Clear All in every regular window, after you confirm", icon: "broom",
+  { id: "clear-all-windows", title: "Close Temporary Tabs in All Windows", description: "Clear All in every regular window, with one Undo", icon: "broom",
     group: "Tabs", order: 2, aliases: ["clear every window", "clear all windows", "close temporary tabs everywhere"],
-    confirm: () => {
-      const windows = [...Services.wm.getEnumerator("navigator:browser")].filter(win => !win.closed && !lazy.PrivateBrowsingUtils.isWindowPrivate(win));
-      return `Close temporary tabs in ${windows.length === 1 ? "this window" : `all ${windows.length} windows`}? Each window offers Undo.`;
-    },
-    run: async () => {
-      for (const win of Services.wm.getEnumerator("navigator:browser")) {
-        if (!win.closed && !lazy.PrivateBrowsingUtils.isWindowPrivate(win)) await win.limaClearTemporaryTabs?.(true);
-      }
-    } },
+    run: ctx => ctx.win.limaCloseTemporaryTabsInAllWindows ? void ctx.win.limaCloseTemporaryTabsInAllWindows() : { notice: "Open a Lima window first." } },
   { id: "undo-cleanup", title: "Undo Last Cleanup or Clear All", description: "Bring back what the last Cleanup or Clear All changed, even after a restart",
     icon: "undo", group: "Tabs", order: 2.5, aliases: ["restore last clear all", "restore cleared tabs", "undo clear all", "bring back cleared tabs"],
     available: ctx => !ctx?.isPrivate,

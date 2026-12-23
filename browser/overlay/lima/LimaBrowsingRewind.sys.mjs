@@ -9,7 +9,7 @@ import { copyInFolder, matchesFolderRule, pickRule } from "resource://lima-ui/fo
  * recorded. Smart Tab Cleanup records what it closes here too, so a cleanup
  * can be undone. */
 
-import { analyze, automaticChanges, changeFromKey, changeKey, isBlankTab, pageKey, protection } from "resource://lima/ui/tab-cleanup.sys.mjs";
+import { analyze, automaticChanges, changeFromKey, changeKey, isBlankTab, pageKey, protection, workInProgress, workReason } from "resource://lima/ui/tab-cleanup.sys.mjs";
 import { canonicalFor } from "resource://lima/ui/page-identity.sys.mjs";
 import { TEMPORARY_ATTR } from "resource://lima-ui/containers.sys.mjs";
 import { categorize, movable } from "resource://lima/ui/tab-categories.sys.mjs";
@@ -1138,8 +1138,6 @@ export function fileableFolders(win) {
     .map(folder => ({ id: folder.id, label: String(folder.label ?? ""), kept: false }));
 }
 
-/** Clear All keeps pages with text you've typed when this is on. */
-export const KEEP_TYPED_PREF = "lima.clearAll.keepTyped";
 /** A new group flashes after the gather motion (220 ms) brings its rows in. */
 const GROUP_FLASH_AFTER_MS = 240;
 
@@ -1148,6 +1146,14 @@ const GROUP_FLASH_AFTER_MS = 240;
  * loose tab. */
 function isContainerTemporary(tab) {
   return tab.hasAttribute(TEMPORARY_ATTR) && tab.pinned && !!tab.closest?.("zen-folder[lima-container]");
+}
+
+/** The tab you're looking at, with the rest of its split view. */
+function visibleTabs(win) {
+  const current = win.gBrowser.selectedTab;
+  const visible = new Set([current]);
+  if (current?.group?.hasAttribute("split-view-group")) for (const tab of contents(current.group)) visible.add(tab);
+  return visible;
 }
 
 /** Not kept: below the Tabs header, outside Essentials, pinned tabs and
@@ -1316,55 +1322,47 @@ export const LimaTabCleanup = {
     return this.applySuggestions(win, null, keys);
   },
 
-  /** Clear All: closes every temporary tab and group in this window, loaded,
-   * playing, downloading or not. Only the tab you're looking at (with the
-   * rest of its split view) and tabs in a camera, microphone or
-   * screen-sharing call stay, live or in the ten minutes after one (a call
-   * that dropped is often reconnecting). Essentials, pinned tabs and folders aren't
-   * temporary. Undo reopens everything, in its groups. */
-  async clear(win) {
-    const current = win.gBrowser.selectedTab;
-    const visible = new Set([current]);
-    if (current?.group?.hasAttribute("split-view-group")) for (const tab of contents(current.group)) visible.add(tab);
-    const inCall = tab => copiesOf(tab).some(copy => !!callProtection(copy));
-    // Settings → Tabs → Advanced: pages you've typed into can stay too (off
-    // to start; Undo brings back what you typed either way).
-    const keepTyped = Services.prefs.getBoolPref(KEEP_TYPED_PREF, false);
-    const typed = new Set();
-    const hasTyping = tab => {
-      if (!keepTyped || !copiesOf(tab).some(isLoaded)) return false;
-      if (plainTab(win, tab, true).unsavedInput) typed.add(tab);
-      return typed.has(tab);
+  /** Clear All: closes every temporary tab and group in this window. What
+   * stays is the tab you're looking at (with the rest of its split view)
+   * and work in progress, by the one rule every clear and Cleanup share
+   * (workInProgress in ui/tab-cleanup.sys.mjs): calls, live or in the ten
+   * minutes after one, sound playing, downloads, typed text and sign-ins.
+   * Essentials, pinned tabs and folders aren't temporary; a container's
+   * temporary tabs are. Undo reopens everything, in its groups. `only`
+   * limits it to the tabs Review showed you. */
+  async clear(win, { only = null } = {}) {
+    const visible = visibleTabs(win);
+    const kinds = new Map();
+    const working = tab => {
+      if (!kinds.has(tab)) kinds.set(tab, workInProgress(plainTab(win, tab, copiesOf(tab).some(isLoaded))));
+      return kinds.get(tab);
     };
-    const candidates = () => spaceTabs(win).filter(isTemporary);
-    const calls = candidates().filter(tab => !visible.has(tab) && inCall(tab));
+    const wanted = only && new Set(only);
+    const candidates = () => spaceTabs(win).filter(tab => isTemporary(tab) && (!wanted || wanted.has(tabId(tab))));
     const done = await this.apply(win, () => candidates().map(tab => ({ tabId: tabId(tab), url: lazy.tabURL(tab) ?? "", action: "close" })),
-      { closeReason: "clear", keep: tab => visible.has(tab) || inCall(tab) || hasTyping(tab) });
-    // The calls (and typed pages) that stayed, so the sidebar can mark each for a moment.
-    const keptTabs = calls.filter(tab => tab.isConnected && !tab.closing);
-    const typedTabs = [...typed].filter(tab => tab.isConnected && !tab.closing && !keptTabs.includes(tab));
-    return { ...done, calls: keptTabs.length, kept: keptTabs.length, typed: typedTabs.length, keptTabs: [...keptTabs, ...typedTabs] };
+      { closeReason: "clear", keep: tab => visible.has(tab) || !!working(tab) });
+    // What stayed for its work, so the sidebar can mark each for a moment
+    // and the toast can say "2 kept: 1 call, 1 playing".
+    const keptTabs = [...kinds].filter(([tab, kind]) => kind && tab.isConnected && !tab.closing).map(([tab]) => tab);
+    const kept = {};
+    for (const tab of keptTabs) kept[kinds.get(tab)] = (kept[kinds.get(tab)] ?? 0) + 1;
+    const calls = (kept.call ?? 0) + (kept.recentCall ?? 0);
+    return { ...done, calls, typed: kept.typed ?? 0, kept: keptTabs.length, keptKinds: kept, keptTabs };
   },
 
-  /** Preview clearable web pages in a folder or throughout the window. */
-  async clearable(win, folder, { pinned = false } = {}) {
-    notPrivate(win);
+  /** What Clear All would do now, for Review Cleanup: the temporary tabs it
+   * would close, and the ones it would keep, with why. */
+  async clearPlan(win) {
     await refreshDownloads();
-    const owned = folder ? folderTabs(win, folder) : spaceTabs(win).filter(tab => !tab.hasAttribute("zen-essential"));
-    const tabs = owned.map(tab => plainTab(win, tab)).filter(tab => /^https?:/.test(tab.url));
-    const reasons = tabs.map(tab => [tab, protection(pinned ? { ...tab, pinned: false } : tab)]);
-    return { total: tabs.length, changes: reasons.filter(([, reason]) => !reason).map(([tab]) => ({ tabId: tab.id, title: tab.title, url: tab.url, folder: tab.folder, action: "close" })),
-      protected: reasons.filter(([, reason]) => reason).map(([tab, reason]) => ({ id: tab.id, title: tab.title, reason })) };
-  },
-
-  /** Closes them, rechecking each one. The folder itself, notes, chats and
-   * files stay. Undo reopens what closed. `only` limits it to tabs you saw. */
-  async clearFolder(win, folder, { pinned = false, only = null } = {}) {
-    notPrivate(win);
-    if (folder !== null && !folder?.isConnected) throw new Error("That folder is gone.");
-    const { total, changes } = await this.clearable(win, folder, { pinned });
-    const done = await this.apply(win, only ? changes.filter(change => only.includes(change.tabId)) : changes, { pinned });
-    return { ...done, kept: total - done.closed };
+    const visible = visibleTabs(win);
+    const closes = [], keeps = [];
+    for (const tab of spaceTabs(win).filter(isTemporary)) {
+      const plain = plainTab(win, tab, copiesOf(tab).some(isLoaded));
+      const kind = visible.has(tab) ? "selected" : workInProgress(plain);
+      if (kind) keeps.push({ id: plain.id, title: plain.title, reason: kind === "selected" ? "You're on this tab" : workReason(kind) });
+      else closes.push({ tabId: plain.id, title: plain.title, url: plain.url });
+    }
+    return { changes: closes, protected: keeps, total: closes.length + keeps.length };
   },
 
   /** Applies the suggestions you chose, by key: the changes as you
@@ -1505,24 +1503,41 @@ export const LimaTabCleanup = {
     return { id: run.id, ...done };
   },
 
-  /** Close Folder (or Archive): closes the folder's tabs, keeping any in
-   * use, and removes the folder and the folders inside it once empty. Undo
-   * brings back the folders and the tabs, in place. Archived tabs are in
-   * History → Recently Closed and Archived. */
+  /** Close Folder and Tabs (or Archive): closes the folder's tabs, keeping
+   * any in use, and removes the folder and the folders inside it once
+   * empty. Undo brings back the folders and the tabs, in place. Archived
+   * tabs are in History → Recently Closed and Archived. */
   async closeFolder(win, folder, { archive = false } = {}) {
     if (!folder?.isZenFolder || !folder.isConnected) throw new Error("That folder is gone.");
     if (isLive(folder)) throw new Error("A live folder keeps its own tabs.");
+    return this.closeFolders(win, [folder], { archive });
+  },
+
+  /** Delete Selected: several folders, with their tabs and the folders
+   * inside them, and `tabs` chosen alongside, in one run with one Undo that
+   * brings back each folder's name, icon, colour, nesting and order with its
+   * tabs. Close Folder's rule for what stays applies (calls, playing,
+   * downloading, typed text, sign-ins: workInProgress), except that a tab
+   * you chose goes even when you're on it or it's pinned. A folder that
+   * still holds a kept tab stays. */
+  async closeFolders(win, folders, { tabs: chosen = [], archive = false } = {}) {
+    folders = folders.filter(folder => folder?.isZenFolder && folder.isConnected && !isLive(folder));
     if (archive) notPrivate(win);
     await refreshDownloads();
-    const tabs = folderTabs(win, folder);
-    const nested = [...folder.querySelectorAll("zen-folder")];
+    const inside = new Set(folders.flatMap(folder => folderTabs(win, folder)));
+    const loose = chosen.filter(tab => tab?.isConnected && !tab.closing && !inside.has(tab));
+    const tabs = [...inside, ...loose];
+    const nested = [...new Set(folders.flatMap(folder => [...folder.querySelectorAll("zen-folder")]))].filter(item => !folders.includes(item));
     await savePages(win, tabs);
-    const closable = tabs.filter(tab => !protection({ ...plainTab(win, tab, true), pinned: false }));
-    const run = startRun([folder, ...nested, ...tabs]);
+    const closable = [...inside].filter(tab => !protection({ ...plainTab(win, tab, true), pinned: false }))
+      .concat(loose.filter(tab => !workInProgress(plainTab(win, tab, true))));
+    const run = startRun([...folders, ...nested, ...tabs]);
     const play = captureSidebar(win, { motion: "sweep" });
     const closed = closeTabs(win, run, closable, archive ? "archive" : "folder");
     play();
-    for (const item of [...nested.reverse(), folder]) {
+    // Innermost first, so each folder is empty by the time its turn comes.
+    const order = [...folders, ...nested].sort((a, b) => (a.compareDocumentPosition(b) & 4 ? 1 : -1));
+    for (const item of order) {
       // A container stays when its tabs close (Delete Container removes it).
       if (item.hasAttribute("lima-container")) continue;
       const saved = describeGroup(item);
@@ -1533,7 +1548,8 @@ export const LimaTabCleanup = {
     run.done = { ...nothingDone(), [archive ? "archived" : "closed"]: closed, removed: run.removed.length };
     if (run.closed.length) await flush();
     persistSession();
-    return { id: run.id, closed, kept: tabs.length - closed, removed: run.removed.length };
+    return { id: run.id, closed, kept: tabs.length - closed, removed: run.removed.length,
+      folders: folders.filter(folder => run.removed.some(saved => saved.id === folder.id)).length };
   },
 
   /** Make Temporary: the folder's tabs become a temporary group of the same
@@ -1745,11 +1761,13 @@ export const LimaTabCleanup = {
     const reclose = new Set([...run.open].filter(([group, open]) => open !== undefined && doc.getElementById(group)?.collapsed === open).map(([group]) => group));
     // Outer folders first, so inner ones have somewhere to go. One whose
     // contents you've since moved or closed doesn't come back empty.
+    // (A folder that held only folders comes back for them.)
+    const removedKeys = new Set(run.removed.map(saved => `group:${saved.id}`));
     run.removed = each(run.removed.sort((a, b) => run.places.findIndex(place => place.key === `group:${a.id}`) - run.places.findIndex(place => place.key === `group:${b.id}`)),
       "Bring back a folder", saved => {
         const held = run.places.filter(place => place.parent === saved.id);
         if (doc.getElementById(saved.id)) return;
-        if (held.length && !held.some(place => still.has(place.key) || run.closed.some(item => item.key === place.key))) { kept++; return; }
+        if (held.length && !held.some(place => still.has(place.key) || removedKeys.has(place.key) || run.closed.some(item => item.key === place.key))) { kept++; return; }
         remakeFolder(win, saved);
         still.add(`group:${saved.id}`);
       });
@@ -1834,7 +1852,7 @@ const countWords = done => {
   return counts.length ? ` (${counts.slice(0, 6).map(([key, value]) => `${key} ${value}`).join(", ")})` : "";
 };
 for (const [name, label] of [["tidy", "Cleanup"], ["clear", "Clear All"], ["applySuggestions", "Review Cleanup"], ["undo", "Undo"],
-  ["closeFolder", "Close Folder"], ["moveRows", "Move to Folder"]]) {
+  ["closeFolders", "Close Folder"], ["moveRows", "Move to Folder"]]) {
   const run = LimaTabCleanup[name];
   LimaTabCleanup[name] = async function (win, ...rest) {
     const at = Date.now();

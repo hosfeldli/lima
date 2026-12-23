@@ -86,9 +86,10 @@ const done = arguments[arguments.length - 1];
   if (work.isConnected) await work.delete();
   await wait(400);
 
-  // Clear All: every temporary tab and group goes, loading, playing or in a
-  // group, except the tab you're looking at. No new tab takes its place, and
-  // the toast's Undo brings everything back in order.
+  // Clear All: every temporary tab and group goes, loading or in a group,
+  // except the tab you're looking at and work in progress (here, a tab
+  // playing sound: the rule Cleanup uses), which the toast names. No new tab
+  // takes its place, and the toast's Undo brings everything back in order.
   const inSpace = () => [...gBrowser.tabs].filter(tab => open(tab) && tab.getAttribute("zen-workspace-id") === space && !tab.hasAttribute("zen-empty-tab"));
   const temporaryNow = () => inSpace().filter(tab => !tab.pinned && !tab.hasAttribute("zen-essential") && !tab.group?.isZenFolder);
   const busy = add("https://loading.example/", "Loading");
@@ -106,8 +107,8 @@ const done = arguments[arguments.length - 1];
   for (let i = 0; i < 100 && !(clearToast = document.querySelector("#lima-action-notice .lima-toast-undo")?.closest(".lima-toast")); i++) await wait(30);
   await wait(400);
   const left = temporaryNow();
-  result.clear = (left.length === 1 && left[0] === here && gBrowser.selectedTab === here &&
-    clearToast?.querySelector(".lima-toast-copy")?.textContent === `${temporaryBefore - 1} tabs cleared`) ||
+  result.clear = (left.length === 2 && left.includes(here) && left.includes(busy) && gBrowser.selectedTab === here &&
+    clearToast?.querySelector(".lima-toast-copy")?.textContent === `${temporaryBefore - 2} tabs cleared1 playing kept`) ||
     { left: left.map(tabURL), toast: clearToast?.textContent, temporaryBefore };
   clearToast?.querySelector(".lima-toast-undo")?.click();
   for (let i = 0; i < 60 && inSpace().length < listBefore.length; i++) await wait(50);
@@ -143,6 +144,49 @@ const done = arguments[arguments.length - 1];
   const archived = await LimaTabCleanup.closeFolder(window, old, { archive: true });
   await wait(400);
   result.archive = archived.closed === 1 && !old.isConnected;
+
+  // Delete N Selected: two folders (one with a folder inside) and a loose
+  // tab, in one run with no question; Undo brings back the folders, their
+  // nesting and tabs, and the tab.
+  const outer = folder("Delete Outer", ["https://del.example/o1", "https://del.example/o2"]);
+  const second = folder("Delete Second", ["https://del.example/s1"]);
+  await wait(500);
+  const innerDel = folder("Delete Inner", ["https://del.example/i1"]);
+  await wait(400);
+  await LimaTabCleanup.moveRows(window, [innerDel], { parent: outer.id, space, pinned: true });
+  const looseDel = add("https://del.example/loose", "Loose");
+  await wait(600);
+  const keepHere = gBrowser.selectedTab;
+  gBrowser.selectedTab = looseDel;
+  await wait(200);
+  outer.setAttribute("lima-selected", "");
+  second.setAttribute("lima-selected", "");
+  const deleteMenu = document.getElementById("zenFolderActions");
+  deleteMenu.openPopup(outer.querySelector(":scope > .tab-group-label-container"), "after_start", 0, 0, true, false);
+  await wait(400);
+  const deleteItem = document.getElementById("lima-delete-selected-folder");
+  const deleteLabel = deleteItem?.getAttribute("label");
+  deleteMenu.hidePopup();
+  deleteItem?.doCommand();
+  let deleteToast;
+  for (let i = 0; i < 100 && !(deleteToast = document.querySelector("#lima-action-notice .lima-toast-undo")?.closest(".lima-toast")); i++) await wait(30);
+  await wait(500);
+  const delURLs = ["o1", "o2", "s1", "i1", "loose"].map(name => `https://del.example/${name}`);
+  const deleted = { label: deleteLabel, asked: !!document.querySelector(".lima-toast[data-tone=ask]"), toast: deleteToast?.textContent ?? "",
+    gone: !outer.isConnected && !second.isConnected && !innerDel.isConnected && delURLs.every(url => !live(url).length) };
+  deleteToast?.querySelector(".lima-toast-undo")?.click();
+  for (let i = 0; i < 60 && !document.getElementById(innerDel.id); i++) await wait(50);
+  await wait(900);
+  const outerBack = document.getElementById(outer.id), innerBack = document.getElementById(innerDel.id), secondBack = document.getElementById(second.id);
+  deleted.back = !!outerBack?.isZenFolder && !!secondBack?.isZenFolder && innerBack?.parentElement?.closest("zen-folder") === outerBack &&
+    live("https://del.example/o1")[0]?.group === outerBack && live("https://del.example/i1")[0]?.group === innerBack &&
+    live("https://del.example/s1")[0]?.group === secondBack && live("https://del.example/loose").length === 1 && outerBack.label === "Delete Outer";
+  result.deleteSelected = (deleted.label === "Delete 3 Selected" && !deleted.asked && deleted.gone && deleted.back &&
+    deleted.toast.startsWith("2 folders deleted")) || deleted;
+  gBrowser.selectedTab = keepHere;
+  for (const made of [outerBack, secondBack]) if (made?.isConnected) await LimaTabCleanup.closeFolder(window, made).catch(() => {});
+  gBrowser.removeTabs(live("https://del.example/loose"), { animate: false });
+  await wait(400);
 
   const a = folder("Recipes", ["https://soup.example/"]);
   const b = folder("Cooking", ["https://bread.example/"]);
@@ -192,7 +236,7 @@ const done = arguments[arguments.length - 1];
   menu.hidePopup();
   const nested = moveTree.find(entry => typeof entry === "object" && entry[b.label]);
   result.menu = JSON.stringify(shown) === JSON.stringify(["New Tab in Folder", "New Folder Inside", "|", "Rename", "Change Icon…", "Folder Color", "|",
-    "Move to Folder", "Make Temporary", "|", "Save to Notebook", "Copy Links", "Clean Up This Folder…", "Folder Rules…", "|", "Close Folder", "More"]) &&
+    "Move to Folder", "Make Temporary", "|", "Save to Notebook", "Copy Links", "Clean Up This Folder…", "Folder Rules…", "|", "Close Folder and Tabs", "More"]) &&
     ["Duplicate", "Merge Into", "Flatten", "Unload Tabs", "Archive"].every(item => more.includes(item)) &&
     !moveTree.includes(recipes.label) && JSON.stringify(nested?.[b.label]) === JSON.stringify([b.label, "Inner"]) || { shown, more, moveTree };
   // The tab menu's Move to Folder files a tab into a nested folder, with Undo.

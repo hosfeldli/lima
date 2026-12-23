@@ -160,9 +160,7 @@ export async function renderIntegrations(app, section) {
       card("Tab organization", link("Review Cleanup", "about:lima?view=cleanup"),
         link("Recently Cleared", "about:lima?view=rewind")),
       advanced("Advanced", card("Cleanup", browsingToggle("cleanupSimilar", "Group tabs by meaning with your Mac's on-device language model", true)),
-        card("Live folders", ...liveTabSettings()),
-        card("Clear All", browsingToggle("clearAllKeepTyped", "Keep pages you've typed into", false),
-          el("p", { class: "muted", text: "Clear All always keeps the tab you're on, its split view and calls. Undo brings back everything else, with what you typed." }))),
+        card("Live folders", ...liveTabSettings())),
     ],
     notes: () => notesSettings(),
     shortcuts: () => [

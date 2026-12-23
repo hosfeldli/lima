@@ -63,8 +63,6 @@ const LIMA_SETTINGS = [
     section: "browsing", pref: "lima.handoff.enabled", type: "bool", default: false, aliases: ["continuity", "iphone", "ipad", "continue on", "other devices"] },
   { id: "cleanup-similar", title: "Group Tabs by Meaning", description: "Cleanup uses your Mac's on-device language model to group related tabs",
     section: "organization", pref: "lima.cleanup.similar", type: "bool", default: true, aliases: ["cleanup", "broom", "group tabs", "machine learning", "on-device"] },
-  { id: "clear-all-keep-typed", title: "Keep Typed Pages When Clearing", description: "Clear All leaves pages you've typed into open",
-    section: "organization", pref: "lima.clearAll.keepTyped", type: "bool", default: false, aliases: ["clear all", "forms", "unsaved", "typing", "protect"] },
   // Settings → Organization → Advanced → Live folders (LimaLiveTabs).
   { id: "live-interval", title: "Live Folders Check Every", description: "How often live folders look for new items", section: "organization",
     pref: "lima.liveTabs.intervalMinutes", type: "choice", default: 30, choices: [[15, "15 minutes"], [30, "30 minutes"], [60, "1 hour"], [120, "2 hours"], [360, "6 hours"]],
