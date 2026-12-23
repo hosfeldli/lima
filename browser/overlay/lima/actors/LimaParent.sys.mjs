@@ -313,7 +313,7 @@ export class LimaParent extends JSWindowActorParent {
       case "finishWelcome": {
         if (lazy.PrivateBrowsingUtils.isWindowPrivate(win) || pageSpec !== "about:lima?view=welcome") return null;
         const { LimaWelcome } = ChromeUtils.importESModule("resource://lima/LimaWelcome.sys.mjs");
-        await LimaWelcome.finish(win, browser, { makeDefault: payload?.makeDefault === true });
+        await LimaWelcome.finish(win, browser, { makeDefault: payload?.makeDefault === true, showToday: payload?.showToday === true });
         return null;
       }
       // Settings → About → Help: the Welcome Tour, as coach marks in this window.

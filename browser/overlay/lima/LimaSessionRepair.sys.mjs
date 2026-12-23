@@ -7,7 +7,7 @@
  * started with nothing, Lima reopens the newest whole copy, from the backups
  * or its own snapshot (lima-last-good.jsonlz4), as long as every open tab is
  * blank, so nothing you opened is replaced. What happened goes to
- * Diagnostics (Settings → About → Diagnostics, "Self-repair").
+ * Diagnostics (Settings → About Lima → Diagnostics, "Self-repair").
  *
  * The snapshot is refreshed after the session store writes, at most every
  * ten minutes, and only from a copy that reads back whole. No timers. */

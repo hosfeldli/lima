@@ -6,8 +6,10 @@ offers it first and starts it on Lima Search's own field; Try It opens Lima
 Search to type one thing and the tour carries on when it closes; Next, Back
 and Skip work; each callout points at its control, dims the rest slightly
 and glides to the next one (and doesn't move under Reduce Motion); steps for
-controls that aren't on screen are skipped; Settings → About Lima → Help
-starts it too; and it changes no setting. Translate This Page reads a French
+controls that aren't on screen are skipped; five essential cards come
+before More to try, whose items open Lima Search; Settings → About Lima →
+Help starts it too; and it changes no setting. A new profile opens on
+Welcome (not Lima Search), with Today off and offered there, unticked. Translate This Page reads a French
 page as French, offers itself first for "translate" and in the site panel.
 (Translating itself downloads a language model from Mozilla, so it needs a
 person with a network.) Screenshots go to build/tour/.
@@ -77,12 +79,15 @@ run(async () => {
   await until(() => window.limaAttached, 30000);
   await gZenStartup.promiseInitialized;
   await wait(1500);
-  // Like Zen's address field, Lima Search opens on its own on the startup tab.
+  // First launch: Welcome is the tab in front, not Lima Search over a blank page.
+  const first = { selected: gBrowser.selectedBrowser.currentURI.spec, searchOpen: searchOpen(),
+    today: Services.prefs.prefHasUserValue("lima.today.enabled") };
+  // Lima Search can still open on its own on an empty startup tab later on.
   if (searchOpen()) panel().close({ restoreFocus: false });
   // A temporary tab, so the Tabs header (the broom and Clear All) shows.
   gBrowser.selectedTab = gBrowser.addTrustedTab("about:blank");
   await wait(500);
-  return true;
+  return first;
 });
 """
 
@@ -126,8 +131,7 @@ run(async () => {
   out.tourHidden = document.getElementById("lima-tour")?.hidden === true;
   await type("github");
   out.rows = document.querySelectorAll("#lima-search-results [role=option]").length;
-  // Escape clears the query, then closes Lima Search.
-  press("Escape");
+  // Escape closes Lima Search.
   press("Escape");
   // The tour carries on at the sidebar.
   out.resumed = await until(() => LimaTour.current(window)?.step === "sidebar" && document.getElementById("lima-tour")?.hidden === false);
@@ -158,6 +162,7 @@ run(async () => {
     anchors[state.step] = { anchor: state.anchor, card: state.landing?.card, spot: state.landing?.spot };
     if (state.step === "cleanup") anchors.cleanup.header = [...document.querySelectorAll("[lima-tabs-bar]")].map(rect).find(box => box.bottom - box.top >= 8 && box.right - box.left >= 8);
     if (state.step === "notebook") anchors.notebook.button = rect(document.getElementById("lima-notes-shortcut"));
+    if (state.step === "more") anchors.more.items = [...document.querySelectorAll("#lima-tour .lima-tour-more-item")].map(node => node.dataset.query);
     if (state.step === "done") { anchors.done.text = [...document.querySelectorAll("#lima-tour .lima-tour-lines li")].map(node => node.textContent); anchors.done.next = document.querySelector("#lima-tour .lima-tour-next")?.textContent; break; }
     anchors[state.step].tryIt = document.querySelector("#lima-tour .lima-tour-try:not([hidden])")?.textContent ?? null;
     anchors[state.step].dots = document.querySelectorAll("#lima-tour .lima-tour-dots li[data-done]").length;
@@ -169,6 +174,27 @@ run(async () => {
   document.querySelector("#lima-tour .lima-tour-next").click();
   await wait(400);
   out.ended = !LimaTour.current(window) && !document.getElementById("lima-tour");
+  return out;
+});
+"""
+
+# More to try: an item opens Lima Search with its name typed, and the tour
+# comes back to the same card when it closes.
+MORE = COMMON + r"""
+run(async () => {
+  const out = {};
+  LimaTour.start(window);
+  await wait(200);
+  for (let i = 0; i < 10 && LimaTour.current(window)?.step !== "more"; i++) { LimaTour.next(window); await wait(300); }
+  out.step = LimaTour.current(window)?.step;
+  document.querySelector("#lima-tour .lima-tour-more-item[data-query='new container']")?.click();
+  out.searchOpen = await until(() => searchOpen());
+  out.query = input().value;
+  out.tourHidden = document.getElementById("lima-tour")?.hidden === true;
+  panel().close({ restoreFocus: false });
+  out.back = await until(() => LimaTour.current(window)?.step === "more" && document.getElementById("lima-tour")?.hidden === false);
+  LimaTour.end(window);
+  await wait(300);
   return out;
 });
 """
@@ -288,15 +314,19 @@ def main():
         try:
             lima.send("WebDriver:SetWindowRect", {"width": 1280, "height": 820})
             chrome = lambda script, *args: run_script(lima.send, "chrome", script, list(args))
-            assert chrome(SETUP) is True
+            first = chrome(SETUP)
+            if not isinstance(first, dict) or "error" in first:
+                raise RuntimeError(first)
+            expect("first launch selects Welcome, with Lima Search closed", first["selected"] == "about:lima?view=welcome" and not first["searchOpen"], first)
+            expect("Today is off on a new install", not first["today"], first)
             before = chrome(SNAPSHOT)
             tour = chrome(TOUR)
             if "error" in tour:
                 raise RuntimeError(tour)
             expect("tutorial offers the Welcome Tour first", tour["first"] == "cmd:welcome-tour", tour["first"])
             expect("Return starts it on Lima Search", (tour["started"] or {}).get("step") == "search" and tour["searchClosed"], tour["started"])
-            expect("thirteen short cards, in chapters", tour["steps"] == ["search", "sidebar", "cleanup", "notebook", "rewind", "glance", "mini", "music", "privacy",
-                   "automate", "connect", "site", "done"] and (tour.get("count") or "").startswith("Getting around · 1 of 13"), (tour["steps"], tour.get("count")))
+            expect("five essential cards, More to try, then done", tour["steps"] == ["search", "sidebar", "cleanup", "notebook", "rewind", "more", "done"]
+                   and (tour.get("count") or "").startswith("Getting around · 1 of 7"), (tour["steps"], tour.get("count")))
             field, spot, card = tour["field"], tour["spot"], tour["card"]
             expect("the spotlight surrounds the search field", spot and field and spot["left"] <= field["left"] and spot["right"] >= field["right"]
                    and spot["top"] <= field["top"] and spot["bottom"] >= field["bottom"], (spot, field))
@@ -328,10 +358,16 @@ def main():
             done = anchors.get("done", {})
             expect("the last step says how much you tried and where to find it again", (done.get("text") or [])[-1:] == ["Find this tour again by searching tutorial."]
                    and "You tried 1 of" in (done.get("text") or [""])[0] and done.get("next") == "Done", done)
-            expect("cards you can try have Try It", anchors.get("notebook", {}).get("tryIt") == "Write a Note" and anchors.get("mini", {}).get("tryIt") == "Open Mini Lima"
-                   and anchors.get("glance", {}).get("tryIt") is None, {key: value.get("tryIt") for key, value in anchors.items()})
-            expect("the dots fill in as you go", anchors.get("site", {}).get("dots") == 1, anchors.get("site"))
+            expect("cards you can try have Try It", anchors.get("notebook", {}).get("tryIt") == "Write a Note" and anchors.get("rewind", {}).get("tryIt") == "Open Rewind"
+                   and anchors.get("more", {}).get("tryIt") is None, {key: value.get("tryIt") for key, value in anchors.items()})
+            expect("More to try lists the rest, containers and Sync among them", anchors.get("more", {}).get("items") == ["split view", "mini lima", "new container", "sync", "lock lima", "automations"],
+                   anchors.get("more"))
+            expect("the dots fill in as you go", anchors.get("more", {}).get("dots") == 1, anchors.get("more"))
             expect("Done ends it", walk["ended"], walk["ended"])
+
+            more = chrome(MORE)
+            expect("a More to try item opens Lima Search with its name, then the tour comes back", more.get("step") == "more" and more.get("searchOpen")
+                   and more.get("query") == "new container" and more.get("tourHidden") and more.get("back"), more)
 
             reduced = chrome(REDUCED)
             expect("under Reduce Motion nothing travels", reduced["reduce"] and not reduced["glide"] and reduced["transition"] in ("0s", ""), reduced)
@@ -347,6 +383,8 @@ def main():
                        'LimaTour.start(window); LimaTour.tryIt(window); await until(() => searchOpen()); panel().close({ restoreFocus: false }); '
                        'await until(() => LimaTour.current(window)?.step === "sidebar"); LimaTour.next(window); await wait(500); return true; });')
                 shoot(lima, f"tour-cleanup-{theme}")
+                chrome(COMMON + 'run(async () => { for (let i = 0; i < 10 && LimaTour.current(window)?.step !== "more"; i++) { LimaTour.next(window); await wait(400); } await wait(300); return true; });')
+                shoot(lima, f"tour-more-{theme}")
                 chrome(COMMON + "run(async () => { LimaTour.end(window); await wait(300); return true; });")
             chrome(COMMON + 'run(async () => { Services.prefs.clearUserPref("lima.theme"); return true; });')
 
@@ -363,6 +401,23 @@ def main():
             lima.send("Marionette:SetContext", {"value": "chrome"})
             settings = chrome(SETTINGS_TOUR)
             expect("Settings → About Lima → Help starts it", clicked and settings.get("step") == "search", (clicked, settings))
+
+            # Welcome's last screen offers Today, unticked, beside the default-browser box.
+            lima.send("Marionette:SetContext", {"value": "content"})
+            lima.send("WebDriver:Navigate", {"url": "about:lima?view=welcome"})
+            offer = None
+            for _ in range(40):
+                offer = lima.send("WebDriver:ExecuteScript", {"script": "const next = document.querySelector('.welcome-next'); if (next && !document.getElementById('welcome-today')) next.click();"
+                                  " const box = document.getElementById('welcome-today'); return box ? { checked: box.checked, label: box.closest('label').textContent } : null;", "args": []})["value"]
+                if offer:
+                    break
+                time.sleep(0.25)
+            expect("Welcome offers Show Today each morning, unticked", offer and not offer["checked"] and offer["label"] == "Show Today each morning", offer)
+            lima.send("Marionette:SetContext", {"value": "chrome"})
+            for theme in ("light", "dark"):
+                chrome(COMMON + f'run(async () => {{ Services.prefs.setStringPref("lima.theme", "{theme}"); await wait(400); return true; }});')
+                shoot(lima, f"welcome-choices-{theme}")
+            chrome(COMMON + 'run(async () => { Services.prefs.clearUserPref("lima.theme"); return true; });')
 
             translate = chrome(TRANSLATE, f"http://127.0.0.1:{server.server_address[1]}/fr")
             state = translate.get("state") or {}

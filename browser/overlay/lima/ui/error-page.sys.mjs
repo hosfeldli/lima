@@ -43,9 +43,9 @@ const NETWORK = {
   netInterrupt: ["The connection to {site} was cut", "The page stopped arriving part way through.", ["Try again."]],
   netOffline: ["You're offline", "Lima is set to work offline, so it didn't try to reach {site}.", ["Try again to go back online."]],
   proxyConnectFailure: ["The proxy isn't answering", "Lima is set to send pages through a proxy, and the proxy refused the connection.",
-    ["Check the proxy in Settings → Browsing → Network.", "Ask whoever runs your network if the proxy is down."]],
+    ["Check the proxy in Settings → Privacy & Security → Network and proxy.", "Ask whoever runs your network if the proxy is down."]],
   proxyResolveFailure: ["Lima can't find the proxy", "Lima is set to use a proxy whose name can't be found.",
-    ["Check the proxy in Settings → Browsing → Network.", "Check that you're connected to a network."]],
+    ["Check the proxy in Settings → Privacy & Security → Network and proxy.", "Check that you're connected to a network."]],
   networkProtocolError: ["{site} sent something Lima couldn't read", "The site's answer broke the rules of the web's protocols, so Lima stopped.",
     ["Try again.", "If it keeps happening, the site has a problem."]],
   captivePortal: ["This network wants you to sign in", "Wi-Fi in hotels, cafés and airports often needs a sign-in before any page loads.",
@@ -131,6 +131,19 @@ export function describeError({ page = "neterror", code = "", url = "", certCode
   const waiting = WAITING_ERRORS.has(code) || code === "redirectLoop" || !NETWORK[code];
   return { kind: WAITING_ERRORS.has(code) ? "network" : "page", label: offline ? "Offline" : LABELS[code] ?? "Can't load page", title: fill(title, site), body: fill(body, site), reason: "",
     steps, retry: true, game: WAITING_ERRORS.has(code), saved: waiting, insights: true };
+}
+
+/** A failed page's tab title, so a sidebar of them still says which site
+ * each was and what went wrong ("Offline · example.com"), in place of
+ * Firefox's "Problem loading page". */
+const TAB_WORDS = { dnsNotFound: "Can't find", connectionFailure: "Not answering", netTimeout: "Not answering", netReset: "Connection cut",
+  netInterrupt: "Connection cut", netOffline: "Offline", captivePortal: "Sign in to Wi-Fi", redirectLoop: "Redirect loop", fileNotFound: "File not found" };
+export function errorTabTitle({ page = "neterror", code = "", url = "", certCode = "", online = true } = {}) {
+  const info = describeError({ page, code, url, certCode, online });
+  const words = info.kind === "cert" ? "Not private" : info.kind === "blocked" ? "Blocked" : info.kind === "https" ? "Not secure"
+    : !online && WAITING_ERRORS.has(code) ? "Offline" : TAB_WORDS[code] ?? "Can't load";
+  const site = siteOf(url);
+  return site === "this site" ? words : `${words} · ${site}`;
 }
 
 // Gecko's failure codes as LimaSiteHealth records them when it has no name for one.

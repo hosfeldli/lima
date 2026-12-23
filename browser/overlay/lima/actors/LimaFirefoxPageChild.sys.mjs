@@ -13,7 +13,7 @@
  * content. Everything here is drawn by this privileged actor, so the pages'
  * own content security policy is unchanged. */
 
-import { describeError, errorPageOf, flip, insightLines, newGame, step, TAU } from "resource://lima-ui/error-page.sys.mjs";
+import { describeError, errorPageOf, errorTabTitle, flip, insightLines, newGame, step, TAU } from "resource://lima-ui/error-page.sys.mjs";
 import { PAGES, firefoxPageOf } from "resource://lima-ui/firefox-pages.sys.mjs";
 
 const SHEETS = ["resource://lima-ui/theme.css", "resource://lima-ui/firefox-pages.css"];
@@ -145,6 +145,13 @@ export class LimaFirefoxPageChild extends JSWindowActorChild {
     try { certCode = error.page === "certerror" ? doc.getFailedCertSecurityInfo()?.errorCodeString ?? "" : ""; } catch {}
     const info = describeError({ ...error, url: error.url || facts.url || "", certCode, online: facts.online !== false });
     doc.documentElement.setAttribute("lima-error-kind", info.kind);
+    // The tab says which site failed and how, not "Problem loading page".
+    // Firefox's own title is translated (Fluent), so it lets go of it first.
+    const tabTitle = errorTabTitle({ ...error, url: error.url || facts.url || "", certCode, online: facts.online !== false });
+    const titleNode = doc.querySelector("head > title");
+    titleNode?.removeAttribute("data-l10n-id");
+    doc.title = tabTitle;
+    doc.l10n?.translateRoots?.().then(() => { if (doc.title !== tabTitle) doc.title = tabTitle; }).catch(() => {});
     const id = selector => doc.querySelector(selector);
     // Firefox's headings yield to Lima's; its explanation moves into Details.
     for (const selector of [".title", "#errorTitle", "#about-httpsonly-title-alert", "#about-httpsonly-title-site-not-available"]) id(selector)?.setAttribute("lima-hidden", "");

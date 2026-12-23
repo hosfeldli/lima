@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { describeError, errorPageOf, flip, insightLines, newGame, placePackets, random, siteOf, step, TAU } from "../overlay/lima/ui/error-page.sys.mjs";
+import { describeError, errorPageOf, errorTabTitle, flip, insightLines, newGame, placePackets, random, siteOf, step, TAU } from "../overlay/lima/ui/error-page.sys.mjs";
 import { firefoxPageOf, PAGES, redirectFor } from "../overlay/lima/ui/firefox-pages.sys.mjs";
 
 test("an error page's address names the page, the error and the address that failed", () => {
@@ -107,4 +107,18 @@ test("Firefox's other pages: which Lima dresses, and Firefox View opens Rewind",
   assert.equal(redirectFor("about:firefoxview#recentlyclosed"), "about:lima?view=rewind");
   assert.equal(redirectFor("about:addons"), null);
   assert.equal(redirectFor("https://example.com/"), null);
+});
+
+test("a failed page's tab names the site and what went wrong", () => {
+  assert.equal(errorTabTitle({ code: "dnsNotFound", url: "https://www.example.com/a" }), "Can't find · example.com");
+  assert.equal(errorTabTitle({ code: "connectionFailure", url: "https://example.com/", online: false }), "Offline · example.com");
+  assert.equal(errorTabTitle({ code: "netOffline", url: "https://example.com/" }), "Offline · example.com");
+  assert.equal(errorTabTitle({ code: "connectionFailure", url: "http://127.0.0.1:9/page" }), "Not answering · 127.0.0.1");
+  assert.equal(errorTabTitle({ code: "netTimeout", url: "https://slow.test/" }), "Not answering · slow.test");
+  assert.equal(errorTabTitle({ page: "certerror", code: "nssBadCert", url: "https://self-signed.test/" }), "Not private · self-signed.test");
+  assert.equal(errorTabTitle({ page: "blocked", code: "deceptiveBlocked", url: "https://bad.test/" }), "Blocked · bad.test");
+  assert.equal(errorTabTitle({ code: "somethingNew", url: "https://a.test/" }), "Can't load · a.test");
+  assert.equal(errorTabTitle({ code: "malformedURI", url: "" }), "Can't load");
+  // Several failed tabs stay apart in the sidebar.
+  assert.notEqual(errorTabTitle({ code: "dnsNotFound", url: "https://a.test/" }), errorTabTitle({ code: "dnsNotFound", url: "https://b.test/" }));
 });

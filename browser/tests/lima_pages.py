@@ -84,8 +84,10 @@ NETWORK = COMMON + r"""
   out.orbitBefore = (await describe(refused)).orbit;
   await describe(refused, { orbit: "press" });
   out.orbitAfter = (await describe(refused)).orbit;
+  out.refusedTab = await wait(() => { const label = win.gBrowser.getTabForBrowser(refused).label; return label.startsWith("Not answering") && label; }, 3000) || win.gBrowser.getTabForBrowser(refused).label;
   const dns = await open("https://lima-pages-test.invalid/");
   out.dns = await describe(dns);
+  out.dnsTab = await wait(() => { const label = win.gBrowser.getTabForBrowser(dns).label; return label.startsWith("Can't find") && label; }, 3000) || win.gBrowser.getTabForBrowser(dns).label;
   // Check Connection, from the page: its lines join Console insights.
   await describe(dns, { click: "lima-error-check" });
   out.checked = await wait(async () => { const page = await describe(dns); return page.status && !page.status.startsWith("Checking") && page; }, 20000);
@@ -214,6 +216,8 @@ def main(app):
             check(problems, before.get("over") is False and after.get("lane") is not None and after.get("lane") != before.get("lane"),
                   "Orbit runs and a press switches track", [before, after])
             check(problems, dns["title"] == "Lima can't find lima-pages-test.invalid", "an unknown site says Lima can't find it", dns["title"])
+            check(problems, net["refusedTab"] == "Not answering · 127.0.0.1" and net["dnsTab"] == "Can't find · lima-pages-test.invalid",
+                  "failed tabs name the site and what went wrong, not Problem loading page", (net["refusedTab"], net["dnsTab"]))
             checked = net.get("checked") or {}
             check(problems, len(checked.get("insights", [])) > len(dns["insights"]) and any("DNS" in line for line in checked.get("insights", [])),
                   "Check Connection adds what it found to Console insights", checked)

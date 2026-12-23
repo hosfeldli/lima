@@ -7,6 +7,9 @@ Browsing Rewind is one timeline of the pages in your history and the pages you c
 ## Open it
 Run **Browsing Rewind** from Lima Search, or choose it in the History menu. Settings → Organization → **Recently Cleared** opens it too.
 
+## Tab History, for one tab
+The button just left of Back opens **Tab History**: every page the tab you're on visited, on a strip with pictures. Choose one to go back to it. Type **Tab History** in Lima Search to open it from the keyboard, and choose **Browsing Rewind →** in it for the timeline of every tab. "Rewind" in Lima always means Browsing Rewind.
+
 ## Find a page
 - Type in the search field to match a title, an address, a site or a folder. Add a day to narrow it down: "swift yesterday", "recipes monday", "dec 2" or "2026-12-02". A word that names a day still finds pages with that word in them.
 - Choose **All**, **Closed**, **Cleared**, **Archived** or **Saved** to show one kind.

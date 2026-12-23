@@ -1,4 +1,4 @@
-import { BROWSER_SETTINGS } from "./browser-settings.sys.mjs";
+import { BROWSER_ACTIONS, BROWSER_SETTINGS } from "./browser-settings.sys.mjs";
 /* Individual settings ⌘K and Search can change in place ("tab previews"
  * offers the switch itself). Pure data; the panel reads and writes the
  * preferences. Each entry names the Settings section it lives in, so
@@ -128,7 +128,24 @@ const LIMA_SETTINGS = [
 
 export const SETTINGS = [...LIMA_SETTINGS, ...BROWSER_SETTINGS];
 
-export const settingById = id => SETTINGS.find(setting => setting.id === id) ?? null;
+/** Settings that are a picker or a button (Default Browser, Search Engine,
+ * Save Downloads To…). Lima Search finds them by name and opens their row
+ * in Settings; they have no preference to flip in place. */
+export const SETTING_ACTIONS = BROWSER_ACTIONS;
+
+/** The words Settings' search box matches a setting by: its title and the
+ * other names it's known by ("cookies" finds Cookies; "dark mode" finds
+ * Appearance). Not its description, which names other things. */
+export const settingWords = setting => [setting.title, ...(setting.aliases ?? [])].join(" · ").toLowerCase();
+
+/** Settings and pickers every one of `terms` names, by settingWords. */
+export function settingsMatching(terms) {
+  const words = (Array.isArray(terms) ? terms : String(terms ?? "").trim().toLowerCase().split(/\s+/)).filter(Boolean);
+  if (!words.length) return [];
+  return [...SETTINGS, ...SETTING_ACTIONS].filter(setting => { const text = settingWords(setting); return words.every(word => text.includes(word)); });
+}
+
+export const settingById = id => SETTINGS.find(setting => setting.id === id) ?? SETTING_ACTIONS.find(action => action.id === id) ?? null;
 
 /** The current value's label ("On", "Dark", "30 minutes"). */
 export function settingLabel(setting, value) {

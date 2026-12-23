@@ -92,6 +92,8 @@ const done = arguments[arguments.length - 1];
   out.firstMs = metrics.local;
   out.width = Math.round(document.getElementById("lima-search").getBoundingClientRect().width);
   out.emptyRows = p.rows().length;
+  // A new profile has run nothing yet: first steps instead of an empty list.
+  out.starters = p.rows().map(row => row.dataset.key);
   // ⌘K again closes it.
   p.shortcut("k", "KeyK", 75);
   await p.wait(150);
@@ -296,11 +298,27 @@ const done = arguments[arguments.length - 1];
     || p.rows().map(row => row.dataset.key).join(",");
   out.noneMark = !!preview().querySelector(".lima-empty-glyph");
   Services.prefs.clearUserPref("browser.search.suggest.enabled");
-  // esc clears the query, then closes.
-  p.press("Escape");
-  out.cleared = p.open() && p.input().value === "";
+  // esc closes at once, the query and all (⌘⌫ clears it).
   p.press("Escape");
   out.closed = !p.open();
+  // After ⌘L, esc closes and leaves the page's address as it was.
+  const before = gBrowser.selectedBrowser.currentURI.spec;
+  LimaSearchPanel.openAddress(window);
+  await p.wait(150);
+  out.addressShown = p.open() && p.input().value;
+  p.press("Escape");
+  out.addressClosed = !p.open() && gBrowser.selectedBrowser.currentURI.spec === before;
+  // A preview's buttons: esc goes back to the list first, then closes.
+  LimaSearchPanel.open(window, "");
+  await p.type("clear all");
+  p.press("ArrowRight");
+  await p.wait(50);
+  const inButtons = preview().contains(document.activeElement);
+  document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+  await p.wait(50);
+  out.backFirst = inButtons ? p.open() && document.activeElement === p.input() : null;
+  p.press("Escape");
+  out.thenClosed = !p.open();
   // Under 900 px of window: a 560 px list, no preview.
   window.resizeTo(860, 700);
   await p.wait(400);
@@ -421,6 +439,7 @@ def main(app):
                 expect(f"first results under {first:.0f} ms", (out["firstMs"] or 999) < first, f"{out['firstMs']:.1f} ms")
                 expect("780 px panel with the preview", out["width"] == 780, out["width"])
                 expect("empty panel shows at most eight rows", out["emptyRows"] <= 8, out["emptyRows"])
+                expect("a new profile's first Search offers first steps", {"cmd:import-bookmarks", "cmd:welcome-tour", "cmd:settings"} <= set(out["starters"]), out["starters"])
                 expect("clear all puts Clear All first", out["clearAll"] == "cmd:clear-all", out["clearAll"])
                 for word in ("tutorial", "tour", "onboarding", "welcome", "help"):
                     key = out["tutorial"] if word == "tutorial" else out[f"lead-{word}"]
@@ -470,7 +489,9 @@ def main(app):
                 expect("@ shows scope chips and keys", "Cookbook" in pv["chips"] and pv["keys"] == 7, (pv["chips"], pv["keys"]))
                 expect("a scope titles the list with its count", pv["listTitle"].startswith("Tabs · "), pv["listTitle"])
                 expect("no results: Try instead, web first", str(pv["tryInstead"]).startswith("try:web,try:tabs") and pv["noneMark"], (pv["tryInstead"], pv["noneMark"]))
-                expect("esc clears, then closes", pv["cleared"] and pv["closed"], (pv["cleared"], pv["closed"]))
+                expect("esc closes at once", pv["closed"], pv["closed"])
+                expect("after ⌘L, esc closes and leaves the address", pv["addressClosed"], (pv["addressShown"], pv["addressClosed"]))
+                expect("esc leaves the preview's buttons first, then closes", pv["backFirst"] is not False and pv["thenClosed"], (pv["backFirst"], pv["thenClosed"]))
                 expect("under 900 px: a 560 px list", pv["narrowWidth"] == 560 and pv["narrowPreview"] == 0, (pv["narrowWidth"], pv["narrowPreview"]))
 
                 title = chrome(CONTEXT, [f"http://127.0.0.1:{server.server_port}/"])

@@ -1,8 +1,8 @@
 import { SETTLE } from "resource://lima/LimaMotion.sys.mjs";
 import { scanCardPlace } from "resource://lima/ui/window-geometry.sys.mjs";
-import { contextKinds, emptyRows, emptySections, leadingCommand, rankCommands } from "resource://lima/ui/commands.sys.mjs";
+import { contextKinds, emptyRows, emptySections, leadingCommand, rankCommands, starterRows } from "resource://lima/ui/commands.sys.mjs";
 import { buildSchemaForm, defaultValues, pruneValues } from "resource://lima/ui/schema-form.sys.mjs";
-import { SETTINGS, settingLabel, settingSchema } from "resource://lima/ui/settings-index.sys.mjs";
+import { SETTING_ACTIONS, SETTINGS, settingLabel, settingSchema } from "resource://lima/ui/settings-index.sys.mjs";
 import { readBrowserSetting, writeBrowserSetting } from "resource://lima/ui/browser-settings.sys.mjs";
 import {
   INITIAL_LIMIT, ResultSet, SCOPES, TARGETS, WEB_LIMIT, classifyIntent, fuseRanks, likeTerms, navigationURL, openTabMatch, parseShortcuts, parseTimeFilter, shortcutMatch,
@@ -111,7 +111,7 @@ function ago(when, now = Date.now()) {
   if (minutes < 7 * 24 * 60) return `${Math.round(minutes / 1440)}d`;
   return new Date(when).toLocaleDateString([], { month: "short", day: "numeric" });
 }
-const EMPTY_HINT = "Search, go anywhere or run any command · > for commands · @ for a scope";
+const EMPTY_HINT = "Type an address, search the web, or try “clear all”";
 const PLACEHOLDER = "Search, enter an address or run a command";
 // The empty panel: recent destinations and commands together.
 const EMPTY_ROWS = 8;
@@ -1251,12 +1251,18 @@ class Panel {
   /** The empty panel's rows: what fits the selection, then destinations and
    * commands together (commands.sys.mjs emptyRows). */
   emptyCommands(destinations) {
-    const { suggested, recent } = emptyRows({ commands: this.commandList({ settings: false }), destinations, context: this.pctx,
-      recent: this.private ? [] : lazy.LimaCommands.recent(), pinned: lazy.LimaCommands.pinned(), limit: EMPTY_ROWS - this.contextActions().length });
+    const commands = this.commandList({ settings: false });
+    const used = { recent: this.private ? [] : lazy.LimaCommands.recent(), pinned: lazy.LimaCommands.pinned() };
+    const context = this.contextActions();
+    const { suggested, recent: rows } = emptyRows({ commands, destinations, context: this.pctx, ...used, limit: EMPTY_ROWS - context.length });
+    // Before you've run anything: a few first steps, under Suggested.
+    const starters = context.length || this.private ? [] : starterRows({ commands, ...used, suggested });
+    const recent = rows.slice(0, EMPTY_ROWS - context.length - starters.length);
     const kinds = contextKinds(this.pctx);
     const heading = kinds.has("image") ? "For this image" : kinds.has("text") ? "For the selection" : "For the selected tabs";
     this.set.titles = [suggested.length ? heading : "Suggested", "Recent"];
-    this.set.setBest([...this.contextActions(), ...suggested.map(command => this.commandRow(command, { contextual: true }))], 4);
+    this.set.setBest([...context, ...suggested.map(command => this.commandRow(command, { contextual: true })),
+      ...starters.map(command => this.commandRow(command))], 4);
     this.set.local = recent.map(entry => entry.command ? this.commandRow(entry.command) : entry.destination);
   }
 
@@ -1493,7 +1499,11 @@ class Panel {
   settingCommands() {
     // Settings rank below commands that match as well: "tab" finds tab
     // actions first, "tab previews" still finds its switch.
-    return SETTINGS.map(setting => ({ ...setting, id: `setting:${setting.id}`, group: "Settings", contexts: [], setting, weight: -25, run: () => {} }));
+    // Pickers and buttons (Default Browser, Search Engine) open their row in Settings.
+    const actions = SETTING_ACTIONS.map(action => ({ id: `setting:${action.id}`, title: action.title, description: action.description,
+      aliases: action.aliases ?? [], icon: "sliders", group: "Settings", contexts: [], weight: -10, private: true, openLabel: "Open",
+      run: () => { lazy.LimaTabs.openOrFocus(this.win, `about:lima?view=integrations&section=${action.section}&setting=${encodeURIComponent(action.id)}`); } }));
+    return [...SETTINGS.map(setting => ({ ...setting, id: `setting:${setting.id}`, group: "Settings", contexts: [], setting, weight: -25, run: () => {} })), ...actions];
   }
 
   /** Registered commands plus settings (settings only while typing). */
@@ -1534,7 +1544,7 @@ class Panel {
     return { key: command.id.startsWith("mcp:") ? command.id : `cmd:${command.id}`, kind: "command", icon: command.icon ?? "bolt",
       title: command.title, suffix: command.suffix, subtitle: alias && !description.toLowerCase().includes(alias) ? `“${alias}” · ${description}` : description,
       shortcut: command.shortcut || null, cmd: command, contextual, relevance: Math.min(100, score + (contextual ? 12 : 0)),
-      action: command.form && !command.quick ? "Open" : "Run", command: true, inline: true, run: () => this.runCommand(command) };
+      action: command.openLabel ?? (command.form && !command.quick ? "Open" : "Run"), command: true, inline: true, run: () => this.runCommand(command) };
   }
 
   /** Every command and setting for `text`, best first: the selection,
@@ -2299,7 +2309,7 @@ class Panel {
       const text = this.text();
       const state = this.noResults ? `none:${text}` : this.set?.loading ? "loading" : `empty:${text}`;
       return this.showPreview(state, () => this.marked(this.noResults ? noResultsLine(text, { scope: this.target ? scopeLabel(this.target) : "" })
-        : this.set?.loading || this.pending ? "" : text ? "No matches" : "Search, go anywhere or run any command"));
+        : this.set?.loading || this.pending ? "" : text ? "No matches" : EMPTY_HINT));
     }
     if (item.teach) {
       return this.showPreview(`teach:${this.text()}`, () => this.marked("Find what you meant in every open tab, all your history, Browsing Rewind and your notes. "
@@ -2988,8 +2998,9 @@ class Panel {
     } else if (this.actionsFor) {
       parts.push(hint("↑↓", "Navigate"), hint("↩", item?.action ?? "Choose"), hint("esc", "Back"));
     } else if (this.wide) {
-      // The wide panel names the same keys every time.
-      parts.push(...FOOT_KEYS.map(([key, label]) => hint(key, label)));
+      // The wide panel names the same keys every time, once a row is selected.
+      if (item) parts.push(...FOOT_KEYS.map(([key, label]) => hint(key, label)));
+      else parts.push(hint("esc", "close"));
       if (this.hidden) parts.push(el(doc, "span", { class: "lima-s-more-hint" }, `${this.hidden} more ↓`));
     } else {
       // A page: where else it can open, in place of the general keys.
@@ -3136,18 +3147,16 @@ class Panel {
     const text = this.text();
     if (event.key === "Escape") {
       event.preventDefault();
-      // Close what's expanded first, then clear the query, then Search.
+      // Back out of what's open in the panel first (a form, a result's
+      // buttons, a question), then close, as the address field does: the
+      // query isn't cleared first and the page's address is left as it was.
+      // ⌘⌫ clears the field.
       if (this.expanded) this.collapse();
       else if (this.actionsFor) this.leavePreview();
       else if (this.confirming) { this.confirming = null; this.clearStatus(); }
       else if (this.teaching) this.leaveTeach();
-      else if (input.value) {
-        input.value = "";
-        this.selectedKey = null;
-        this.view = null;
-        this.clearStatus();
-        this.query();
-      } else this.close();
+      // One Esc closes, as the address field does (the text isn't wiped first).
+      else this.close();
     } else if (event.key === "Backspace" && !event.metaKey && caretAtStart && this.teaching) {
       event.preventDefault();
       this.leaveTeach();

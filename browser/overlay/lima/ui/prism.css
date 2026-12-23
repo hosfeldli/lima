@@ -421,6 +421,10 @@ button.change-row:hover { background: var(--lima-elevated); }
 
 .settings-pane { max-width: 810px; }
 .settings-pane .card { margin-bottom: 12px; }
+/* Settings' search: only the matching rows, the words marked (views.js narrowSettings). */
+.settings-content [data-search-hidden] { display: none !important; }
+/* Marked as Lima Search marks its matches: bold and underlined, no colour. */
+.settings-content mark.settings-match { background: transparent; color: inherit; font-weight: 700; text-decoration: underline; text-underline-offset: 2px; }
 .settings-setup .notice { margin-block: 6px; }
 .settings-shortcuts .row { min-height: 32px; border-bottom: 1px solid var(--lima-border); }
 @media (max-width: 560px) {
@@ -2085,6 +2089,8 @@ img.ProseMirror-separator { display: inline !important; border: none !important;
 
 .welcome-import .import-chooser { width: 100%; margin-top: 22px; }
 
+.welcome-choices { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; margin-inline-end: 8px; }
+.welcome-default[hidden] { display: none; }
 .welcome-default { display: inline-flex; align-items: center; gap: 6px; margin-inline-end: 8px; color: var(--lima-muted); font-size: var(--lima-text-sm); }
 .welcome-default input { width: 14px; height: 14px; margin: 0; accent-color: var(--lima-accent); }
 

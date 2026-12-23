@@ -230,6 +230,17 @@ export function emptyRows({ commands = [], destinations = [], context = null, re
   return { suggested, recent: rows };
 }
 
+/** What a new Lima Search offers before you've run anything: a few first
+ * steps (import, the default browser, the tour, Settings), so the first
+ * panel isn't empty. Only while no command is recent or pinned and nothing
+ * fits a selection; at most `limit`, in the order of `ids`. */
+export const STARTER_COMMANDS = Object.freeze(["import-bookmarks", "make-default", "welcome-tour", "settings"]);
+export function starterRows({ commands = [], recent = [], pinned = [], suggested = [], ids = STARTER_COMMANDS, limit = 4 } = {}) {
+  if (recent.length || pinned.length || suggested.length) return [];
+  const byId = new Map(commands.map(command => [command.id, command]));
+  return ids.map(id => byId.get(id)).filter(Boolean).slice(0, limit);
+}
+
 /** The palette with nothing typed: pinned, then recent, then what fits the
  * context, then everything else by group. Each command appears once. */
 export function emptySections({ commands, context = null, recent = [], pinned = [], contextLimit = 4 } = {}) {

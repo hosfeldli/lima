@@ -225,11 +225,9 @@ run(async () => {
   if (document.getElementById("lima-search-where")?.dataset.mode !== "here") failures.push("⌘L: pages don't open in this tab");
   type("zzz");
   if (input().value !== "zzz") failures.push(`typing replaced the selection with ${JSON.stringify(input().value)}`);
-  // Esc clears the query, a second Esc closes it and leaves the page as it was.
+  // One Esc closes it, as the address field does, and leaves the page as it was.
   press("Escape");
-  if (!await until(() => input()?.value === "", 1000)) failures.push("Esc did not clear the query first");
-  press("Escape");
-  if (!await until(() => !isOpen(), 1000)) failures.push("Esc did not close Lima Search");
+  if (!await until(() => !isOpen(), 1000)) failures.push("Esc did not close Lima Search at once");
   if (spec() !== origin + "/a") failures.push(`Esc changed the page (${spec()})`);
   // Return opens the address in this tab.
   press("l", ["meta"]);

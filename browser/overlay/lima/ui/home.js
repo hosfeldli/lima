@@ -182,7 +182,7 @@ export async function renderTools(app) {
   };
   const SECTIONS = [
     ["Browse", [
-      { icon: "redo", hue: 225, title: "Rewind this tab", text: "Every page a tab visited, on a timeline with pictures. Click one to jump back.",
+      { icon: "redo", hue: 225, title: "Tab History", text: "Every page a tab visited, on a timeline with pictures. Click one to jump back.",
         how: "Click the double arrow to the left of Back." },
       { icon: "history", hue: 250, title: "Browsing Rewind", text: "Pages you closed, with their folders — restore one or a whole group.",
         actions: [["Open", open("about:lima?view=rewind")]] },
