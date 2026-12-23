@@ -92,6 +92,8 @@ const done = arguments[arguments.length - 1];
   out.firstMs = metrics.local;
   out.width = Math.round(document.getElementById("lima-search").getBoundingClientRect().width);
   out.emptyRows = p.rows().length;
+  // A new profile has run nothing yet: first steps instead of an empty list.
+  out.starters = p.rows().map(row => row.dataset.key);
   // ⌘K again closes it.
   p.shortcut("k", "KeyK", 75);
   await p.wait(150);
@@ -430,6 +432,7 @@ def main(app):
                 expect(f"first results under {first:.0f} ms", (out["firstMs"] or 999) < first, f"{out['firstMs']:.1f} ms")
                 expect("780 px panel with the preview", out["width"] == 780, out["width"])
                 expect("empty panel shows at most eight rows", out["emptyRows"] <= 8, out["emptyRows"])
+                expect("a new profile's first Search offers first steps", {"cmd:import-bookmarks", "cmd:welcome-tour", "cmd:settings"} <= set(out["starters"]), out["starters"])
                 expect("clear all puts Clear All first", out["clearAll"] == "cmd:clear-all", out["clearAll"])
                 for word in ("tutorial", "tour", "onboarding", "welcome", "help"):
                     key = out["tutorial"] if word == "tutorial" else out[f"lead-{word}"]

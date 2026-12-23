@@ -51,6 +51,7 @@ ChromeUtils.defineESModuleGetters(lazy, {
   LimaCleanupPanel: "resource://lima/LimaCleanupPanel.sys.mjs",
   LimaLiveTabs: "resource://lima/LimaLiveTabs.sys.mjs",
   LimaTour: "resource://lima/LimaTour.sys.mjs",
+  LimaWelcome: "resource://lima/LimaWelcome.sys.mjs",
   LimaTranslate: "resource://lima/LimaTranslate.sys.mjs",
   tabURL: "resource://lima/LimaTabs.sys.mjs",
   PrivateBrowsingUtils: "resource://gre/modules/PrivateBrowsingUtils.sys.mjs",
@@ -207,6 +208,18 @@ function folderChoices(win) {
   };
   try { walk(null, []); } catch {}
   return out;
+}
+
+/** Whether Lima is the default browser, asked of macOS at most once a minute
+ * (Lima Search lists its commands on every keystroke). */
+let defaultCheck = { at: 0, value: false };
+function isDefaultBrowser() {
+  if (Date.now() - defaultCheck.at > 60_000) {
+    let value = false;
+    try { value = lazy.LimaWelcome.isDefaultBrowser(); } catch {}
+    defaultCheck = { at: Date.now(), value };
+  }
+  return defaultCheck.value;
 }
 
 const BUILTINS = [
@@ -409,6 +422,13 @@ const BUILTINS = [
   { id: "sync", title: "Sync…", description: "Set up sync between your Macs, and link which Spaces and containers sync", icon: "cloud", group: "Settings", order: 4.4,
     aliases: ["sync", "sync map", "sync between macs", "other mac", "link spaces", "pair", "join sync", "sync code", "icloud"],
     run: ctx => { lazy.LimaSyncMap.open(ctx.win); } },
+  { id: "make-default", title: "Make Lima the Default Browser", description: "Open links from other apps in Lima; macOS asks you first", icon: "web",
+    group: "Settings", order: 4.2, aliases: ["default browser", "set as default", "make default"], available: () => !isDefaultBrowser(),
+    run: async () => {
+      const done = await lazy.LimaWelcome.makeDefaultBrowser().catch(() => false);
+      defaultCheck = { at: 0, value: false };
+      return done ? { notice: "Lima is your default browser" } : undefined;
+    } },
   { id: "settings", title: "Open Settings", description: "All of Lima's settings", icon: "sliders", shortcut: "⌘,", group: "Settings", private: true,
     aliases: ["preferences", "options"], leadsFor: ["settings", "preferences"], run: open("about:lima?view=integrations") },
   // The one Lock (LimaAppLock, LimaCensor): blur and lock until your PIN,

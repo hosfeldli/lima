@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   clearCommands, commandScore, contextKinds, emptyRows, emptySections, getCommand, leadingCommand, listCommands, oneLine, onCommandsChanged, rankCommands,
-  registerCommand, remember, sentenceTitle, shortcutLabel, unregisterPrefix,
+  registerCommand, remember, sentenceTitle, shortcutLabel, starterRows, STARTER_COMMANDS, unregisterPrefix,
 } from "../overlay/lima/ui/commands.sys.mjs";
 import { rankLocal } from "../overlay/lima/ui/search-ranking.sys.mjs";
 import { SETTINGS, settingLabel, settingSchema } from "../overlay/lima/ui/settings-index.sys.mjs";
@@ -191,4 +191,17 @@ test("commands rank with tabs, history and notes by how well their name matches"
     { key: "cmd:other", kind: "command", title: "Other", relevance: 0 },
   ], now);
   assert.deepEqual(rows.map(row => row.key), ["cmd:cleanup", "hist:a"], "an exact alias counts as a match; a command that doesn't match is left out");
+});
+
+test("a new Lima Search offers first steps until you've run something", () => {
+  const command = id => ({ id, title: id, contexts: [] });
+  const commands = [...STARTER_COMMANDS, "note", "clear-all"].map(command);
+  assert.deepEqual(starterRows({ commands }).map(item => item.id), ["import-bookmarks", "make-default", "welcome-tour", "settings"]);
+  // Already the default browser: that row isn't offered, the others are.
+  assert.deepEqual(starterRows({ commands: commands.filter(item => item.id !== "make-default") }).map(item => item.id), ["import-bookmarks", "welcome-tour", "settings"]);
+  // Anything recent, pinned or fitting the selection replaces them.
+  assert.deepEqual(starterRows({ commands, recent: ["note"] }), []);
+  assert.deepEqual(starterRows({ commands, pinned: ["clear-all"] }), []);
+  assert.deepEqual(starterRows({ commands, suggested: [command("format-json")] }), []);
+  assert.equal(starterRows({ commands, limit: 2 }).length, 2);
 });

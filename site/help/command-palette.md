@@ -14,7 +14,7 @@ Everything is in one list, best first. A command ranks by how well its name matc
 - **⌘L** starts with the address of the page you're on, selected, and opens what you choose in this tab.
 - **⌘T**, **⌘K** and **⌘Space** open it in a new tab.
 
-With nothing typed, Lima Search shows your recent places and recent commands together, at most eight. If you've selected text, the commands that suit it come first.
+With nothing typed, Lima Search shows your recent places and recent commands together, at most eight. If you've selected text, the commands that suit it come first. Until you've run a command, it suggests a few first steps instead: **Import Bookmarks**, **Make Lima the Default Browser**, **Show the Welcome Tour** and **Open Settings**.
 
 ## The list and the preview
 Lima Search shows your results on the left and the one you've selected on the right, so you can see what you'd get before you open it. Move with **↑** and **↓** and the preview follows:

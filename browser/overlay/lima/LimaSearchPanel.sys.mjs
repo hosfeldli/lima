@@ -1,6 +1,6 @@
 import { SETTLE } from "resource://lima/LimaMotion.sys.mjs";
 import { scanCardPlace } from "resource://lima/ui/window-geometry.sys.mjs";
-import { contextKinds, emptyRows, emptySections, leadingCommand, rankCommands } from "resource://lima/ui/commands.sys.mjs";
+import { contextKinds, emptyRows, emptySections, leadingCommand, rankCommands, starterRows } from "resource://lima/ui/commands.sys.mjs";
 import { buildSchemaForm, defaultValues, pruneValues } from "resource://lima/ui/schema-form.sys.mjs";
 import { SETTING_ACTIONS, SETTINGS, settingLabel, settingSchema } from "resource://lima/ui/settings-index.sys.mjs";
 import { readBrowserSetting, writeBrowserSetting } from "resource://lima/ui/browser-settings.sys.mjs";
@@ -107,7 +107,7 @@ function ago(when, now = Date.now()) {
   if (minutes < 7 * 24 * 60) return `${Math.round(minutes / 1440)}d`;
   return new Date(when).toLocaleDateString([], { month: "short", day: "numeric" });
 }
-const EMPTY_HINT = "Search, go anywhere or run any command · > for commands · @ for a scope";
+const EMPTY_HINT = "Type an address, search the web, or try “clear all”";
 const PLACEHOLDER = "Search, enter an address or run a command";
 // The empty panel: recent destinations and commands together.
 const EMPTY_ROWS = 8;
@@ -1147,12 +1147,18 @@ class Panel {
   /** The empty panel's rows: what fits the selection, then destinations and
    * commands together (commands.sys.mjs emptyRows). */
   emptyCommands(destinations) {
-    const { suggested, recent } = emptyRows({ commands: this.commandList({ settings: false }), destinations, context: this.pctx,
-      recent: this.private ? [] : lazy.LimaCommands.recent(), pinned: lazy.LimaCommands.pinned(), limit: EMPTY_ROWS - this.contextActions().length });
+    const commands = this.commandList({ settings: false });
+    const used = { recent: this.private ? [] : lazy.LimaCommands.recent(), pinned: lazy.LimaCommands.pinned() };
+    const context = this.contextActions();
+    const { suggested, recent: rows } = emptyRows({ commands, destinations, context: this.pctx, ...used, limit: EMPTY_ROWS - context.length });
+    // Before you've run anything: a few first steps, under Suggested.
+    const starters = context.length || this.private ? [] : starterRows({ commands, ...used, suggested });
+    const recent = rows.slice(0, EMPTY_ROWS - context.length - starters.length);
     const kinds = contextKinds(this.pctx);
     const heading = kinds.has("image") ? "For this image" : kinds.has("text") ? "For the selection" : "For the selected tabs";
     this.set.titles = [suggested.length ? heading : "Suggested", "Recent"];
-    this.set.setBest([...this.contextActions(), ...suggested.map(command => this.commandRow(command, { contextual: true }))], 4);
+    this.set.setBest([...context, ...suggested.map(command => this.commandRow(command, { contextual: true })),
+      ...starters.map(command => this.commandRow(command))], 4);
     this.set.local = recent.map(entry => entry.command ? this.commandRow(entry.command) : entry.destination);
   }
 
@@ -2194,7 +2200,7 @@ class Panel {
       const text = this.text();
       const state = this.noResults ? `none:${text}` : this.set?.loading ? "loading" : `empty:${text}`;
       return this.showPreview(state, () => this.marked(this.noResults ? noResultsLine(text, { scope: this.target ? scopeLabel(this.target) : "" })
-        : this.set?.loading || this.pending ? "" : text ? "No matches" : "Search, go anywhere or run any command"));
+        : this.set?.loading || this.pending ? "" : text ? "No matches" : EMPTY_HINT));
     }
     const actions = this.actionsFor?.preview ? this.actionsFor.actions : this.previewActions(item);
     const state = `${item.key}|${item.title}|${item.subtitle ?? ""}|${item.toggle ?? ""}|${item.valueLabel ?? ""}|${actions.map(action => action.key).join(",")}`;
@@ -2642,8 +2648,9 @@ class Panel {
     } else if (this.actionsFor) {
       parts.push(hint("↑↓", "Navigate"), hint("↩", item?.action ?? "Choose"), hint("esc", "Back"));
     } else if (this.wide) {
-      // The wide panel names the same keys every time.
-      parts.push(...FOOT_KEYS.map(([key, label]) => hint(key, label)));
+      // The wide panel names the same keys every time, once a row is selected.
+      if (item) parts.push(...FOOT_KEYS.map(([key, label]) => hint(key, label)));
+      else parts.push(hint("esc", "close"));
       if (this.hidden) parts.push(el(doc, "span", { class: "lima-s-more-hint" }, `${this.hidden} more ↓`));
     } else {
       // A page: where else it can open, in place of the general keys.
