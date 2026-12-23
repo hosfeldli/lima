@@ -12,7 +12,7 @@ import { TRANSFORMS } from "../overlay/lima/ui/formatter.sys.mjs";
 import {
   classifyIntent, formatShortcuts, fuseRanks, likeTerms, parseShortcuts, parseTimeFilter, shortcutMatch,
 } from "../overlay/lima/ui/search-ranking.sys.mjs";
-import { SETTING_ACTIONS, SETTINGS, settingById } from "../overlay/lima/ui/settings-index.sys.mjs";
+import { SETTING_ACTIONS, SETTINGS, settingById, settingsMatching } from "../overlay/lima/ui/settings-index.sys.mjs";
 
 const source = path => readFileSync(new URL(`../overlay/lima/${path}`, import.meta.url), "utf8");
 
@@ -184,4 +184,16 @@ test("everyday browser words find their command or setting", () => {
     assert.ok(commands.includes(`"${id}"`), id);
   }
   assert.match(commands, /gZenPinnedTabManager\?\.addToEssentials/);
+});
+
+test("Settings' search knows a setting by its other names", () => {
+  const ids = text => settingsMatching(text).map(setting => setting.id);
+  assert.ok(ids("cookies").includes("cookies"));
+  assert.ok(ids("dark mode").includes("theme"));
+  assert.ok(ids("duckduckgo").includes("search-engine"));
+  assert.ok(ids("downloads folder").includes("download-folder"));
+  assert.deepEqual(ids(""), []);
+  assert.deepEqual(ids("zzqx"), []);
+  // Every word has to match, as in the search box.
+  assert.ok(!ids("cookies zzqx").length);
 });

@@ -4,7 +4,7 @@ import { googleSettings, todaySettings } from "./today.js";
 import { extensionSettings } from "./extensions-view.js";
 import { adBlockSettings, blockedSiteSettings, dataDeletionSettings, learningSettings, siteDataSettings, siteDefaultSettings, sitePermissionSettings } from "./privacy.js";
 import { SETTINGS_SECTIONS, SETTINGS_ICONS } from "./settings-sections.sys.mjs";
-import { settingById } from "./settings-index.sys.mjs";
+import { settingById, settingsMatching } from "./settings-index.sys.mjs";
 import { INTERVAL_CHOICES, MAX_ITEM_CHOICES, UNLOAD_CHOICES } from "./live-tabs.sys.mjs";
 import { animateDisclosures, pulse, slideIn, watchSaves } from "./settings-motion.js";
 import { appearancePreview } from "./settings-preview.js";
@@ -268,10 +268,12 @@ export async function renderIntegrations(app, section) {
     const terms = search.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
     // Every setting is searchable: a search builds the panes you haven't opened yet.
     if (terms.length) for (const item of panes) if (!item.loaded) { item.pane.append(...item.build()); item.loaded = true; }
+    // Settings known by other names ("cookies", "dark mode") show their row too.
+    const named = settingsMatching(terms);
     for (const item of panes) {
       const { id, label, words, pane, button, build } = item;
-      const index = `${label} ${words} ${paneText(pane)}`.toLowerCase();
-      pane.hidden = terms.length ? !terms.every(term => index.includes(term)) : id !== active;
+      const index = `${label} ${words} ${paneText(pane)} ${named.filter(setting => setting.section === id).map(setting => setting.title).join(" ")}`.toLowerCase();
+      pane.hidden = terms.length ? !terms.every(term => index.includes(term)) && !named.some(setting => setting.section === id) : id !== active;
       if (!pane.hidden && !item.loaded) {
         pane.append(...build());
         item.loaded = true;
@@ -284,6 +286,9 @@ export async function renderIntegrations(app, section) {
         }
       }
     }
+    // Only the matching rows, under their card and section names, with the
+    // words marked and the first one scrolled to.
+    narrowSettings(content, terms, panes.filter(item => !item.pane.hidden && !terms.every(term => item.label.toLowerCase().includes(term))).map(item => item.pane));
     empty.hidden = panes.some(item => !item.pane.hidden);
     // Switching groups slides the new one in a few pixels and crossfades.
     const now = terms.length ? null : active;
@@ -1345,6 +1350,80 @@ function sidebarSettings() {
   }
   draw().catch(error => fail(node, error));
   return node;
+}
+
+const SEARCH_ROW = "label, .row, .settings-link-row, li, .browser-setting";
+const SEARCH_HEADING = "h1, h2, h3, summary, legend, .settings-pane-head";
+const SKIP_MARK = new Set(["BUTTON", "OPTION", "SELECT", "TEXTAREA", "INPUT", "SCRIPT", "STYLE", "KBD", "MARK"]);
+
+/** Settings' search: in each shown pane (`panes`, the ones shown for their
+ * contents rather than their name), hides what doesn't match `terms` down
+ * to the row, keeping card titles and section names as headings; marks the
+ * words in what's left and scrolls to the first. A pane that matches only
+ * by its keywords shows whole. No terms: everything back. */
+export function narrowSettings(content, terms, panes) {
+  for (const node of content.querySelectorAll("[data-search-hidden]")) node.removeAttribute("data-search-hidden");
+  for (const mark of content.querySelectorAll("mark.settings-match")) mark.replaceWith(...mark.childNodes);
+  content.normalize();
+  if (!terms.length) return;
+  const named = settingsMatching(terms);
+  const forced = new Set(named.map(setting => rowForSetting(content, setting)).filter(Boolean));
+  const textOf = node => `${node.textContent} ${[node, ...node.querySelectorAll("[aria-label], [title], [placeholder]")]
+    .map(child => `${child.getAttribute?.("aria-label") ?? ""} ${child.getAttribute?.("title") ?? ""} ${child.getAttribute?.("placeholder") ?? ""}`).join(" ")}`.toLowerCase();
+  const matches = node => { const text = textOf(node); return terms.every(term => text.includes(term)); };
+  const hasForced = node => [...forced].some(row => node === row || node.contains(row));
+  const narrow = node => {
+    const kids = [...node.children];
+    const hits = kids.filter(kid => !kid.matches(SEARCH_HEADING) && (hasForced(kid) || matches(kid)));
+    // The words are spread over several children (or none): show it whole.
+    if (!hits.length) return;
+    for (const kid of kids) {
+      if (kid.matches(SEARCH_HEADING)) continue;
+      if (!hits.includes(kid)) { kid.setAttribute("data-search-hidden", ""); continue; }
+      const title = kid.querySelector(":scope > h2, :scope > summary");
+      // A row, or a card whose own title matches, shows whole.
+      if (forced.has(kid) || (kid.matches(SEARCH_ROW) && !kid.querySelector(SEARCH_ROW)) || (title && matches(title))) continue;
+      if (kid.localName === "details") kid.open = true;
+      narrow(kid);
+    }
+  };
+  for (const pane of panes) narrow(pane);
+  // Mark the words in what's shown.
+  const pattern = new RegExp(terms.map(term => term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|"), "gi");
+  const walker = content.ownerDocument.createTreeWalker(content, NodeFilter.SHOW_TEXT, { acceptNode: text => {
+    for (let parent = text.parentElement; parent && parent !== content; parent = parent.parentElement) {
+      if (SKIP_MARK.has(parent.tagName) || parent.hidden || parent.hasAttribute("data-search-hidden")) return NodeFilter.FILTER_REJECT;
+    }
+    pattern.lastIndex = 0;
+    return pattern.test(text.data) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT;
+  } });
+  const texts = [];
+  while (walker.nextNode()) texts.push(walker.currentNode);
+  for (const text of texts.slice(0, 400)) {
+    const parts = [];
+    let last = 0;
+    for (const match of text.data.matchAll(pattern)) {
+      if (match.index > last) parts.push(text.data.slice(last, match.index));
+      parts.push(el("mark", { class: "settings-match", text: match[0] }));
+      last = match.index + match[0].length;
+    }
+    if (last < text.data.length) parts.push(text.data.slice(last));
+    text.replaceWith(...parts);
+  }
+  const first = [...content.querySelectorAll("mark.settings-match")].find(mark => mark.offsetParent !== null)
+    ?? [...forced].find(row => row.offsetParent !== null);
+  first?.scrollIntoView({ block: "center" });
+}
+
+/** A setting's row in the shown panes, or null: Firefox's and Zen's carry
+ * their id, Lima's are found by their words. */
+function rowForSetting(content, setting) {
+  const byId = content.querySelector(`.settings-pane:not([hidden]) [data-setting="${CSS.escape(setting.id)}"]`);
+  if (byId) return byId;
+  const words = [setting.title, setting.description, ...(setting.aliases ?? [])].map(text => String(text).toLowerCase());
+  return [...content.querySelectorAll(".settings-pane:not([hidden]) :is(label, .row, .settings-link-row, li)")]
+    .filter(node => words.some(word => word && node.textContent.toLowerCase().includes(word)))
+    .sort((a, b) => a.textContent.length - b.textContent.length)[0] ?? null;
 }
 
 /** Finds the row for a setting from settings-index (by its title,

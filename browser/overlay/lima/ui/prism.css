@@ -421,6 +421,10 @@ button.change-row:hover { background: var(--panel-2); }
 .settings-pane { max-width: 810px; }
 .settings-pane h1 { font-size: 20px; margin: 0 0 14px; }
 .settings-pane .card { margin-bottom: 12px; }
+/* Settings' search: only the matching rows, the words marked (views.js narrowSettings). */
+.settings-content [data-search-hidden] { display: none !important; }
+/* Marked as Lima Search marks its matches: bold and underlined, no colour. */
+.settings-content mark.settings-match { background: transparent; color: inherit; font-weight: 700; text-decoration: underline; text-underline-offset: 2px; }
 .settings-setup .notice { margin-block: 6px; }
 .settings-shortcuts .row { min-height: 32px; border-bottom: 1px solid var(--line); }
 @media (max-width: 560px) {

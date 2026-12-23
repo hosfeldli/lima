@@ -2,7 +2,9 @@
 """Every setting can be found, in a packaged Lima.
 
 For each Settings pane, every card title, labelled control and named
-button is typed into Search settings, and its pane has to show. Also:
+button is typed into Search settings, and its pane has to show; a search
+shows only the matching rows, with the words marked and the first in view
+("cookies" lands on Cookies). Also:
 icon-only controls carry a name (a tooltip or label), each pane keeps its
 extras behind at most one Advanced, and every built-in ⌘K command has a
 description and at least one alias.
@@ -68,6 +70,31 @@ const shown = [...document.querySelectorAll(".settings-pane")].filter(node => !n
 return shown;
 """
 
+# Only the matching rows, marked, with the first in view (the usability review's #3).
+NARROW = r"""
+const [text] = arguments;
+const search = document.querySelector(".settings-header input[type=search]");
+search.value = text;
+search.dispatchEvent(new Event("input", { bubbles: true }));
+const shown = node => node.offsetParent !== null || node.getClientRects().length > 0;
+const content = document.querySelector(".settings-content");
+const cards = [...content.querySelectorAll(".settings-pane:not([hidden]) .card")].filter(shown);
+const marks = [...content.querySelectorAll("mark.settings-match")].filter(shown);
+const box = content.getBoundingClientRect();
+const first = marks[0]?.getBoundingClientRect();
+const rows = [...content.querySelectorAll(".settings-pane:not([hidden]) :is(.row, label.toggle, .browser-setting)")].filter(shown);
+return { cards: cards.map(card => card.querySelector(":scope > h2")?.textContent), rows: rows.length, marks: marks.length,
+  marked: marks.slice(0, 5).map(mark => mark.closest(".row, label, li, p, h2")?.textContent.trim().slice(0, 60)),
+  firstInView: !!first && first.top >= box.top && first.bottom <= box.bottom,
+  cookies: rows.some(row => /^Cookies/.test(row.textContent.trim())) };
+"""
+CLEAR = r"""
+const search = document.querySelector(".settings-header input[type=search]");
+search.value = "";
+search.dispatchEvent(new Event("input", { bubbles: true }));
+return { marks: document.querySelectorAll("mark.settings-match").length, hidden: document.querySelectorAll("[data-search-hidden]").length };
+"""
+
 
 def main(app):
     failures, results = [], {}
@@ -105,6 +132,19 @@ def main(app):
                     if labels[pane] not in shown:
                         missed.append(f"{pane}: “{name}” → {shown}")
             results["checked"] = checked
+            narrow = {}
+            for text in ("cookies", "download", "clear history"):
+                narrow[text] = lima.send("WebDriver:ExecuteScript", {"script": NARROW, "args": [text]})["value"]
+            narrow["cleared"] = lima.send("WebDriver:ExecuteScript", {"script": CLEAR, "args": []})["value"]
+            results["narrow"] = narrow
+            cookies = narrow["cookies"]
+            if not (cookies["cookies"] and cookies["marks"] and cookies["firstInView"] and cookies["rows"] <= 12):
+                failures.append(f"cookies doesn't narrow to its rows, marked and in view: {cookies}")
+            for text in ("download", "clear history"):
+                if not (narrow[text]["marks"] and narrow[text]["rows"] <= 15 and narrow[text]["firstInView"]):
+                    failures.append(f"{text} doesn't narrow to its rows: {narrow[text]}")
+            if narrow["cleared"]["marks"] or narrow["cleared"]["hidden"]:
+                failures.append(f"clearing the search leaves marks or hidden rows: {narrow['cleared']}")
             if missed:
                 failures.append("not found by Search settings:\n  " + "\n  ".join(missed))
         finally:
