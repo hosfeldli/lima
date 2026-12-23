@@ -81,7 +81,7 @@ export function importChooser({ onImported = () => {} } = {}) {
   const accessRow = browser => el("li", { class: "import-row import-access" },
     el("div", { class: "import-name" },
       el("strong", { text: browser.name }),
-      el("span", { class: "muted", text: "macOS keeps Safari’s bookmarks private until you give Lima Full Disk Access. Turn Lima on there, then check again." })),
+      el("span", { class: "muted", text: "macOS keeps Safari's bookmarks private until you give Lima Full Disk Access. Turn Lima on there, then check again." })),
     el("div", { class: "import-actions" },
       el("button", { type: "button", class: "ghost", onclick: () => bridge.browser("importFullDiskAccess", {}).catch(() => {}) }, "Open Full Disk Access"),
       el("button", { type: "button", class: "ghost", onclick: load }, "Check Again")));
@@ -105,7 +105,7 @@ export function importChooser({ onImported = () => {} } = {}) {
     try {
       const browsers = await bridge.browser("importSources", {});
       list.replaceChildren(...(browsers.length ? browsers.flatMap(rows)
-        : [el("li", { class: "import-row import-empty" }, el("span", { class: "muted", text: "Lima didn’t find another browser on this Mac." }))]));
+        : [el("li", { class: "import-row import-empty" }, el("span", { class: "muted", text: "Lima didn't find another browser on this Mac." }))]));
     } catch (error) {
       list.replaceChildren(el("li", { class: "import-row" }, el("span", { class: "error", text: errorText(error) })));
     } finally { list.removeAttribute("aria-busy"); }

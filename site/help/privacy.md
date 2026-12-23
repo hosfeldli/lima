@@ -141,6 +141,15 @@ Lima blocks ads and trackers with **uBlock Origin**, set up the way you'd set it
 - **Removed it?** Lima doesn't put it back. Add it again from Firefox Add-ons.
 - **From Lima 6.3 or earlier:** the first time this version opens, Lima hands uBlock Origin its own settings back. Sites you'd allowed stay allowed, now in uBlock Origin's own list, and its button comes back beside the address.
 
+## Pages Lima tidies
+Three switches are on from the start, and each one changes how some websites look. Lima only hides parts of the page on your Mac: your searches, results and videos stay the same, and nothing is sent anywhere.
+
+- **Hide AI answers:** AI overviews and answer boxes (Google AI Overviews, Bing Copilot answers, DuckDuckGo Assist, Brave and Yahoo AI answers) don't show on search results.
+- **Hide sponsored results:** ads at the top and bottom of search results, and shopping ads, don't show.
+- **Hide YouTube Shorts:** Shorts shelves and the Shorts tab disappear, and a Shorts link plays as a normal video on its watch page. YouTube's menu keeps its Shorts entry, dimmed with a padlock, so you can see Lima turned it off.
+
+To turn one off, go to Settings → **Browsing** → **Search**: **Search result pages** has the two search switches and the engines they apply to (Google, Bing, DuckDuckGo, Yahoo and Brave Search), and **YouTube** has the Shorts switch. Lima Search finds each by name too ("Hide AI Answers", "Hide Sponsored Results", "Hide YouTube Shorts"). For one site only, open the site panel (the controls at the end of the address field) and turn **Search-page cleanup on this site** off; the page shows everything again. If a results page ever looks wrong, turn its engine off in Settings and reload it.
+
 ## Extensions
 When you add an extension that can **read and change every website** or **change Lima's own pages** (it has privileged access), Lima says so right away in plain words, with what it can see (your history, cookies, every tab's address…), **Remove** and **Review**. Settings → **Privacy & Security** → **Extensions** lists every extension the same way, warnings first, with **Turn Off** and **Remove**. uBlock Origin, which Lima includes, is described without a warning: it checks every page to block ads, on your Mac.
 

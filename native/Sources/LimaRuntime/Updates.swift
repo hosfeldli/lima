@@ -786,7 +786,7 @@ public enum UpdateApplier {
         } catch {
             if renamex_np(target.path, pending.path, UInt32(RENAME_SWAP)) != 0 {
                 preserveSwap = true
-                return "Verification failed and Lima couldn’t restore its previous app automatically. The previous app is at \(pending.path)."
+                return "Verification failed and Lima couldn't restore its previous app automatically. The previous app is at \(pending.path)."
             }
             return "The update failed verification after install and was rolled back: \((error as? BridgeError)?.message ?? error.localizedDescription)"
         }

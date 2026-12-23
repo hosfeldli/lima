@@ -52,7 +52,7 @@ export const APP_MENU = [
   ] },
   { group: "app", items: [
     { id: "more-tools", label: "More Tools", icon: "terminal", submenu: "tools" },
-    { id: "settings", label: "Settings…", icon: "sliders", run: "settings", key: "key_preferences" },
+    { id: "settings", label: "Settings…", icon: "settings", run: "settings", key: "key_preferences" },
     { id: "help", label: "Help", icon: "help", submenu: "help" },
     { id: "quit", label: "Quit Lima", icon: "power", command: "cmd_quitApplication", key: "key_quitApplication" },
   ] },

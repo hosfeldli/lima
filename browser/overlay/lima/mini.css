@@ -63,7 +63,7 @@
 
 /* Where the link came from: a quiet chip, "Slack". */
 .lima-mini-source {
-  flex: none; max-width: 120px; height: 22px; padding: 0 8px; border-radius: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  flex: none; max-width: 120px; height: 22px; padding: 0 8px; border-radius: var(--lima-radius-sheet); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   display: inline flex; align-items: center; background: var(--lima-state-hover); color: var(--lima-secondary);
   font: 600 var(--lima-text-meta)/22px var(--lima-font); -moz-window-dragging: drag;
 }
@@ -77,7 +77,7 @@
 }
 .lima-mini-address:hover { background: var(--lima-state-hover); }
 .lima-mini-address[data-editing] { max-width: none; background: var(--lima-bg); box-shadow: 0 0 0 1px var(--lima-hairline), var(--lima-focus-ring); }
-.lima-mini-identity { appearance: none; display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--lima-muted); flex: none; }
+.lima-mini-identity { appearance: none; display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: var(--lima-radius-inner); background: transparent; color: var(--lima-muted); flex: none; }
 .lima-mini-identity:hover { background: var(--lima-state-hover); color: var(--lima-fg); }
 .lima-mini-identity[data-kind="insecure"] { color: var(--lima-error); }
 .lima-mini-identity .lima-mini-glyph { width: 13px; height: 13px; }
@@ -92,7 +92,7 @@
   display: flex; flex: none; height: 28px; padding: 2px; gap: 2px; border-radius: var(--lima-radius); background: var(--lima-state-hover);
 }
 .lima-mini-mode > button {
-  appearance: none; display: flex; align-items: center; gap: 5px; height: 24px; padding: 0 9px; border: 0; border-radius: 6px;
+  appearance: none; display: flex; align-items: center; gap: 5px; height: 24px; padding: 0 9px; border: 0; border-radius: var(--lima-radius-inner);
   background: transparent; color: var(--lima-secondary); font: 600 var(--lima-text-meta)/1 var(--lima-font); cursor: default;
   transition: background-color var(--lima-motion-open) var(--lima-ease), color var(--lima-motion-open) var(--lima-ease), box-shadow var(--lima-motion-open) var(--lima-ease);
 }
@@ -167,7 +167,7 @@
 .lima-mini-page-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lima-mini-page[aria-selected="true"] .lima-mini-page-title { font-weight: 600; }
 .lima-mini-page-close {
-  appearance: none; flex: none; display: grid; place-items: center; width: 18px; height: 18px; padding: 0; border: 0; border-radius: 5px;
+  appearance: none; flex: none; display: grid; place-items: center; width: 18px; height: 18px; padding: 0; border: 0; border-radius: var(--lima-radius-inner);
   background: transparent; color: var(--lima-muted); visibility: hidden;
 }
 .lima-mini-page:is(:hover, :focus-visible, [aria-selected="true"]) .lima-mini-page-close { visibility: visible; }
@@ -198,10 +198,10 @@
 /* The keys, the first few times: one quiet line under the page. */
 #lima-mini-keys {
   position: fixed; bottom: 4px; inset-inline: 6px; z-index: 9; height: 20px; display: flex; align-items: center; justify-content: center; gap: 14px;
-  color: var(--lima-muted); font: 500 11px/20px var(--lima-font); white-space: nowrap; overflow: hidden;
+  color: var(--lima-muted); font: 500 var(--lima-text-xs)/20px var(--lima-font); white-space: nowrap; overflow: hidden;
 }
 #lima-mini-keys[hidden] { display: none; }
-#lima-mini-keys kbd { font: 600 11px/1 var(--lima-font); color: var(--lima-secondary); }
+#lima-mini-keys kbd { font: 600 var(--lima-text-xs)/1 var(--lima-font); color: var(--lima-secondary); }
 /* Toasts and cards (Read Later's Undo, Append to Note's picker) sit at the
    bottom right of Mini Lima, as they sit at the bottom of the sidebar. */
 :root[lima-mini] #lima-dock-float.lima-mini-dock {
@@ -212,8 +212,14 @@
 /* MARK: Open in Lima. The card's picture flies into the sidebar row. */
 .lima-mini-flyer {
   position: fixed; z-index: 2147483000; pointer-events: none; box-sizing: border-box; transform-origin: 50% 50%;
-  border-radius: 12px; background: var(--lima-bg) center top / cover no-repeat; box-shadow: var(--lima-sheet-shadow), 0 0 0 1px var(--lima-hairline);
+  border-radius: var(--lima-radius-sheet); background: var(--lima-bg) center top / cover no-repeat; box-shadow: var(--lima-sheet-shadow), 0 0 0 1px var(--lima-hairline);
 }
 
 /* Censor Mode blurs Mini Lima's chrome too. */
 :root[lima-censor] :is(#lima-mini-pages, #lima-mini-keys) { filter: blur(7px) !important; pointer-events: none !important; user-select: none !important; }
+
+/* Reduce Motion: nothing travels. Each animation above that moves keeps
+   only its fade (or holds still), here at the end so it wins. */
+@media (prefers-reduced-motion: reduce) {
+  @keyframes lima-mini-hint { 0% { opacity: 0; } 8%, 85% { opacity: 1; } 100% { opacity: 0; } }
+}

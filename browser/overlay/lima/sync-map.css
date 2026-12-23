@@ -7,8 +7,8 @@
 #lima-sync-root { position: fixed; inset: 0; display: flex; flex-direction: column; min-height: 0; }
 #lima-sync-root[busy] { cursor: progress; }
 #lima-sync-root h1, #lima-sync-root h2, #lima-sync-root h3, #lima-sync-root p { margin: 0; }
-#lima-sync-root h1 { font-size: 20px; font-weight: 650; }
-#lima-sync-root h2 { font-size: 15px; font-weight: 600; }
+#lima-sync-root h1 { font-size: var(--lima-text-title); font-weight: var(--lima-text-title-weight); }
+#lima-sync-root h2 { font-size: var(--lima-text-lg); font-weight: 600; }
 #lima-sync-root h3 { font-size: var(--lima-text-section); font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--lima-muted); }
 #lima-sync-root .muted, #lima-sync-root small { color: var(--lima-muted); }
 #lima-sync-root small { display: block; font-size: var(--lima-text-meta); }
@@ -41,7 +41,7 @@
   display: grid; gap: 8px; align-content: start; padding: 18px; border: 1px solid var(--lima-border);
   border-radius: var(--lima-radius-sheet); background: var(--lima-surface);
 }
-#lima-sync-root .sync-choice h3 { text-transform: none; letter-spacing: 0; font-size: 14px; color: var(--lima-fg); }
+#lima-sync-root .sync-choice h3 { text-transform: none; letter-spacing: 0; font-size: var(--lima-text-lg); color: var(--lima-fg); }
 .sync-choice > button { justify-self: start; }
 .sync-join-row { display: flex; gap: 8px; }
 .sync-join-row input { flex: 1; min-width: 0; }
@@ -83,12 +83,12 @@
 .sync-mac { position: relative; z-index: 1; display: grid; gap: 14px; padding: 14px; border-radius: var(--lima-radius-sheet); background: var(--lima-sidebar); }
 .sync-mac > header { display: flex; align-items: center; gap: 8px; }
 .sync-mac > header h2 { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sync-tag { font-size: var(--lima-text-meta); color: var(--lima-signal-ink); background: var(--lima-signal-fill); padding: 1px 6px; border-radius: 6px; }
+.sync-tag { font-size: var(--lima-text-meta); color: var(--lima-signal-ink); background: var(--lima-signal-fill); padding: 1px 6px; border-radius: var(--lima-radius-inner); }
 #lima-sync-root .sync-forget { height: 22px; padding: 0 8px; font-size: var(--lima-text-meta); line-height: 20px; background: transparent; border-color: transparent; color: var(--lima-muted); }
 .sync-mac-waiting { background: none; border: 1.5px dashed var(--lima-border); align-content: start; }
 .sync-code { display: grid; gap: 8px; justify-items: start; }
 .sync-code code {
-  font: 600 15px/1.35 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .04em; user-select: all; overflow-wrap: anywhere;
+  font: 600 var(--lima-text-lg)/1.35 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .04em; user-select: all; overflow-wrap: anywhere;
   padding: 6px 8px; border-radius: var(--lima-radius); background: var(--lima-surface);
 }
 .sync-group { display: grid; gap: 4px; }
@@ -145,4 +145,5 @@
   .sync-inspector { border-left: 0; border-top: 1px solid var(--lima-hairline); max-height: 40vh; }
   .sync-choices { grid-template-columns: 1fr; }
 }
-@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+/* Reduce Motion: nothing travels; fades and colour changes stay. */
+@media (prefers-reduced-motion: reduce) { #lima-sync-root, #lima-sync-root * { transition-property: opacity, color, background-color, border-color, outline-color, box-shadow, fill, stroke, visibility !important; } }

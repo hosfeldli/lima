@@ -250,7 +250,7 @@ function installMenus(win) {
       item("lima-sidebar-rewind", "Browsing Rewind…", "history", () => lazy.LimaTabs.openOrFocus(win, "about:lima?view=rewind")),
       item("lima-sidebar-cleanup", "Clean Up Tabs…", "check", () => lazy.LimaCleanupPanel.open(win, null)),
       separator("lima-sidebar-menu-sep2"),
-      item("lima-sidebar-settings", "Sidebar Settings…", "sliders", () => win.switchToTabHavingURI(settingsURL, true, { triggeringPrincipal: system() })));
+      item("lima-sidebar-settings", "Sidebar Settings…", "settings", () => win.switchToTabHavingURI(settingsURL, true, { triggeringPrincipal: system() })));
     menu.addEventListener("popupshowing", event => {
       if (event.target !== menu) return;
       doc.getElementById("lima-sidebar-reopen").disabled = !lazy.SessionStore.getClosedTabCountForWindow?.(win);
@@ -1223,7 +1223,7 @@ function attachServices(win, dock, rail, spotify, hideSpotify) {
     screenshot: ["studio", () => launch("about:lima?tool=screenshot.region")],
     scan: ["screen", () => { lazy.scanScreenText(win).catch(error => failed(win, "Scan Text", error)); }],
     clipboard: ["copy", () => lazy.LimaSearchPanel.open(win, "", { target: "clipboard" })],
-    settings: ["sliders", () => launch("about:lima?view=integrations")],
+    settings: ["settings", () => launch("about:lima?view=integrations")],
   };
   const popup = doc.createElementNS(XUL, "menupopup");
   popup.id = "lima-utility-menu";
@@ -1788,10 +1788,10 @@ function attachTabsBar(win) {
   for (const entry of [
     // Suggestions for the window beside the sidebar, at once; Review… in it
     // opens the full page with Before and After.
-    ["review", "Review Cleanup…", "sliders", () => { try { lazy.LimaCleanupPanel.open(win, null); } catch (error) { failed(win, "Review Cleanup", error); } }],
+    ["review", "Review Cleanup…", "list", () => { try { lazy.LimaCleanupPanel.open(win, null); } catch (error) { failed(win, "Review Cleanup", error); } }],
     ["group", "Group Tabs", "gather", groupOnly],
     ["archive", "Archive Inactive Tabs", "archive", archive],
-    ["settings", "Cleanup Settings…", "sliders", () => lazy.LimaTabs.openOrFocus(win, "about:lima?view=integrations&section=organization")],
+    ["settings", "Cleanup Settings…", "settings", () => lazy.LimaTabs.openOrFocus(win, "about:lima?view=integrations&section=organization")],
     ["separator"],
     ["undo", "Undo Last Cleanup", "undo", undoLast],
   ]) {

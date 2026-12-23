@@ -13,10 +13,12 @@ export const TOKEN_GROUPS = [
   ["Colour", /^--lima-(bg|sidebar|surface|elevated|border|fg|secondary|muted|accent.*|success|warning|error|info|focus|scrim)$/],
   ["Signal (lime, only when Lima acts)", /^--lima-signal/],
   ["Shape and depth", /^--lima-(radius.*|panel-radius|hairline|.*shadow)$/],
-  ["Type", /^--lima-(font|text-.*)$/],
+  ["Type", /^--lima-(font.*|text-.*)$/],
+  ["Spacing", /^--lima-space-\d$/],
   ["Sizes", /^--lima-(row|sidebar-(width|min|max))$/],
+  ["Buttons and the switch", /^--lima-(button|switch)-/],
   ["States", /^--lima-(state-.*|focus-ring)$/],
-  ["Motion", /^--lima-(ease.*|motion-.*)$/],
+  ["Motion", /^--lima-(duration-.*|ease.*|motion-.*)$/],
 ];
 
 /** Every --lima-* token theme.css defines, in the order it's written
@@ -34,18 +36,12 @@ export function groupTokens(names) {
   return groups.filter(([, list]) => list.length);
 }
 
-/** The page's own scale (prism.css), which maps onto the theme tokens. */
-const PAGE_SCALE = [
-  ["Type ramp (1.2)", ["--t-xs", "--t-sm", "--t-md", "--t-lg", "--t-xl", "--t-2xl"]],
-  ["Spacing", ["--s1", "--s2", "--s3", "--s4", "--s5", "--s6"]],
-];
-
 /** The named moves, their durations (ms) and curves: what LimaSidebarMotion,
  * LimaMotion (motion.sys.mjs) and LimaToast use. */
 export const MOTIONS = [
   { name: "open", ms: 140, ease: "settle", use: "Opening and closing a folder or a tab" },
   { name: "move", ms: 180, ease: "settle", use: "An ordinary move in the sidebar" },
-  { name: "return", ms: 200, ease: "settle", use: "Undo: rows come back where they were" },
+  { name: "return", ms: 220, ease: "settle", use: "Undo: rows come back where they were" },
   { name: "gather", ms: 220, ease: "settle", use: "Cleanup and grouping: rows travel into their groups, 24 ms apart (at most 120 ms)" },
   { name: "sweep", ms: 220, ease: "exit", use: "Clear All: the cleared rows rise away as one block" },
   { name: "pop in", ms: 560, ease: "spring", use: "A toast or card rising in (about 8% overshoot, one small rebound)" },
@@ -65,6 +61,8 @@ function tokenRow(name) {
   else if (/hairline/.test(name)) sample = el("span", { class: "ds-swatch", style: `background: var(${name})` });
   else if (/focus-ring/.test(name)) sample = el("span", { class: "ds-radius", style: `box-shadow: var(${name})` });
   else if (/^--lima-state-(hover|pressed|selected)/.test(name)) sample = el("span", { class: "ds-swatch", style: `background: var(${name})` });
+  else if (/^--lima-space-/.test(name)) sample = el("span", { class: "ds-space", style: `inline-size: var(${name})` });
+  else if (/^--lima-text-title-weight$/.test(name)) sample = el("span", { class: "ds-type", style: `font-weight: var(${name})`, text: "Aa" });
   else if (/^--lima-text-/.test(name)) sample = el("span", { class: "ds-type", style: `font-size: var(${name})`, text: "Aa" });
   return el("li", { class: "ds-token" }, el("span", { class: "ds-sample" }, sample),
     el("code", { text: name }), el("span", { class: "ds-value", text: current || "—" }));
@@ -78,12 +76,7 @@ function section(id, title, intro, ...body) {
 function tokensSection() {
   const groups = groupTokens(themeTokens());
   return section("tokens", "Tokens", "Every colour, shape, size, state and timing is a token in theme.css. Light and dark share the names; this page reads the values Lima is using now.",
-    ...groups.map(([label, names]) => el("div", { class: "ds-group" }, el("h3", { text: label }), el("ul", { class: "ds-tokens" }, names.map(tokenRow)))),
-    ...PAGE_SCALE.map(([label, names]) => el("div", { class: "ds-group" }, el("h3", { text: `Pages: ${label}` }),
-      el("ul", { class: "ds-tokens" }, names.map(name => el("li", { class: "ds-token" },
-        el("span", { class: "ds-sample" }, name.startsWith("--t") ? el("span", { class: "ds-type", style: `font-size: var(${name})`, text: "Aa" })
-          : el("span", { class: "ds-space", style: `inline-size: var(${name})` })),
-        el("code", { text: name }), el("span", { class: "ds-value", text: value(name) })))))));
+    ...groups.map(([label, names]) => el("div", { class: "ds-group" }, el("h3", { text: label }), el("ul", { class: "ds-tokens" }, names.map(tokenRow)))));
 }
 
 function iconsSection() {

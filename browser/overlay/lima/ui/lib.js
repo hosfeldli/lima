@@ -687,8 +687,8 @@ export function permissionSheet(kind, { onGranted } = {}) {
         el("div", { class: "permission-app dim" }, el("span", { class: "permission-app-icon" }), el("span", { text: "Other app" }), el("span", { class: "permission-switch off" }, el("i"))))));
   const steps = el("ol", { class: "permission-steps" },
     el("li", { text: "Open System Settings. Lima takes you to the right page." }),
-    el("li", {}, "Turn on ", el("strong", { text: "Lima" }), spec.checkable ? "." : ". If Lima isn’t listed, use + to add it from Applications."),
-    el("li", { text: spec.checkable ? "Come back here. This updates on its own." : "Come back here when you’re done." }));
+    el("li", {}, "Turn on ", el("strong", { text: "Lima" }), spec.checkable ? "." : ". If Lima isn't listed, use + to add it from Applications."),
+    el("li", { text: spec.checkable ? "Come back here. This updates on its own." : "Come back here when you're done." }));
   let timer;
   const stop = () => clearInterval(timer);
   const close = el("button", { type: "button", class: "ghost", onclick: () => { stop(); dialog.close(); } }, "Done");
@@ -709,7 +709,7 @@ export function permissionSheet(kind, { onGranted } = {}) {
   const granted = () => {
     stop();
     dialog.classList.add("granted");
-    status.textContent = `${spec.title} is on. You’re all set.`;
+    status.textContent = `${spec.title} is on. You're all set.`;
     open.hidden = true;
     close.textContent = "Done";
     onGranted?.();

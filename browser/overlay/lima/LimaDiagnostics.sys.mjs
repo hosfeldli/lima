@@ -25,7 +25,7 @@ export function macPermissions() {
   }
 }
 
-/** Reset only Lima’s media decisions. Call from the visible Help card after confirmation. */
+/** Reset only Lima's media decisions. Call from the visible Help card after confirmation. */
 export async function resetMediaPermissions() {
   const failed = [];
   for (const [service, label] of [["Camera", "camera"], ["Microphone", "microphone"], ["ScreenCapture", "screen recording"]]) {

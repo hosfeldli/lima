@@ -1,8 +1,8 @@
 ---
 title: The timeline (Browsing Rewind)
-summary: Find pages you visited, closed or cleared, bring back all or some of them, and save sessions to keep.
+summary: Find pages from your history and pages you closed or cleared, bring back all or some of them, and save sessions to keep.
 ---
-Browsing Rewind is one timeline of the pages you visited, closed, cleared or let Cleanup archive, grouped into sessions, with a small picture of each page and the folder it was in. It keeps 30 days on your Mac, encrypted; you can choose a week, 90 days or a year instead.
+Browsing Rewind is one timeline of the pages in your history and the pages you closed, cleared or let Cleanup archive, grouped into sessions, with a small picture of each page and the folder it was in. It keeps 30 days on your Mac, encrypted; you can choose a week, 90 days or a year instead.
 
 ## Open it
 Run **Browsing Rewind** from Lima Search, or choose it in the History menu. Settings → Organization → **Recently Cleared** opens it too.

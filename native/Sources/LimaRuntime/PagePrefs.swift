@@ -14,7 +14,7 @@ struct PagePrefs: Sendable {
 
     static func check(_ key: String) throws {
         guard (1...300).contains(key.utf8.count), !key.unicodeScalars.contains(where: { $0.value < 32 || $0.value == 127 }) else {
-            throw BridgeError(.badRequest, "That setting’s name isn’t valid.")
+            throw BridgeError(.badRequest, "That setting's name isn't valid.")
         }
     }
 
@@ -70,13 +70,13 @@ extension Runtime {
     func registerPagePrefs() {
         let prefs = PagePrefs(store: store)
         @Sendable func key(_ params: JSONValue?, _ context: CallContext) throws -> String {
-            guard context.origin == .browser else { throw BridgeError(.notAuthorized, "Only Lima’s pages can use their settings.") }
+            guard context.origin == .browser else { throw BridgeError(.notAuthorized, "Only Lima's pages can use their settings.") }
             let key = try params.string("key")
             try PagePrefs.check(key)
             return key
         }
         register("pages.prefs") { [unowned self] _, context in
-            guard context.origin == .browser else { throw BridgeError(.notAuthorized, "Only Lima’s pages can use their settings.") }
+            guard context.origin == .browser else { throw BridgeError(.notAuthorized, "Only Lima's pages can use their settings.") }
             return .object(try await prefs.all(chats: Set(try await self.store.info(collection: LegacyConversationExport.collection).map(\.id))).mapValues(JSONValue.string))
         }
         register("pages.pref") { params, context in
@@ -85,7 +85,7 @@ extension Runtime {
         register("pages.setPref") { [unowned self] params, context in
             let key = try key(params, context)
             let value = try params.string("value")
-            guard value.utf8.count <= PagePrefs.valueLimit else { throw BridgeError(.badRequest, "That’s too long to save.") }
+            guard value.utf8.count <= PagePrefs.valueLimit else { throw BridgeError(.badRequest, "That's too long to save.") }
             try await prefs.set(key, value)
             // Never the value: every connected program gets this.
             self.broadcast("pages.pref", .object(["key": .string(key)]))

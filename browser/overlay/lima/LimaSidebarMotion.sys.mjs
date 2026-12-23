@@ -4,11 +4,11 @@
  *            another; a new group's name fades in last. 220 ms.
  *   sweep    Clear All. The cleared rows rise away together as one block and
  *            the rest close up. 220 ms.
- *   return   Undo. Rows come back to where they were. 200 ms.
+ *   return   Undo. Rows come back to where they were. 220 ms.
  *   lift, slot, settle
  *            Dragging a row or a button: it lifts (a little larger, with a
  *            shadow), the place it will land opens, and it settles as it
- *            lands. 140, 140 and 200 ms; see `dragMotion`.
+ *            lands. 140, 140 and 220 ms; see `dragMotion`.
  *
  * (The brief's fourth move, capture, belonged to screenshot capture and the
  * image editor, which Lima 6 drops, so it has no motion here.)
@@ -43,7 +43,7 @@ const ROWS = ".tabbrowser-tab:not([zen-empty-tab], [zen-essential], [zen-glance-
 /** The named timings, in milliseconds. Dragging has three of its own
  * (LimaIconMotion, LimaCustomizeDrag): lift as a row or button is picked
  * up, slot as the place it will land opens, settle as it lands. */
-export const MOTION = Object.freeze({ open: 140, move: 180, return: 200, gather: 220, sweep: 220, lift: 140, slot: 140, settle: 200 });
+export const MOTION = Object.freeze({ open: 140, move: 180, return: 220, gather: 220, sweep: 220, lift: 140, slot: 140, settle: 220 });
 const EXIT = "cubic-bezier(.5, 0, .75, .2)";
 const STAGGER_MS = 24;
 const STAGGER_CAP_MS = 120;

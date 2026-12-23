@@ -16,7 +16,7 @@
   max-block-size: calc(100% - 20px);
   box-sizing: border-box;
   padding: 3px;
-  border-radius: 19px;
+  border-radius: var(--lima-radius-pill);
   background: color-mix(in srgb, var(--lima-bg) 94%, transparent);
   backdrop-filter: blur(18px) saturate(1.4);
   border: 1px solid var(--lima-hairline);
@@ -88,7 +88,7 @@
   flex: none;
   margin: 0;
   border: 0;
-  border-radius: 7px;
+  border-radius: var(--lima-radius);
   background: transparent;
   color: var(--lima-secondary);
   font: inherit;
@@ -104,7 +104,7 @@
   min-inline-size: 22px;
   block-size: 22px;
   padding: 0 3px;
-  font-size: 11px !important;
+  font-size: var(--lima-text-xs) !important;
   font-weight: 600 !important;
 }
 
@@ -121,8 +121,8 @@
 .lima-find-nav, .lima-find-scope { inline-size: 26px; block-size: 26px; }
 .lima-find-nav[data-flip] > .lima-find-glyph { transform: rotate(-90deg); }
 .lima-find-nav:not([data-flip]) > .lima-find-glyph[style*="chevron"] { transform: rotate(90deg); }
-.lima-find-nav:last-child { border-radius: 13px; }
-.lima-find-scope { border-radius: 13px !important; }
+.lima-find-nav:last-child { border-radius: var(--lima-radius-sheet); }
+.lima-find-scope { border-radius: var(--lima-radius-sheet) !important; }
 
 /* All tabs: the scope button stays lit and the page-only buttons go. */
 .lima-find[data-mode="tabs"] .lima-find-list-button,

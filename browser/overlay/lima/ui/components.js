@@ -119,7 +119,7 @@ export function resultView(result) {
       const draw = items => root.replaceChildren(el("ul", { class: "list" }, items.map(d => el("li", {
         class: "clickable", "aria-selected": String(d.isDefault),
         onclick: async () => { draw(await call("audio.setOutput", { id: d.id })); toast(`Output: ${d.name}`); },
-      }, el("span", { class: "dot", style: { color: d.isDefault ? "var(--ok)" : "var(--muted)" } }), el("span", { class: "grow", text: d.name }), el("span", { class: "badge", text: d.transport })))));
+      }, el("span", { class: "dot", style: { color: d.isDefault ? "var(--lima-success)" : "var(--lima-muted)" } }), el("span", { class: "grow", text: d.name }), el("span", { class: "badge", text: d.transport })))));
       draw(result.items);
       break;
     }

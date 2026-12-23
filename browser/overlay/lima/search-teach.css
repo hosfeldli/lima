@@ -7,18 +7,18 @@
 #lima-search .lima-s-section[data-section="teach"] {
   margin-top: 2px;
   padding-top: 2px;
-  border-top: 1px solid color-mix(in srgb, var(--lima-line) 60%, transparent);
+  border-top: 1px solid color-mix(in srgb, var(--lima-border) 60%, transparent);
 }
 #lima-search .lima-s-row[data-kind="teach"] { height: 32px; }
-#lima-search .lima-s-row[data-kind="teach"] .lima-s-title { font-size: 12px; color: var(--lima-ink-2); }
-#lima-search .lima-s-row[data-kind="teach"] .lima-s-sub { font-size: 11.5px; }
-#lima-search .lima-s-row[data-kind="teach"] .lima-s-icon { color: var(--lima-ink-3); }
+#lima-search .lima-s-row[data-kind="teach"] .lima-s-title { font-size: var(--lima-text-sm); color: var(--lima-secondary); }
+#lima-search .lima-s-row[data-kind="teach"] .lima-s-sub { font-size: var(--lima-text-xs); }
+#lima-search .lima-s-row[data-kind="teach"] .lima-s-icon { color: var(--lima-muted); }
 
 /* The words you're teaching, as a token before the field. */
 #lima-search-teach-chip {
   appearance: none; flex: none; display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 8px 0 7px;
-  border: 0; border-radius: 6px; background: var(--lima-accent-fill); color: var(--lima-fg);
-  font: 600 12px/1 var(--lima-font); white-space: nowrap; cursor: default;
+  border: 0; border-radius: var(--lima-radius-inner); background: var(--lima-accent-fill); color: var(--lima-fg);
+  font: 600 var(--lima-text-sm)/1 var(--lima-font); white-space: nowrap; cursor: default;
 }
 #lima-search-teach-chip[hidden] { display: none; }
 #lima-search-teach-chip .lima-s-glyph { width: 12px; height: 12px; }

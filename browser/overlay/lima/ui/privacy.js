@@ -167,7 +167,7 @@ export function learningSettings() {
     const lessons = snapshot?.lessons ?? [];
     reset.disabled = !view.habits && !view.recent.length && !lessons.length;
     taught.replaceChildren(...(lessons.length ? [el("h3", { text: "What you taught Search" }),
-      el("p", { class: "muted", text: "Results you put first, or said Not This to, from “Not what you’re looking for?” in Lima Search. They work whether or not learning is on, until you forget them." }),
+      el("p", { class: "muted", text: "Results you put first, or said Not This to, from “Not what you're looking for?” in Lima Search. They work whether or not learning is on, until you forget them." }),
       el("ul", { class: "learning-items" }, lessons.map(lesson => el("li", { class: "learning-item", "data-lesson": String(lesson.id) },
         el("span", { class: "learning-words" }, el("span", { class: "learning-habit", text: lesson.text }), el("small", { class: "muted", text: relativeTime(lesson.at) })),
         el("button", { type: "button", class: "ghost", "aria-label": `Forget: ${lesson.text}`,

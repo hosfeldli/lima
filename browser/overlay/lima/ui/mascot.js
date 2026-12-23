@@ -99,14 +99,14 @@ const PERFORM = {
       for (let i = 0; i < 9; i++) {
         const angle = (i / 9) * Math.PI * 2;
         group.append(svg("circle", { cx: 51 + Math.cos(angle) * 34, cy: 44 + Math.sin(angle) * 26, r: i % 3 ? 1.8 : 2.4,
-          fill: i % 2 ? "var(--mascot-accent, var(--ink-2))" : "var(--ink)" }));
+          fill: i % 2 ? "var(--mascot-accent, var(--lima-secondary))" : "var(--lima-fg)" }));
       }
     }, [{ opacity: 0, transform: "scale(.4)" }, { opacity: 1, transform: "scale(1.05)", offset: .35 }, { opacity: 0, transform: "scale(1.25) translateY(-4px)" }], 1100);
   },
   heart: c => {
     IDLES.hop(c);
     overlay(c, group => group.append(svg("path", { d: "M82 22c-3-5-11-3-10 3 1 4 6 7 10 10 4-3 9-6 10-10 1-6-7-8-10-3Z",
-      fill: "var(--mascot-accent, var(--ink-2))", stroke: "var(--ink)", "stroke-width": 1.6 })),
+      fill: "var(--mascot-accent, var(--lima-secondary))", stroke: "var(--lima-fg)", "stroke-width": 1.6 })),
     [{ opacity: 0, transform: "translateY(6px) scale(.5)" }, { opacity: 1, transform: "translateY(-2px) scale(1.1)", offset: .4 }, { opacity: 0, transform: "translateY(-12px) scale(1)" }], 1300);
   },
   spin: c => part(c, "body")?.animate([{ transform: "none" }, { transform: "rotate(-8deg) translateY(-4px)", offset: .25 },
@@ -114,14 +114,14 @@ const PERFORM = {
   surprised: c => {
     part(c, "eyes")?.animate([{ transform: "none" }, { transform: "scale(1.5)", offset: .2 }, { transform: "scale(1.5)", offset: .7 }, { transform: "none" }], { duration: 900 });
     part(c, "body")?.animate([{ transform: "none" }, { transform: "translateY(2px) scale(1.04, .95)", offset: .2 }, { transform: "none" }], { duration: 500 });
-    overlay(c, group => group.append(svg("path", { d: "M84 16v12m0 5v1", stroke: "var(--ink)", "stroke-width": 3, "stroke-linecap": "round", fill: "none" })),
+    overlay(c, group => group.append(svg("path", { d: "M84 16v12m0 5v1", stroke: "var(--lima-fg)", "stroke-width": 3, "stroke-linecap": "round", fill: "none" })),
       [{ opacity: 0, transform: "translateY(4px)" }, { opacity: 1, transform: "none", offset: .2 }, { opacity: 1, offset: .75 }, { opacity: 0 }], 1100);
   },
   shrug: c => part(c, "hands")?.animate([{ transform: "none" }, { transform: "translateY(-4px)", offset: .3 }, { transform: "translateY(-4px)", offset: .6 }, { transform: "none" }],
     { duration: 900, easing: "ease-in-out" }),
   question: c => {
     IDLES.look(c);
-    overlay(c, group => group.append(svg("path", { d: "M80 17c0-4 8-4 8 1 0 3-4 4-4 7m0 4v1", stroke: "var(--ink)", "stroke-width": 2.4, "stroke-linecap": "round", fill: "none" })),
+    overlay(c, group => group.append(svg("path", { d: "M80 17c0-4 8-4 8 1 0 3-4 4-4 7m0 4v1", stroke: "var(--lima-fg)", "stroke-width": 2.4, "stroke-linecap": "round", fill: "none" })),
       [{ opacity: 0, transform: "rotate(-12deg) scale(.6)" }, { opacity: 1, transform: "none", offset: .25 }, { opacity: 1, offset: .8 }, { opacity: 0 }], 1600);
   },
   wave: c => part(c, "hands")?.animate([{ transform: "none" }, { transform: "rotate(-8deg) translateY(-3px)", offset: .2 }, { transform: "rotate(6deg) translateY(-3px)", offset: .4 },
@@ -204,7 +204,7 @@ export function celebrate(character, level = "standard") {
           const angle = (i / 9) * Math.PI * 2;
           group.append(svg("rect", { x: 50 + Math.cos(angle) * 30, y: 40 + Math.sin(angle) * 22, width: 4, height: 7, rx: 1,
             transform: `rotate(${i * 37} ${50 + Math.cos(angle) * 30} ${40 + Math.sin(angle) * 22})`,
-            fill: i % 3 === 0 ? "var(--mascot-accent, var(--ink-2))" : i % 3 === 1 ? "var(--ink)" : "var(--ink-3, #999)" }));
+            fill: i % 3 === 0 ? "var(--mascot-accent, var(--lima-secondary))" : i % 3 === 1 ? "var(--lima-fg)" : "var(--lima-muted, #999)" }));
         }
       }, [{ opacity: 0, transform: "scale(.5)" }, { opacity: 1, transform: "scale(1.1)", offset: .3 }, { opacity: 0, transform: "scale(1.35) translateY(-6px)" }], level === "milestone" ? 2000 : level === "major" ? 1800 : 1300);
     }
@@ -261,7 +261,7 @@ export function confetti(x, y, { count = 28 } = {}) {
   layer.className = "lima-confetti";
   layer.setAttribute("aria-hidden", "true");
   document.body.append(layer);
-  const colors = ["var(--ink)", "var(--mascot-accent, #e0a100)", "#d0435f", "#2f8f4e", "#6586a6"];
+  const colors = ["var(--lima-fg)", "var(--mascot-accent, #e0a100)", "#d0435f", "#2f8f4e", "#6586a6"];
   for (let i = 0; i < count; i++) {
     const piece = document.createElement("i");
     piece.style.left = `${x}px`;

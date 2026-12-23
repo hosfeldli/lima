@@ -28,6 +28,15 @@ test("a network failure says what happened in plain words, retries and offers th
   assert.equal(unknown.game, false);
 });
 
+test("each failure has one short name, for the label and the tab, and no developer words", () => {
+  assert.equal(describeError({ code: "dnsNotFound", url: "https://a.test/" }).label, "Site not found");
+  assert.equal(describeError({ code: "connectionFailure", url: "https://a.test/", online: false }).label, "Offline");
+  assert.equal(describeError({ code: "somethingNew", url: "https://a.test/" }).label, "Can't load page");
+  for (const code of ["dnsNotFound", "connectionFailure", "netTimeout", "netReset", "redirectLoop", "malformedURI"]) {
+    assert.doesNotMatch(describeError({ code, url: "https://a.test/" }).label, /Server|NS_|Firefox/, code);
+  }
+});
+
 test("certificate and Safe Browsing pages keep Firefox's choices: no retry, no game, no saved copy", () => {
   const cert = describeError({ page: "certerror", code: "nssBadCert", url: "https://self-signed.test/", certCode: "MOZILLA_PKIX_ERROR_SELF_SIGNED_CERT" });
   assert.equal(cert.kind, "cert");
@@ -59,7 +68,7 @@ test("console insights list the tab's failures newest first and how the network 
   assert.match(insightLines({})[0].text, /No other request/);
 });
 
-test("Lime Orbit: packets leave room to switch tracks, passing one scores, hitting one ends the run", () => {
+test("Orbit: packets leave room to switch tracks, passing one scores, hitting one ends the run", () => {
   const next = random(7);
   const packets = placePackets(4, 0, next);
   assert.equal(packets.length, 7);
@@ -70,7 +79,7 @@ test("Lime Orbit: packets leave room to switch tracks, passing one scores, hitti
   assert.equal(game.score, 1);
   assert.equal(game.over, false);
   for (let i = 0; i < 40 && !game.over; i++) step(game, 0.05);
-  assert.equal(game.over, true, "the packet on the lime's own track ends it");
+  assert.equal(game.over, true, "the packet on the dot's own track ends it");
   const again = newGame(42);
   again.packets = [{ angle: 1, lane: 0, passed: false }];
   flip(again);
@@ -79,7 +88,7 @@ test("Lime Orbit: packets leave room to switch tracks, passing one scores, hitti
   assert.equal(again.score, 1, "switching track dodges it");
 });
 
-test("Lime Orbit speeds up and adds packets each lap", () => {
+test("Orbit speeds up and adds packets each lap", () => {
   const game = newGame(3);
   game.packets = [];
   const speed = game.speed;

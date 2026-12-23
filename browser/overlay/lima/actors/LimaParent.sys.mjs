@@ -325,12 +325,12 @@ export class LimaParent extends JSWindowActorParent {
       }
       // The What's New page reads this release's notes, and can close itself.
       case "whatsNew": {
-        if (!pageSpec.startsWith("about:lima?view=whats-new")) throw new Error("Open What’s New from Lima.");
+        if (!pageSpec.startsWith("about:lima?view=whats-new")) throw new Error("Open What's New from Lima.");
         const status = await lazy.LimaBridge.request("update.status");
         return { version: status?.currentVersion ?? "", notes: status?.releaseNotes ?? "" };
       }
       case "closeWhatsNew": {
-        if (!pageSpec.startsWith("about:lima?view=whats-new")) throw new Error("Not the What’s New page.");
+        if (!pageSpec.startsWith("about:lima?view=whats-new")) throw new Error("Not the What's New page.");
         const tab = win.gBrowser.getTabForBrowser(browser);
         if (tab) win.gBrowser.removeTab(tab);
         return null;
@@ -787,8 +787,8 @@ export class LimaParent extends JSWindowActorParent {
           return ChromeUtils.importESModule("resource://lima/LimaDiagnostics.sys.mjs").macPermissions();
         }
         if (kind === "resetMediaPermissions") {
-          const confirmed = Services.prompt.confirm(win, "Reset Lima’s macOS media permissions?",
-            "This clears Lima’s camera, microphone and screen recording decisions in macOS. End any active calls first. You may need to quit and reopen Lima before you can grant access again.");
+          const confirmed = Services.prompt.confirm(win, "Reset Lima's macOS media permissions?",
+            "This clears Lima's camera, microphone and screen recording decisions in macOS. End any active calls first. You may need to quit and reopen Lima before you can grant access again.");
           if (!confirmed || win.closed || win.gBrowser.selectedBrowser !== browser || !isSettingsPage(pageSpec) ||
               new URL(pageSpec).searchParams.get("section") !== "help") return null;
           return ChromeUtils.importESModule("resource://lima/LimaDiagnostics.sys.mjs").resetMediaPermissions();

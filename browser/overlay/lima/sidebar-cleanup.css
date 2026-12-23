@@ -38,7 +38,7 @@
 .lima-tabs-head-label {
   min-inline-size: 0;
   overflow: hidden;
-  color: var(--lima-ink-3);
+  color: var(--lima-muted);
   font: 600 var(--lima-text-section)/1 var(--lima-font);
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -50,10 +50,10 @@
   min-inline-size: 16px;
   block-size: 16px;
   padding: 0 5px;
-  border-radius: 999px;
+  border-radius: var(--lima-radius-pill);
   background: var(--lima-state-hover);
-  color: var(--lima-ink-3);
-  font: 600 10px/16px var(--lima-font);
+  color: var(--lima-muted);
+  font: 600 var(--lima-text-xs)/16px var(--lima-font);
   font-variant-numeric: tabular-nums;
   text-align: center;
 }
@@ -70,11 +70,11 @@
   border: 0;
   border-radius: var(--lima-radius);
   background: transparent;
-  color: var(--lima-ink-3);
+  color: var(--lima-muted);
   font: 600 var(--lima-text-section)/1 var(--lima-font);
-  transition: background-color 120ms var(--lima-ease), color 120ms var(--lima-ease);
+  transition: background-color var(--lima-duration-fast) var(--lima-ease), color var(--lima-duration-fast) var(--lima-ease);
 
-  &:hover { background: var(--lima-state-hover); color: var(--lima-ink); }
+  &:hover { background: var(--lima-state-hover); color: var(--lima-fg); }
   &:active { background: var(--lima-state-pressed); }
   &:focus-visible { outline: none; box-shadow: var(--lima-focus-ring); }
   &:disabled { opacity: var(--lima-state-disabled); }
@@ -89,7 +89,7 @@
   align-items: center;
   block-size: 24px;
   border-radius: var(--lima-radius);
-  transition: background-color 120ms var(--lima-ease);
+  transition: background-color var(--lima-duration-fast) var(--lima-ease);
 }
 .lima-tabs-bar-split:hover { background: var(--lima-state-hover); }
 .lima-tabs-bar-split > .lima-tabs-bar-button:hover { background: transparent; }
@@ -111,7 +111,7 @@
    accent when something changed. */
 .lima-tabs-bar-clean .lima-glyph { transform-origin: 50% 20%; }
 .lima-tabs-bar-clean:is([data-state="sweeping"], [data-state="done"]) { color: var(--lima-signal); }
-.lima-tabs-bar-clean[data-state="sweeping"] .lima-glyph { animation: lima-broom-sweep 420ms var(--lima-ease) 1; }
+.lima-tabs-bar-clean[data-state="sweeping"] .lima-glyph { animation: lima-broom-sweep var(--lima-duration-spring) var(--lima-ease) 1; }
 .lima-tabs-bar-clean[data-state="done"] .lima-glyph { rotate: none; }
 @keyframes lima-broom-sweep {
   0%, 100% { rotate: 0deg; }
@@ -124,7 +124,7 @@
   border-radius: var(--lima-radius-row) !important;
 }
 :root[lima-window] .zen-workspace-normal-tabs-section tab-group:not([split-view-group]) .tab-group-label {
-  color: var(--lima-ink-3) !important;
+  color: var(--lima-muted) !important;
   font: 500 var(--lima-text-section)/18px var(--lima-font) !important;
 }
 
@@ -154,7 +154,7 @@
   overflow: hidden;
   border-radius: var(--lima-radius-row);
   background: var(--lima-state-hover);
-  color: var(--lima-ink);
+  color: var(--lima-fg);
   font: var(--lima-text-label)/1.3 var(--lima-font);
   white-space: nowrap;
 }
@@ -176,7 +176,7 @@
 :root[lima-window] menupopup:not([is="autocomplete-richlistbox-popup"]) > :is(menuitem, menu) {
   box-sizing: border-box;
   min-height: 30px;
-  border-radius: 6px;
+  border-radius: var(--lima-radius-inner);
 }
 :root[lima-window] menupopup > .lima-menuitem > .menu-icon {
   width: 16px;
@@ -186,13 +186,13 @@
 
 /* The Folder Rules sheet: three fields, then the tabs it would match. */
 .lima-folder-rule-form { display: grid; gap: 6px; margin-block: 2px 0; }
-.lima-folder-rule-form label { display: grid; gap: 3px; color: var(--lima-ink-2); font-size: var(--lima-text-section); font-weight: 500; }
-.lima-folder-rule-form p { margin: 0; color: var(--lima-ink-2); }
+.lima-folder-rule-form label { display: grid; gap: 3px; color: var(--lima-secondary); font-size: var(--lima-text-section); font-weight: 500; }
+.lima-folder-rule-form p { margin: 0; color: var(--lima-secondary); }
 .lima-folder-rule-form p:empty { display: none; }
 .lima-folder-rule-matches { display: grid; gap: 1px; margin: 0; padding: 0; list-style: none; }
 .lima-folder-rule-matches > li {
-  display: flex; align-items: center; gap: 6px; min-block-size: 22px; padding-inline: 4px; border-radius: 6px;
-  background: var(--lima-signal-fill); color: var(--lima-ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  display: flex; align-items: center; gap: 6px; min-block-size: 22px; padding-inline: 4px; border-radius: var(--lima-radius-inner);
+  background: var(--lima-signal-fill); color: var(--lima-fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .lima-folder-rule-matches > li > img { flex: none; inline-size: 14px; block-size: 14px; }
 .lima-folder-rule-matches > li > span { overflow: hidden; text-overflow: ellipsis; }
@@ -203,7 +203,7 @@
    changes size, so rows never shift. */
 :root[lima-window] .tabbrowser-tab .tab-icon-image[busy] { display: revert-layer; }
 :root[lima-window] .tabbrowser-tab .tab-icon-image[busy]:not([src]) { visibility: hidden; }
-:root[lima-window] .tabbrowser-tab .tab-icon-image[src]:not([busy]) { animation: lima-icon-in 180ms var(--lima-ease) both; }
+:root[lima-window] .tabbrowser-tab .tab-icon-image[src]:not([busy]) { animation: lima-icon-in var(--lima-duration-base) var(--lima-ease) both; }
 /* Zen hides Firefox's throbber; Lima's ring lies over the icon, out of flow. */
 :root[lima-window] .tabbrowser-tab .tab-icon-stack:has(> .tab-throbber[busy]) { position: relative; }
 :root[lima-window] .tabbrowser-tab .tab-throbber[busy] {
@@ -226,7 +226,7 @@
   border-radius: 50%;
   background: none !important;
   opacity: 0;
-  animation: lima-ring-spin 900ms linear infinite, lima-ring-in 160ms var(--lima-ease) 400ms forwards !important;
+  animation: lima-ring-spin 900ms linear infinite, lima-ring-in var(--lima-duration-base) var(--lima-ease) 400ms forwards !important;
 }
 /* Once the page reports progress, the ring takes the ink at full strength. */
 :root[lima-window] .tabbrowser-tab .tab-throbber[busy][progress]::before { border-block-start-color: currentColor; }
@@ -269,7 +269,7 @@
   inline-size: 48px;
   block-size: 30px;
   align-self: center;
-  border-radius: 5px;
+  border-radius: var(--lima-radius-inner);
   background: var(--lima-surface) center top / cover no-repeat;
   box-shadow: inset 0 0 0 1px var(--lima-hairline);
 }
@@ -294,10 +294,10 @@
   box-sizing: border-box;
   padding: 2px 3px 2px 2px;
   border: 1px solid var(--lima-hairline);
-  border-radius: 999px;
+  border-radius: var(--lima-radius-pill);
   background: var(--lima-toast-bg, var(--lima-bg));
   box-shadow: var(--lima-sheet-shadow);
-  color: var(--lima-ink);
+  color: var(--lima-fg);
   font: var(--lima-text-meta)/1.25 var(--lima-font);
   transform-origin: 50% 100%;
 }
@@ -309,11 +309,11 @@
   background: transparent;
   color: inherit;
   font: inherit;
-  transition: background-color 120ms var(--lima-ease), color 120ms var(--lima-ease), scale 120ms var(--lima-ease);
+  transition: background-color var(--lima-duration-fast) var(--lima-ease), color var(--lima-duration-fast) var(--lima-ease), scale var(--lima-duration-fast) var(--lima-ease);
 }
 #lima-dock .lima-call-pill button:focus-visible { outline: none; box-shadow: var(--lima-focus-ring); }
 #lima-dock .lima-call-open {
-  display: flex; flex: 1; align-items: center; gap: 8px; min-inline-size: 0; block-size: 28px; padding: 0 6px; border-radius: 999px; text-align: start;
+  display: flex; flex: 1; align-items: center; gap: 8px; min-inline-size: 0; block-size: 28px; padding: 0 6px; border-radius: var(--lima-radius-pill); text-align: start;
 }
 #lima-dock .lima-call-open:hover { background: var(--lima-state-hover); }
 #lima-dock .lima-call-open:active { background: var(--lima-state-pressed); }
@@ -325,18 +325,18 @@
   content: ""; position: absolute; inset: auto -2px -2px auto; inline-size: 7px; block-size: 7px; border-radius: 50%;
   background: var(--lima-success); box-shadow: 0 0 0 1.5px var(--lima-toast-bg, var(--lima-bg));
 }
-.lima-call-pill[data-muted] .lima-call-icon::after { background: var(--lima-ink-3); }
-#lima-dock .lima-call-icon > .lima-glyph { display: none; inline-size: 16px; block-size: 16px; color: var(--lima-ink-2); }
+.lima-call-pill[data-muted] .lima-call-icon::after { background: var(--lima-muted); }
+#lima-dock .lima-call-icon > .lima-glyph { display: none; inline-size: 16px; block-size: 16px; color: var(--lima-secondary); }
 #lima-dock .lima-call-icon[data-generic] > .lima-glyph { display: block; }
 .lima-call-text { display: flex; flex-direction: column; min-inline-size: 0; }
 .lima-call-name { overflow: hidden; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
-.lima-call-state { overflow: hidden; color: var(--lima-ink-2); font-size: var(--lima-text-section); text-overflow: ellipsis; white-space: nowrap; }
+.lima-call-state { overflow: hidden; color: var(--lima-secondary); font-size: var(--lima-text-section); text-overflow: ellipsis; white-space: nowrap; }
 .lima-call-state:empty { display: none; }
 #lima-dock .lima-call-toggle {
-  display: grid; flex: none; place-items: center; inline-size: 26px; block-size: 26px; padding: 0; border-radius: 50%; color: var(--lima-ink-2);
+  display: grid; flex: none; place-items: center; inline-size: 26px; block-size: 26px; padding: 0; border-radius: 50%; color: var(--lima-secondary);
 }
 #lima-dock .lima-call-toggle[hidden] { display: none; }
-#lima-dock .lima-call-toggle:hover { background: var(--lima-state-hover); color: var(--lima-ink); }
+#lima-dock .lima-call-toggle:hover { background: var(--lima-state-hover); color: var(--lima-fg); }
 #lima-dock .lima-call-toggle:active { background: var(--lima-state-pressed); scale: .96; }
 /* Muted reads at a glance: the button fills, in the destructive tone. */
 #lima-dock .lima-call-toggle[aria-pressed="true"] {
@@ -356,7 +356,7 @@
   inline-size: 12px;
   block-size: 12px;
   margin-inline: 4px 2px;
-  background: var(--lima-ink-3);
+  background: var(--lima-muted);
   mask: center / contain no-repeat;
 }
 #navigator-toolbox .tabbrowser-tab:is([lima-row-state="call"], [lima-row-state="snoozed"]):not([lima-kept]) .lima-row-badge {
@@ -391,7 +391,7 @@
   border-radius: var(--lima-radius);
   background: var(--lima-state-hover);
   box-shadow: var(--lima-focus-ring);
-  color: var(--lima-ink);
+  color: var(--lima-fg);
 }
 #lima-sidebar-find > input {
   flex: 1;
@@ -406,14 +406,14 @@
 }
 #lima-sidebar-find > .lima-sidebar-find-count {
   flex: none;
-  color: var(--lima-ink-3);
+  color: var(--lima-muted);
   font: 600 var(--lima-text-section)/1 var(--lima-font);
   font-variant-numeric: tabular-nums;
 }
 #navigator-toolbox[lima-finding] .tabbrowser-tab[lima-find-miss] > .tab-stack,
 #navigator-toolbox[lima-finding] :is(zen-folder, tab-group)[lima-find-miss] > .tab-group-label-container {
   opacity: .28;
-  transition: opacity 120ms var(--lima-ease);
+  transition: opacity var(--lima-duration-fast) var(--lima-ease);
 }
 #navigator-toolbox[lima-finding] .tabbrowser-tab[lima-find-current] > .tab-stack > .tab-background {
   box-shadow: var(--lima-focus-ring) !important;
@@ -438,9 +438,9 @@
   border-radius: var(--lima-panel-radius);
   background: var(--lima-bg);
   box-shadow: var(--lima-overlay-shadow);
-  color: var(--lima-ink);
+  color: var(--lima-fg);
   font: var(--lima-text-label)/1.3 var(--lima-font);
-  animation: lima-switcher-in 140ms var(--lima-ease) both;
+  animation: lima-switcher-in var(--lima-duration-fast) var(--lima-ease) both;
 }
 .lima-switcher-row { display: flex; gap: 10px; max-inline-size: 100%; overflow: hidden; }
 .lima-switcher-card {
@@ -480,10 +480,10 @@
   padding: 0 6px;
   overflow: hidden;
   background: var(--lima-sidebar);
-  color: var(--lima-ink);
+  color: var(--lima-fg);
   font: var(--lima-tab-font, var(--lima-text-label))/1.2 var(--lima-font);
   pointer-events: none;
-  transition: opacity 140ms var(--lima-ease);
+  transition: opacity var(--lima-duration-fast) var(--lima-ease);
 }
 #lima-first-rows[leaving] { opacity: 0; }
 .lima-first-essentials { display: grid; grid-template-columns: repeat(auto-fill, minmax(44px, 1fr)); gap: 6px; margin-block-end: 8px; }
@@ -503,7 +503,7 @@
 .lima-first-row[selected] { background: var(--lima-state-selected); }
 .lima-first-icon { flex: none; inline-size: 16px; block-size: 16px; border-radius: 3px; background: center / contain no-repeat; }
 .lima-first-row:not(:has(.lima-first-icon[style])) .lima-first-icon { background-color: var(--lima-state-hover); }
-.lima-first-folder .lima-first-icon { background: var(--lima-ink-3); mask: url("resource://lima-ui/icons/folder.svg") center / contain no-repeat; }
+.lima-first-folder .lima-first-icon { background: var(--lima-muted); mask: url("resource://lima-ui/icons/folder.svg") center / contain no-repeat; }
 .lima-first-title { overflow: hidden; text-overflow: ellipsis; }
 @media (prefers-reduced-motion: reduce) { #lima-first-rows { transition: none; } }
 
@@ -525,7 +525,7 @@
   position: fixed; z-index: 2147482050; inline-size: 320px; max-block-size: min(480px, calc(100vh - 16px));
   display: flex; flex-direction: column; box-sizing: border-box; overflow: clip;
   border: 1px solid var(--lima-hairline); border-radius: var(--lima-panel-radius);
-  background: var(--lima-toast-bg, var(--lima-bg)); color: var(--lima-ink); box-shadow: var(--lima-overlay-shadow);
+  background: var(--lima-toast-bg, var(--lima-bg)); color: var(--lima-fg); box-shadow: var(--lima-overlay-shadow);
   font: var(--lima-text-meta)/1.35 var(--lima-font);
 }
 #lima-cleanup-panel:focus { outline: none; }
@@ -534,7 +534,7 @@
 .lima-cleanup-panel-head > .lima-glyph { color: var(--lima-signal-ink); }
 .lima-cleanup-panel-heading { display: grid; flex: 1; min-inline-size: 0; }
 .lima-cleanup-panel-heading > strong { font: 600 var(--lima-text-label)/1.3 var(--lima-font); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.lima-cleanup-panel-count { color: var(--lima-ink-3); font-size: var(--lima-text-section); }
+.lima-cleanup-panel-count { color: var(--lima-muted); font-size: var(--lima-text-section); }
 .lima-cleanup-panel-list { list-style: none; margin: 0; padding: 4px; overflow-y: auto; flex: 1 1 auto; }
 .lima-cleanup-panel-row {
   display: flex; align-items: center; gap: 8px; min-block-size: var(--lima-row); box-sizing: border-box; padding: 4px 4px 4px 8px;
@@ -547,27 +547,27 @@
 .lima-cleanup-panel-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* The why can take two lines rather than be cut off. */
 .lima-cleanup-panel-detail { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
-.lima-cleanup-panel-detail { color: var(--lima-ink-3); font-size: var(--lima-text-section); }
+.lima-cleanup-panel-detail { color: var(--lima-muted); font-size: var(--lima-text-section); }
 .lima-cleanup-panel-row > button, .lima-cleanup-panel-close {
   appearance: none; display: grid; place-items: center; flex: none; inline-size: 24px; block-size: 24px; padding: 0; border: 0;
-  border-radius: var(--lima-radius); background: transparent; color: var(--lima-ink-3);
-  transition: background-color 120ms var(--lima-ease), color 120ms var(--lima-ease), transform 120ms var(--lima-ease);
+  border-radius: var(--lima-radius); background: transparent; color: var(--lima-muted);
+  transition: background-color var(--lima-duration-fast) var(--lima-ease), color var(--lima-duration-fast) var(--lima-ease), transform var(--lima-duration-fast) var(--lima-ease);
 }
 .lima-cleanup-panel-row > button .lima-glyph, .lima-cleanup-panel-close .lima-glyph { inline-size: 12px; block-size: 12px; }
-.lima-cleanup-panel-row > button:hover, .lima-cleanup-panel-close:hover { background: var(--lima-state-pressed); color: var(--lima-ink); }
+.lima-cleanup-panel-row > button:hover, .lima-cleanup-panel-close:hover { background: var(--lima-state-pressed); color: var(--lima-fg); }
 /* Approving is Lima acting: the check takes the signal accent. */
 .lima-cleanup-panel-row > .lima-cleanup-panel-approve:hover { background: var(--lima-signal-fill); color: var(--lima-signal-ink); }
 .lima-cleanup-panel-row > button:active, .lima-cleanup-panel-foot > button:active { transform: scale(.96); }
 #lima-cleanup-panel button:focus-visible { outline: none; box-shadow: var(--lima-focus-ring); }
-.lima-cleanup-panel-tidy { display: flex; align-items: center; gap: 8px; padding: 10px 8px; color: var(--lima-ink-2); }
+.lima-cleanup-panel-tidy { display: flex; align-items: center; gap: 8px; padding: 10px 8px; color: var(--lima-secondary); }
 .lima-cleanup-panel-tidy > .lima-glyph { color: var(--lima-signal-ink); }
-.lima-cleanup-panel-more { margin: 0; padding: 2px 12px 6px; color: var(--lima-ink-3); font-size: var(--lima-text-section); }
+.lima-cleanup-panel-more { margin: 0; padding: 2px 12px 6px; color: var(--lima-muted); font-size: var(--lima-text-section); }
 .lima-cleanup-panel-more[hidden] { display: none; }
 .lima-cleanup-panel-foot { display: flex; justify-content: flex-end; gap: 6px; padding: 8px; border-block-start: 1px solid var(--lima-hairline); }
 .lima-cleanup-panel-foot > button {
   appearance: none; block-size: 26px; padding: 0 10px; border: 0; border-radius: var(--lima-radius);
-  background: transparent; color: var(--lima-ink); font: 500 var(--lima-text-meta)/1 var(--lima-font);
-  transition: background-color 120ms var(--lima-ease), transform 120ms var(--lima-ease);
+  background: transparent; color: var(--lima-fg); font: 500 var(--lima-text-meta)/1 var(--lima-font);
+  transition: background-color var(--lima-duration-fast) var(--lima-ease), transform var(--lima-duration-fast) var(--lima-ease);
 }
 .lima-cleanup-panel-foot > button:hover { background: var(--lima-state-hover); }
 .lima-cleanup-panel-foot > .lima-cleanup-panel-all { background: var(--lima-accent); color: var(--lima-accent-contrast); font-weight: 600; }
@@ -584,4 +584,12 @@
 #navigator-toolbox .tabbrowser-tab[lima-cleanup-preview] > .tab-stack > .tab-background {
   box-shadow: inset 0 0 0 1.5px var(--lima-accent) !important;
   background-color: color-mix(in srgb, var(--lima-accent) 8%, transparent) !important;
+}
+
+/* Reduce Motion: nothing travels. Each animation above that moves keeps
+   only its fade (or holds still), here at the end so it wins. */
+@media (prefers-reduced-motion: reduce) {
+  @keyframes lima-broom-sweep {}
+  @keyframes lima-ring-spin {}
+  @keyframes lima-switcher-in { from { opacity: 0; } }
 }

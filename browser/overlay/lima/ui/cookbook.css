@@ -24,7 +24,7 @@ main.cookbook {
   color: var(--lima-book-quiet);
 }
 .cookbook-brand { font-weight: 600; color: var(--lima-book-ink); }
-.cookbook-back { all: unset; cursor: default; color: var(--lima-book-ink); font: 13px var(--lima-font); padding: 2px 6px; border-radius: 999px; }
+.cookbook-back { all: unset; cursor: default; color: var(--lima-book-ink); font: 13px var(--lima-font); padding: 2px 6px; border-radius: var(--lima-radius-pill); }
 .cookbook-back:hover { background: color-mix(in srgb, var(--lima-book-ink) 8%, transparent); }
 .cookbook-back:focus-visible, .cookbook-search:focus-visible { box-shadow: var(--lima-focus-ring); outline: none; }
 .cookbook-bar-gap { flex: 1; }
@@ -32,7 +32,7 @@ main.cookbook {
   width: 250px;
   height: 24px;
   box-sizing: border-box;
-  border-radius: 999px;
+  border-radius: var(--lima-radius-pill);
   border: 1px solid var(--lima-book-rule);
   background: var(--lima-book-paper);
   color: var(--lima-book-ink);
@@ -56,7 +56,7 @@ main.cookbook {
   height: 28px;
   display: grid;
   place-items: center;
-  border-radius: 999px;
+  border-radius: var(--lima-radius-pill);
   color: var(--lima-book-quiet);
   font: 16px var(--lima-font);
 }
@@ -71,7 +71,7 @@ main.cookbook {
   grid-template-rows: minmax(0, 1fr);
   min-height: 0;
   height: calc(100vh - 32px - 36px - 8px);
-  border-radius: 6px;
+  border-radius: var(--lima-radius-inner);
   background-color: var(--lima-book-paper);
   background-image: radial-gradient(circle, var(--lima-book-dots) 1px, transparent 1.2px);
   background-size: 18px 18px;
@@ -147,7 +147,7 @@ main.cookbook {
 .cookbook-chapter-title { margin: 2px 0 0; font: italic 400 28px/1.15 var(--lima-book-serif); }
 .cookbook-facts { margin: -6px 0 0; font: 13px var(--lima-font); color: var(--lima-book-quiet); }
 .cookbook-note { margin: 0; font: italic 15px/1.45 var(--lima-book-serif); color: var(--lima-book-quiet); }
-.cookbook-note.small { font-size: 13px; }
+.cookbook-note.small { font-size: var(--lima-text-md); }
 
 /* ---------- Drawings and the photo ---------- */
 .cookbook-drawing { flex: none; overflow: visible; color: var(--lima-book-ink); }
@@ -187,7 +187,7 @@ main.cookbook {
   gap: 12px;
   padding: 4px 6px;
   margin: 0 -6px;
-  border-radius: 8px;
+  border-radius: var(--lima-radius);
   color: inherit;
 }
 .cookbook-chapter:hover, .cookbook-hit:hover, .cookbook-card:hover { background: color-mix(in srgb, var(--lima-book-ink) 5%, transparent); }
@@ -205,7 +205,7 @@ main.cookbook {
   margin-top: 6px;
   padding: 10px 14px;
   border: 1.5px dashed var(--lima-signal);
-  border-radius: 10px;
+  border-radius: var(--lima-radius-sheet);
   rotate: -.6deg;
   max-width: 340px;
 }
@@ -216,7 +216,7 @@ main.cookbook {
 .cookbook-card-large { align-items: flex-start; padding: 8px 6px; }
 .cookbook-card-text { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .cookbook-card-title { font: 20px/1.2 var(--lima-book-serif); }
-.cookbook-card-small .cookbook-card-title { font-size: 16px; }
+.cookbook-card-small .cookbook-card-title { font-size: var(--lima-text-lg); }
 .cookbook-card-facts { font: 12px var(--lima-font); color: var(--lima-book-quiet); }
 .cookbook-card-note { font: italic 14px/1.4 var(--lima-book-serif); color: var(--lima-book-quiet); }
 .cookbook-recent { display: flex; flex-direction: column; gap: 4px; border-top: 1px solid var(--lima-book-rule); padding-top: 10px; }
@@ -233,7 +233,7 @@ main.cookbook {
   align-items: center;
   height: 28px;
   padding: 0 14px;
-  border-radius: 999px;
+  border-radius: var(--lima-radius-pill);
   border: 1px solid var(--lima-book-ink);
   font: 13px var(--lima-font);
   color: var(--lima-book-ink);
@@ -251,10 +251,10 @@ main.cookbook {
 .cookbook-more summary { font: 13px var(--lima-font); color: var(--lima-book-quiet); list-style: none; text-decoration: underline; text-decoration-color: var(--lima-book-rule); text-underline-offset: 3px; }
 .cookbook-more[open] { flex-basis: 100%; }
 .cookbook-picker { display: flex; flex-wrap: wrap; gap: 4px; padding: 8px 0; align-items: center; }
-.cookbook-picker [role="option"] { all: unset; padding: 2px; border-radius: 6px; }
+.cookbook-picker [role="option"] { all: unset; padding: 2px; border-radius: var(--lima-radius-inner); }
 .cookbook-picker [role="option"]:hover { background: color-mix(in srgb, var(--lima-book-ink) 6%, transparent); }
 .cookbook-picker [aria-selected="true"] { box-shadow: 0 0 0 1.5px var(--lima-signal); }
-.cookbook-select { font: 13px var(--lima-font); color: var(--lima-book-ink); background: var(--lima-book-paper); border: 1px solid var(--lima-book-rule); border-radius: 999px; padding: 2px 8px; }
+.cookbook-select { font: 13px var(--lima-font); color: var(--lima-book-ink); background: var(--lima-book-paper); border: 1px solid var(--lima-book-rule); border-radius: var(--lima-radius-pill); padding: 2px 8px; }
 .cookbook-notes {
   font: italic 15px/1.45 var(--lima-book-serif);
   color: var(--lima-book-ink);
@@ -305,7 +305,7 @@ main.cookbook {
 .cookbook-right-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 .cookbook-parts { margin: -6px 0 0; font: italic 15px var(--lima-book-serif); color: var(--lima-book-quiet); }
 .cookbook-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; margin: 0 -8px; padding: 0 8px; scroll-padding: 24px; }
-.cookbook-scroll:focus-visible { outline: none; box-shadow: inset var(--lima-focus-ring); border-radius: 6px; }
+.cookbook-scroll:focus-visible { outline: none; box-shadow: inset var(--lima-focus-ring); border-radius: var(--lima-radius-inner); }
 .cookbook-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
 .cookbook-step { display: flex; gap: 12px; align-items: flex-start; }
 .cookbook-step-mark { all: unset; flex: none; border-radius: 50%; }
@@ -313,8 +313,8 @@ main.cookbook {
 .cookbook-step-body { min-width: 0; display: flex; flex-direction: column; gap: 6px; }
 .cookbook-step-text { margin: 2px 0 0; font: 14px/1.5 var(--lima-book-serif); overflow-wrap: anywhere; hyphens: auto; }
 .cookbook-step[data-done] .cookbook-step-text { color: var(--lima-book-quiet); text-decoration: line-through 1px var(--lima-book-leader); }
-.cookbook-step[data-current] .cookbook-step-text { font-size: 17px; line-height: 1.5; }
-.cookbook-step[data-current][data-size="very-long"] .cookbook-step-text { font-size: 15.5px; }
+.cookbook-step[data-current] .cookbook-step-text { font-size: var(--lima-text-xl); line-height: 1.5; }
+.cookbook-step[data-current][data-size="very-long"] .cookbook-step-text { font-size: var(--lima-text-lg); }
 .cookbook-highlight {
   color: inherit;
   background: linear-gradient(transparent 52%, var(--lima-book-highlight) 52% 90%, transparent 90%);
@@ -328,9 +328,9 @@ main.cookbook {
 .cookbook-timer { display: flex; gap: 16px; align-items: center; border-top: 1px solid var(--lima-book-rule); padding-top: 12px; }
 .cookbook-timer-side { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .cookbook-dial { flex: none; color: var(--lima-book-ink); overflow: visible; }
-.cookbook-dial-arc { fill: none; stroke: var(--lima-signal); stroke-width: 7; stroke-linecap: round; transform: rotate(-90deg); transform-origin: 48px 48px; transition: stroke-dasharray .5s linear; }
+.cookbook-dial-arc { fill: none; stroke: var(--lima-signal); stroke-width: 7; stroke-linecap: round; transform: rotate(-90deg); transform-origin: 48px 48px; transition: stroke-dasharray var(--lima-duration-spring) linear; }
 .cookbook-dial-text { font: 20px var(--lima-book-serif); fill: currentColor; font-variant-numeric: tabular-nums; }
-.cookbook-dial-text[data-long] { font-size: 15px; }
+.cookbook-dial-text[data-long] { font-size: var(--lima-text-lg); }
 .cookbook-timer[data-state="done"] .cookbook-dial { animation: cookbook-ring 900ms var(--lima-ease) 3; }
 @keyframes cookbook-ring { 0%, 100% { rotate: 0deg; } 20% { rotate: -6deg; } 40% { rotate: 5deg; } 60% { rotate: -3deg; } 80% { rotate: 2deg; } }
 @media (prefers-reduced-motion: reduce) {

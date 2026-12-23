@@ -94,6 +94,6 @@ export const LimaRemoteControl = {
   /** Why the bridge must not run now, or null. Checked on every request. */
   refusal() {
     if (!this.hardened() || !this.active() || this.isolated()) return null;
-    return "Lima’s runtime is unavailable while the browser is under remote control.";
+    return "Lima's runtime is unavailable while the browser is under remote control.";
   },
 };

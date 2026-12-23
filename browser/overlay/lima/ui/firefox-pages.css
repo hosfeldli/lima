@@ -38,14 +38,14 @@
   box-shadow: none !important; padding: 14px 16px !important; margin: 16px 0 0 !important; color: var(--lima-fg) !important;
 }
 
-/* Buttons: Lima's ghost by default, graphite primary for Firefox's recommended one. */
+/* Buttons: Lima's secondary by default, graphite primary for Firefox's recommended one. */
 :root[data-lima-page="firefox"] :is(button, .button) {
-  appearance: none; font: 500 var(--lima-text-label) var(--lima-font) !important; min-height: 30px; padding: 5px 14px !important;
-  margin: 0 !important; border-radius: var(--lima-radius) !important; border: 1px solid var(--lima-border) !important;
-  background: var(--lima-bg) !important; color: var(--lima-fg) !important; cursor: default; box-shadow: none !important;
+  appearance: none; font: 550 var(--lima-text-label) var(--lima-font) !important; min-height: var(--lima-button-height); padding: 0 12px !important;
+  margin: 0 !important; border-radius: var(--lima-radius) !important; border: 1px solid transparent !important;
+  background: var(--lima-button-fill) !important; color: var(--lima-fg) !important; cursor: default; box-shadow: none !important;
   transition: background-color var(--lima-motion-open) var(--lima-ease);
 }
-:root[data-lima-page="firefox"] :is(button, .button):hover { background: var(--lima-state-hover) !important; }
+:root[data-lima-page="firefox"] :is(button, .button):hover { background: var(--lima-button-fill-hover) !important; }
 :root[data-lima-page="firefox"] :is(button, .button):active { background: var(--lima-state-pressed) !important; scale: .97; }
 :root[data-lima-page="firefox"] :is(button, .button):focus-visible { outline: none; box-shadow: var(--lima-focus-ring) !important; }
 :root[data-lima-page="firefox"] :is(button.primary, #goBackButton, #restoreTab, #restart, #errorTryAgain, #goBack) {
@@ -68,7 +68,7 @@
 .lima-page-mark .dot { fill: var(--lima-muted); }
 :root[lima-error-kind="network"] .lima-page-mark .dot, :root[lima-start] .lima-page-mark .dot { fill: var(--lima-signal-rest); }
 :root[lima-error-kind="cert"] .lima-page-mark .dot, :root[lima-error-kind="blocked"] .lima-page-mark .dot { fill: var(--lima-error); }
-.lima-page-head h1 { margin: 0 0 8px; font-size: 24px; line-height: 1.25; font-weight: 650; letter-spacing: -.01em; color: var(--lima-fg); }
+.lima-page-head h1 { margin: 0 0 8px; font-size: var(--lima-text-title); line-height: 1.25; font-weight: var(--lima-text-title-weight); letter-spacing: -.01em; color: var(--lima-fg); }
 .lima-page-body { margin: 0 0 8px; color: var(--lima-secondary); }
 .lima-error-steps { margin: 12px 0 0; padding: 0 0 0 18px; color: var(--lima-secondary); }
 .lima-error-steps li { margin: 2px 0; }

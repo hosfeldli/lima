@@ -2068,7 +2068,7 @@ class Panel {
     } else if (item.cmd || item.setting) {
       const command = item.cmd ?? { id: `setting:${item.setting.id}`, setting: item.setting };
       actions.push({ key: "act:run", icon: item.icon, title: item.setting ? item.action : `Run ${item.title}`, action: item.action, inline: true, run: () => { this.actionsFor = null; this.paint(); return item.run(); } });
-      if (item.cmd?.openFull || item.setting) actions.push({ key: "act:full", icon: "sliders", title: item.setting ? "Open in Settings" : "Open the Full Tool", action: "Open", inline: true, run: () => this.openFull(command) });
+      if (item.cmd?.openFull || item.setting) actions.push({ key: "act:full", icon: "settings", title: item.setting ? "Open in Settings" : "Open the Full Tool", action: "Open", inline: true, run: () => this.openFull(command) });
       if (item.cmd) {
         const pinned = lazy.LimaCommands.isPinned(item.cmd.id);
         actions.push({ key: "act:pin", icon: "star", title: pinned ? "Unpin" : "Pin to the Top", action: pinned ? "Unpin" : "Pin", inline: true,
@@ -2625,7 +2625,7 @@ class Panel {
     if (!this.view && offerTeach({ text, settled: this.settled(), hidden: this.noResults ? 0 : hidden, isPrivate: this.private, target: this.target,
       address: !!navigationURL(text) })) {
       sections = this.noResults ? sections.map(section => ({ ...section, items: [...section.items, this.teachRow(text)] }))
-        : [...sections, { id: "teach", title: "Not what you’re looking for?", items: [this.teachRow(text)] }];
+        : [...sections, { id: "teach", title: "Not what you're looking for?", items: [this.teachRow(text)] }];
     }
     // A chosen scope titles the list with its count ("Notes · 3").
     const count = sections.reduce((sum, section) => sum + section.items.length, 0) + (hidden || 0);
@@ -2708,7 +2708,7 @@ class Panel {
 
   /** The quiet last row: "Not what you're looking for?" (ui/search-teach.sys.mjs offerTeach). */
   teachRow(text) {
-    return { key: "teach", kind: "teach", icon: "search", teach: true, inline: true, title: "Not what you’re looking for?",
+    return { key: "teach", kind: "teach", icon: "search", teach: true, inline: true, title: "Not what you're looking for?",
       subtitle: "Find it and teach Lima", action: "Find it", run: () => this.openTeach(text) };
   }
 
@@ -2797,7 +2797,7 @@ class Panel {
           shortcut: null, closeTab: undefined, run: () => this.teachFrom(row) }));
       const title = text ? `What did you mean by “${query}”?` : "Open tabs";
       const items = rows.length || this.pending ? rows : [{ key: "teach:none", icon: "search", title: "Nothing here either",
-        subtitle: "Try other words, or paste the page’s address", info: true, inline: true, run: () => {} }];
+        subtitle: "Try other words, or paste the page's address", info: true, inline: true, run: () => {} }];
       this.view = { teach: true, title: text ? `What did you mean by “${query}”?` : `What did you mean by “${query}”? Your open tabs`, text, frozen: false,
         loading: !items.length, sections: items.length ? [{ id: "teach", title, items }] : [] };
       this.paint();
@@ -2869,7 +2869,7 @@ class Panel {
     if (!lesson) return;
     let result;
     try { result = await lazy.LimaLearning.teach(this.win, lesson); }
-    catch (error) { this.setStatus("bad", "Couldn’t teach Lima", friendlyError(error)); return; }
+    catch (error) { this.setStatus("bad", "Couldn't teach Lima", friendlyError(error)); return; }
     if (!result?.lesson || !this.isOpen) return;
     this.leaveTeach({ query });
     this.toastLesson(result, "It comes first when you search this again");
@@ -2882,7 +2882,7 @@ class Panel {
     if (!lesson) return;
     let result;
     try { result = await lazy.LimaLearning.teach(this.win, lesson); }
-    catch (error) { this.setStatus("bad", "Couldn’t teach Lima", friendlyError(error)); return; }
+    catch (error) { this.setStatus("bad", "Couldn't teach Lima", friendlyError(error)); return; }
     if (!result?.lesson) return;
     this.toastLesson(result, "It goes below the rest when you search this");
     this.requery();
@@ -2892,7 +2892,7 @@ class Panel {
   async forgetLesson(lesson) {
     if (!lesson) return;
     try { await lazy.LimaLearning.unteach(this.win, lesson.id); }
-    catch (error) { this.setStatus("bad", "Couldn’t forget it", friendlyError(error)); return; }
+    catch (error) { this.setStatus("bad", "Couldn't forget it", friendlyError(error)); return; }
     lazy.showToast(this.win, { title: `Forgot: ${taughtText(lesson)}`, undo: async () => {
       await lazy.LimaLearning.unteach(this.win, null, [lesson]);
       this.requery();

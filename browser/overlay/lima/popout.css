@@ -9,18 +9,18 @@
 .lima-popout-bar {
   position: fixed; inset: 6px 6px auto auto; z-index: 2; display: flex; gap: 2px; padding: 2px; border-radius: var(--lima-radius);
   background: color-mix(in srgb, var(--lima-sidebar) 92%, transparent); box-shadow: var(--lima-overlay-shadow);
-  opacity: 0; transition: opacity 160ms ease;
+  opacity: 0; transition: opacity var(--lima-duration-base) var(--lima-ease);
 }
 :root[lima-popout]:hover .lima-popout-bar, .lima-popout-bar:focus-within { opacity: 1; }
 .lima-popout-bar button {
-  appearance: none; height: 24px; padding: 0 8px; border: 0; border-radius: 6px; background: transparent;
-  color: var(--lima-secondary); font: 500 12px/24px var(--lima-font, -apple-system, system-ui, sans-serif);
+  appearance: none; height: 24px; padding: 0 8px; border: 0; border-radius: var(--lima-radius-inner); background: transparent;
+  color: var(--lima-secondary); font: 500 var(--lima-text-sm)/24px var(--lima-font, -apple-system, system-ui, sans-serif);
 }
 .lima-popout-bar button:hover { background: var(--lima-state-hover); color: var(--lima-fg); }
 .lima-popout-bar button[aria-pressed="true"] { background: var(--lima-state-selected); color: var(--lima-state-selected-ink); }
 .lima-popout-note {
-  position: fixed; inset: auto 8px 8px 8px; z-index: 2; padding: 4px 8px; border-radius: 6px; text-align: center;
-  background: var(--lima-sidebar); color: var(--lima-muted); font: 500 11px/16px var(--lima-font, -apple-system, system-ui, sans-serif);
+  position: fixed; inset: auto 8px 8px 8px; z-index: 2; padding: 4px 8px; border-radius: var(--lima-radius-inner); text-align: center;
+  background: var(--lima-sidebar); color: var(--lima-muted); font: 500 var(--lima-text-xs)/16px var(--lima-font, -apple-system, system-ui, sans-serif);
 }
 .lima-popout-note[hidden] { display: none; }
 @media (prefers-reduced-motion: reduce) { .lima-popout-bar { transition: none; } }

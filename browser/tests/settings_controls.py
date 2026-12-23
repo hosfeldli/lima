@@ -355,8 +355,8 @@ def appearance(run):
     run.check(seen == {"True": True, "False": False}, f"Show tab domains reaches the sidebar ({seen})")
     seen = run.flip("Show folder guides", "lima.sidebar.showGuides", "guides")
     run.check(seen == {"False": False, "True": True}, f"Show folder guides reaches the sidebar ({seen})")
-    run.flip("Preview tabs on hover", "browser.tabs.hoverPreview.enabled", on=False, off=True)
-    run.flip("Render large tab trees on demand", "lima.sidebar.lazyRows")
+    run.flip("Tab previews", "browser.tabs.hoverPreview.enabled", on=False, off=True)
+    run.flip("Render large tab lists on demand", "lima.sidebar.lazyRows")
     for value in ("always", "hover"):
         run.set("Tab close buttons", value)
         run.check(run.observe("closeButtons") == value and run.pref("lima.sidebar.closeButtons") == value, f"Tab close buttons → {value}")

@@ -21,7 +21,7 @@ struct Cookbook: Sendable {
 
     static func check(_ id: String) throws {
         guard (1...80).contains(id.utf8.count), id.unicodeScalars.allSatisfy({ CharacterSet.alphanumerics.contains($0) || $0 == "-" || $0 == "_" }) else {
-            throw BridgeError(.badRequest, "That recipe’s id isn’t valid.")
+            throw BridgeError(.badRequest, "That recipe's id isn't valid.")
         }
     }
 
