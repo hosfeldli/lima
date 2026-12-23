@@ -434,11 +434,11 @@ return at;
 """
 
 LIVE_GHOST = HANDOFF + r"""
+// A Take Over sent to a Mac that never answers (a handle no Mac has); the bar keeps the page's own Mac's name.
 const tab = tabAt(args.url);
 win.gBrowser.selectedTab = tab;
-const at = Date.now();
-const words = await LimaTabHandoff.takeOver(win, tab, { device: "00000000000000000000", name: "Ghost Mac" });
-return { words, ms: Date.now() - at };
+LimaTabHandoff.takeOver(win, tab, { device: "00000000000000000000", name: "Ghost Mac" }).catch(() => {});
+return true;
 """
 
 PAGE_STATE = "return { url: location.href, value: document.getElementById('field')?.value ?? null, y: Math.round(scrollY), focused: document.activeElement?.id ?? null };"
@@ -479,7 +479,7 @@ def page_input(lima, steps):
 def tabs_in_use(a, b, check, pages, shots=None):
     """Tabs in use on another Mac: marks, view only, Take Over and Take Back,
     a refusal and no answer. Returns the timings measured."""
-    plan, call, ghost = f"{pages}/plan.html", f"{pages}/call.html", f"{pages}/ghost.html"
+    plan, call = f"{pages}/plan.html", f"{pages}/call.html"
     timings = {"mark": [], "takeOver": [], "otherSide": [], "takeBack": []}
     # B has the plan open behind; A brings it to front, and B marks it.
     chrome(b, COMMON + LIVE_OPEN, {"url": plan})
@@ -567,10 +567,16 @@ def tabs_in_use(a, b, check, pages, shots=None):
     chrome(a, COMMON + LIVE_CLICK_BAR)
     again = chrome(a, COMMON + LIVE_VIEW, {"url": call, "phase": "refused"})
     check(again and again["view"] and again["log"][-1].get("answer") == "takeover-refused", f"Try Again asks again: {again} ({asked})")
-    # A Mac that doesn't answer.
-    chrome(a, COMMON + LIVE_OPEN, {"url": ghost, "front": True})
-    silent = chrome(a, COMMON + LIVE_GHOST, {"url": ghost})
-    check(silent and "didn't answer" in silent["words"], f"a Mac that doesn't answer is said plainly: {silent}")
+    # A Mac that doesn't answer: the bar shows the Take Over under way, then says so.
+    chrome(a, COMMON + LIVE_GHOST, {"url": call})
+    taking = chrome(a, COMMON + LIVE_VIEW, {"url": call, "phase": "taking", "ms": 2000})
+    check(taking and (taking["view"] or {}).get("busy") and taking["view"]["title"].startswith("Taking over from ") and not taking["view"]["action"],
+          f"the bar shows a Take Over under way, with no button: {taking}")
+    if shots:
+        shots("taking", a)
+    silent = chrome(a, COMMON + LIVE_VIEW, {"url": call, "phase": "silent", "ms": 15000})
+    sview = (silent or {}).get("view") or {}
+    check(sview.get("title", "").endswith("didn't answer") and "asleep or offline" in sview.get("detail", "") and sview.get("action") == "Try Again", f"a Mac that doesn't answer is said plainly, with Try Again: {silent}")
     return timings
 
 
