@@ -78,6 +78,40 @@ run(async () => {
 });
 """
 
+# Compact mode hides the sidebar, and the toasts live in it: a toast brings
+# the sidebar out (Zen's flash) while it's up, a question until it's answered,
+# and the sidebar hides again after.
+COMPACT = COMMON + r"""
+run(async () => {
+  const { showToast, ask } = ChromeUtils.importESModule("resource://lima/LimaToast.sys.mjs");
+  const { LimaZen } = ChromeUtils.importESModule("resource://lima/LimaZenAdapter.sys.mjs");
+  for (const node of document.querySelectorAll("#lima-toasts > .lima-toast")) node.remove();
+  const toolbox = document.getElementById("navigator-toolbox");
+  const out = {};
+  const was = !!gZenCompactModeManager.preference;
+  if (!was) document.getElementById("cmd_zenCompactModeToggle")?.doCommand();
+  for (let i = 0; i < 60 && !LimaZen.sidebarHidden(window); i++) await wait(100);
+  await wait(800);
+  out.hiddenBefore = LimaZen.sidebarHidden(window);
+  const toast = showToast(window, { title: "12 tabs cleared", undo: () => {} });
+  await wait(300);
+  out.shownWithToast = toolbox.hasAttribute("flash-popup") && !LimaZen.sidebarHidden(window);
+  toast.querySelector(".lima-toast-close").click();
+  for (let i = 0; i < 40 && toolbox.hasAttribute("flash-popup"); i++) await wait(100);
+  out.hiddenAfter = !toolbox.hasAttribute("flash-popup");
+  const question = ask(window, { title: "Close 3 tabs?", confirm: "Close" });
+  await wait(300);
+  out.shownWithQuestion = toolbox.hasAttribute("flash-popup");
+  document.querySelector("#lima-toasts .lima-toast-primary")?.click();
+  out.answered = await question;
+  for (let i = 0; i < 40 && toolbox.hasAttribute("flash-popup"); i++) await wait(100);
+  out.hiddenAfterAnswer = !toolbox.hasAttribute("flash-popup");
+  if (!was) document.getElementById("cmd_zenCompactModeToggle")?.doCommand();
+  for (let i = 0; i < 30 && !!gZenCompactModeManager.preference !== was; i++) await wait(100);
+  return out;
+});
+"""
+
 SOUND = COMMON + r"""
 run(async () => {
   const before = JSON.stringify(rows());
@@ -238,6 +272,9 @@ def main(app, shots=None):
                     problems.append(f"sound popover ({theme}): {sound}")
                 if not sound["outputs"] and not sound["outputText"]:
                     problems.append(f"the sound popover shows no outputs ({theme}): {sound}")
+            compact = results["compact"] = check(run_script(lima.send, "chrome", COMPACT), "toasts in compact mode")
+            if compact != {"hiddenBefore": True, "shownWithToast": True, "hiddenAfter": True, "shownWithQuestion": True, "answered": True, "hiddenAfterAnswer": True}:
+                problems.append(f"a toast in compact mode didn't show the sidebar, or the sidebar stayed: {compact}")
             downloads = results["downloads"] = check(run_script(lima.send, "chrome", DOWNLOADS), "downloads")
             if downloads["moved"]:
                 problems.append(f"the downloads panel moved the sidebar: {downloads}")

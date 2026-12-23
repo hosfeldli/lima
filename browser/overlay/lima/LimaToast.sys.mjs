@@ -13,6 +13,7 @@
  * carries the id `lima-action-notice` for tests and assistive tools. */
 import { popIn, sinkAway } from "resource://lima/LimaMotion.sys.mjs";
 import { LimaUndoHistory } from "resource://lima/LimaUndoHistory.sys.mjs";
+import { LimaZen } from "resource://lima/LimaZenAdapter.sys.mjs";
 
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, { PrivateBrowsingUtils: "resource://gre/modules/PrivateBrowsingUtils.sys.mjs" });
@@ -67,7 +68,10 @@ function dismiss(toast) {
   const host = toast.parentNode;
   toast.ownerDocument.defaultView?.clearTimeout(toast.limaTimer);
   toast.limaClosed?.();
-  sinkAway(toast, { flow: true, gap: 4, done: () => { toast.remove(); if (host) markNewest(host); } });
+  sinkAway(toast, { flow: true, gap: 4, done: () => {
+    toast.remove();
+    if (host) { markNewest(host); const win = host.ownerDocument.defaultView; if (win) reveal(win, host); }
+  } });
   if (host) {
     toast.removeAttribute("id");
     markNewest(host);
@@ -89,7 +93,23 @@ function add(win, toast) {
   markNewest(host);
   toast.hidden = true;
   popIn(toast, { flow: true, gap: 4 });
+  reveal(win, host);
   return true;
+}
+
+// The stack lives in the sidebar, so with compact mode hiding it a toast
+// (an Undo, a failure, a question) would show nowhere. The sidebar comes
+// out for as long as a toast is up: its time, or until a toast waiting for
+// you is answered.
+const WAITING_MS = 10 * 60_000;
+function reveal(win, host) {
+  const shown = live(host);
+  if (!shown.length) {
+    if (host.limaRevealed) { host.limaRevealed = false; LimaZen.revealSidebar(win, 1); }
+    return;
+  }
+  if (!host.limaRevealed && !LimaZen.sidebarHidden(win)) return;
+  host.limaRevealed = LimaZen.revealSidebar(win, shown.some(node => node.limaWaiting) ? WAITING_MS : TOAST_MS + 1500) || host.limaRevealed;
 }
 
 /** The time a card has left: a thin lime line along its foot that shrinks

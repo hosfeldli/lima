@@ -163,6 +163,25 @@ export const LimaZen = {
     return true;
   },
 
+  /** Whether compact mode has the sidebar hidden right now (no hover, no
+   * flash, no open popup). */
+  sidebarHidden(win) {
+    const doc = win.document;
+    if (doc.documentElement.getAttribute("zen-compact-mode") !== "true") return false;
+    const toolbox = doc.getElementById("navigator-toolbox");
+    return !toolbox?.matches("[zen-has-hover], [zen-user-show], [zen-compact-mode-active], [flash-popup], [has-popup-menu]");
+  },
+
+  /** Shows a sidebar compact mode hides for `ms`, with Zen's own flash
+   * (the sidebar slides in as when a tab opens), then lets it hide again.
+   * A later call replaces the time left; `ms` 1 ends it. Nothing in split
+   * view, as in Zen. */
+  revealSidebar(win, ms) {
+    const compact = win.gZenCompactModeManager;
+    if (win.document.documentElement.getAttribute("zen-compact-mode") !== "true" || typeof compact?.flashSidebar !== "function") return false;
+    try { compact.flashSidebar(ms); return true; } catch { return false; }
+  },
+
   /** Temporary tab groups (not split views) in the shown Space. */
   temporaryGroups(win, selector = "") {
     return [...this.activeSpace(win)?.querySelectorAll(`.zen-workspace-normal-tabs-section tab-group:not([split-view-group])${selector}`) ?? []];
