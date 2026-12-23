@@ -63,6 +63,10 @@ const ALLOW = [
   // Folder colours (a light and a dark ink each), the vinyl in the music
   // player, the Spotify mark and mask stops aren't Lima's chrome colours.
   { selector: /zen-folder\[lima-color=|lima-music|lima-vinyl|dj-/, rule: /colour/, why: "folder inks and the music player's record" },
+  // The polish spec fixes two timings below the fast step: a favicon
+  // crossfades in 100 ms and the toolbar tint eases over 150 ms
+  // (polish_details.py checks both).
+  { sheet: /polish\.css$/, selector: /\.tab-icon-image|#zen-appcontent-navbar-wrapper/, rule: /motion/, value: /\b1[05]0ms\b/, why: "the polish spec's favicon crossfade and toolbar tint" },
   { selector: /#lima-music\[data-personality="full"\]\[data-part/, rule: /motion/, why: "the music player leans in over a song's build" },
   { value: /#1ed760/, rule: /colour/, why: "the Spotify mark" },
   { prop: /^mask(-image)?$/, rule: /colour/, why: "mask stops are opacity, not colour" },

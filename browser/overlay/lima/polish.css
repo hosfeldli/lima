@@ -333,10 +333,10 @@ menuitem[_moz-menuactive][image$="/trash.svg"] > .menu-iconic-left > .menu-iconi
 :root[lima-window] .tabbrowser-tab .tab-throbber[busy]::before {
   inset: 2px !important; border-width: 1.5px !important;
 }
-:root[lima-window] .tabbrowser-tab .tab-icon-image { transition: opacity var(--lima-duration-fast) var(--lima-ease); }
-:root[lima-window] .tabbrowser-tab:has(> .tab-stack .tab-throbber[busy]) .tab-icon-image[busy] { animation: lima-icon-step-aside var(--lima-duration-fast) var(--lima-ease) 400ms both; }
+:root[lima-window] .tabbrowser-tab .tab-icon-image { transition: opacity 100ms var(--lima-ease); }
+:root[lima-window] .tabbrowser-tab:has(> .tab-stack .tab-throbber[busy]) .tab-icon-image[busy] { animation: lima-icon-step-aside 100ms var(--lima-ease) 400ms both; }
 @keyframes lima-icon-step-aside { to { opacity: 0; } }
-:root[lima-window] .tabbrowser-tab .tab-icon-image[src]:not([busy]) { animation: lima-icon-in var(--lima-duration-fast) var(--lima-ease) both; }
+:root[lima-window] .tabbrowser-tab .tab-icon-image[src]:not([busy]) { animation: lima-icon-in 100ms var(--lima-ease) both; }
 /* Favicon optical sizing (LimaPolish measures each icon once). */
 :root[lima-window] #navigator-toolbox .tabbrowser-tab[lima-optical] .tab-icon-image {
   scale: var(--lima-icon-scale, 1); translate: var(--lima-icon-x, 0) var(--lima-icon-y, 0);
@@ -365,7 +365,7 @@ menuitem[_moz-menuactive][image$="/trash.svg"] > .menu-iconic-left > .menu-iconi
 
 /* Toolbar tint eases between colours over 150 ms. */
 :root[lima-window]:not([lima-mini]) #zen-appcontent-navbar-wrapper {
-  transition: background-color var(--lima-duration-fast) var(--lima-ease), color var(--lima-duration-fast) var(--lima-ease) !important;
+  transition: background-color 150ms var(--lima-ease), color 150ms var(--lima-ease) !important;
 }
 :root[lima-window][lima-tint-instant] #zen-appcontent-navbar-wrapper { transition: none !important; }
 
