@@ -281,7 +281,9 @@ function scoreWithMatch(relevance, item, now) {
   // From a container tab, its container's tabs rank first.
   if (item.inCurrentContainer) score += 6;
   if (item.lastUsed) score += Math.max(0, 10 - ((now - item.lastUsed) / DAY) * 2);
-  if (item.frecency) score += Math.min(12, Math.log10(item.frecency + 1) * 3);
+  // Places marks a page it's about to recount with a negative frecency
+  // (-1 and below); that page still ranks, just without the lift.
+  if (item.frecency > 0) score += Math.min(12, Math.log10(item.frecency + 1) * 3);
   if (Number.isFinite(item.score) && item.score >= 1000) score += 30;
   return Math.round(score * 10) / 10;
 }
