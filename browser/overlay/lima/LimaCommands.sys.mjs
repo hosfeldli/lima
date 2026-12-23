@@ -337,7 +337,7 @@ const BUILTINS = [
       const word = String(values.word).trim().toLowerCase();
       return { notice: `Type ${word} to open ${shortAddress(next[word])}`, undo: async () => Services.prefs.setStringPref(SHORTCUTS_PREF, before) };
     } },
-  { id: "reset-site", title: "Reset Site Settings", description: "This site's permissions, zoom and page cleanup back to their defaults",
+  { id: "reset-site", title: "Reset Site Settings", description: "This site's permissions, zoom and Hide on Pages back to their defaults",
     icon: "undo", group: "Settings", contexts: ["page"], aliases: ["site permissions", "forget site settings", "reset permissions", "reset zoom"],
     available: ctx => /^https?:/.test(lazy.tabURL(ctx?.win?.gBrowser?.selectedTab) ?? ""),
     run: async ctx => { await lazy.LimaSiteSettings.resetWithToast(ctx.win, ctx.win.gBrowser.selectedTab); } },

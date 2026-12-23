@@ -1,4 +1,5 @@
-/* Automatic cleanup (Settings → Data → Storage cleanup, on by default).
+/* Free Up Space (Settings → Data → Free Up Space, on by default; "Cleanup"
+ * in Lima means tab cleanup only).
  *
  * When you've been away from the Mac for five minutes while Lima is open,
  * and the last cleanup was a day or more ago, Lima prunes:
@@ -10,7 +11,7 @@
  *
  * It never touches tabs, notes, bookmarks, history, cookies, sign-ins, saved
  * sessions or backups. The idle signal comes from macOS through Gecko's idle
- * service and the run goes through LimaBackground (idle, on power): nothing polls. "Clean Up Now" runs the same thing at once. */
+ * service and the run goes through LimaBackground (idle, on power): nothing polls. "Free Up Space Now" runs the same thing at once. */
 import { storageCleanupDue, CLEANUP_AUTOMATIC_PREF, CLEANUP_IDLE_SECONDS, CLEANUP_LAST_PREF, THUMBNAIL_MAX_AGE_MS } from "resource://lima/ui/auto-cleanup.sys.mjs";
 
 const lazy = {};

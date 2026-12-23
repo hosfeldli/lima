@@ -1315,7 +1315,7 @@ export const TRANSFORMS = [
   { id: "case", title: "Change Case", description: "camelCase, snake_case, kebab-case, Title Case and more", aliases: ["camel case", "snake case", "kebab case", "title case", "uppercase", "lowercase", "pascal case", "constant case"],
     options: { style: choice("Case", Object.entries(CASES).map(([id, kind]) => [id, kind.title]), "camel") },
     run: (text, o) => ({ text: convertCase(text, o.style ?? "camel"), title: CASES[o.style ?? "camel"]?.title }) },
-  { id: "whitespace", title: "Clean Up Whitespace", description: "Trim lines, single spaces, one blank line between paragraphs", aliases: ["trim", "remove spaces", "tidy text", "strip whitespace"],
+  { id: "whitespace", title: "Trim Whitespace", description: "Trim lines, single spaces, one blank line between paragraphs", aliases: ["trim", "remove spaces", "tidy text", "strip whitespace", "clean up whitespace"],
     options: { blankLines: choice("Blank lines", [["one", "At most one"], ["none", "Remove all"], ["keep", "Keep"]], "one"), tabs: yesNo("Tabs to spaces", false) },
     run: (text, o) => ({ text: cleanWhitespace(text, o), title: "Cleaned up" }) },
   { id: "sort-lines", title: "Sort Lines", description: "A to Z, Z to A, by length, or reversed; numbers in order", aliases: ["sort", "alphabetize", "order lines"],

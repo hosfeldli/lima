@@ -1,4 +1,4 @@
-// Automatic cleanup (Settings → Data → Storage cleanup) and self-repair of
+// Automatic cleanup (Settings → Data → Free Up Space) and self-repair of
 // the session file: when they run and what they say.
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -19,14 +19,14 @@ test("space reclaimed reads plainly", () => {
   assert.equal(storageBytesLabel(2048), "2 KB");
   assert.equal(storageBytesLabel(5.5 * 1_048_576), "5.5 MB");
   assert.equal(storageBytesLabel(3 * 1_073_741_824), "3.00 GB");
-  assert.equal(storageCleanupSummary(null), "Lima hasn't cleaned up yet.");
+  assert.equal(storageCleanupSummary(null), "Lima hasn't freed up any space yet.");
   const report = { at: 1_000_000, bytes: 3 * 1_048_576, total: 10 * 1_048_576, parts: [
     { id: "rewind", title: "Expired Browsing Rewind pages", count: 4, bytes: 0 },
     { id: "thumbnails", title: "Unused thumbnails", count: 12, bytes: 400_000 },
     { id: "attachments", title: "Unused attachment files", count: 0, bytes: 0 },
     { id: "caches", title: "Browser caches", count: 1, bytes: 2_000_000 },
   ] };
-  assert.equal(storageCleanupSummary(report, 1_000_000 + 3 * 3600_000), "Last cleaned up 3 hours ago: 3.0 MB reclaimed. 10.0 MB in all.");
+  assert.equal(storageCleanupSummary(report, 1_000_000 + 3 * 3600_000), "Last freed up 3 hours ago: 3.0 MB reclaimed. 10.0 MB in all.");
   assert.deepEqual(storageCleanupLines(report), ["Expired Browsing Rewind pages: 4, 0 bytes", "Unused thumbnails: 12, 391 KB", "Browser caches: 1.9 MB"]);
 });
 

@@ -199,7 +199,7 @@ export async function renderIntegrations(app, section) {
       return [card("Import", el("p", { class: "muted", text: "Bring your bookmarks from Safari, Chrome, Arc, Firefox and other browsers." }),
         link("Import Bookmarks…", "about:lima?view=import")),
       card("Notebook sync", notebookSyncSettings()),
-      card("Backups & export", backupSettings()), card("Before updates", reliabilitySnapshotSettings()), card("Storage cleanup", ...storageCleanupSettings()), card("Delete data", dataDeletionSettings()), containerStorage(card), card("Encrypted storage", storage,
+      card("Backups & export", backupSettings()), card("Before updates", reliabilitySnapshotSettings()), card("Free Up Space", ...storageCleanupSettings()), card("Delete data", dataDeletionSettings()), containerStorage(card), card("Encrypted storage", storage,
         policyLinks([["Data Retention", "retention"], ["Security Policy", "security"], ["Incident Response", "incident-response"]]))];
     },
     about: () => [
@@ -1223,7 +1223,7 @@ function privacySummary() {
     "Lima collects no usage statistics or telemetry and doesn’t record your activity unless you turn on Remember what you read below, which stays on this Mac, encrypted.",
     "Other apps can’t use Lima unless you let them in Integrations, and never see passwords, cookies or private windows.",
     "Private browsing history stays out of Browsing Rewind and Recently Cleared.",
-    "Page cleanup (hiding AI answers, ads and Shorts) runs on your Mac and sends nothing anywhere.",
+    "Hide on Pages (AI answers, ads and Shorts) runs on your Mac and sends nothing anywhere.",
     "Ad blocking runs on your Mac with uBlock Origin, built in. Its lists arrive only with Lima's own updates.",
     "No generative AI, cloud models or agents. On-device learning is off until you turn it on below, and stays on this Mac, encrypted.",
   ];

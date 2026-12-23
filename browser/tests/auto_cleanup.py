@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Automatic cleanup in packaged Lima: while idle, at most once a day, and
-Clean Up Now in Settings → Data.
+Free Up Space Now in Settings → Data.
 
   1. Leftovers are planted: a backup cut short, a thumbnail file nothing
      knows about, a discarded cache entry and a 60-day-old page thumbnail.
@@ -8,7 +8,7 @@ Clean Up Now in Settings → Data.
   2. macOS's idle signal (stood in for by LimaAutoCleanup.idle) runs the
      cleanup: every leftover goes, the note and the tab stay, and the space
      reclaimed is reported. A second idle moment the same day does nothing.
-  3. Settings → Data → Storage cleanup shows the space reclaimed; Clean Up
+  3. Settings → Data → Free Up Space shows the space reclaimed; Free Up Space
      Now runs it again and says so.
 
     python3 browser/tests/auto_cleanup.py build/Lima.app
@@ -53,9 +53,11 @@ const done = arguments[arguments.length - 1];
   const before = document.querySelector(".cleanup-summary").textContent;
   const lines = [...document.querySelectorAll(".cleanup-lines li")].map(li => li.textContent);
   const automatic = document.querySelector(".cleanup-now").closest("section").querySelector("input[type=checkbox]").checked;
+  // "Cleanup" means tab cleanup only: this is Free Up Space.
+  const names = { button: document.querySelector(".cleanup-now").textContent, card: document.querySelector(".cleanup-now").closest("section").querySelector("h2, h3")?.textContent ?? "" };
   document.querySelector(".cleanup-now").click();
   for (let i = 0; i < 100 && !/^Reclaimed/.test(document.querySelector(".cleanup-summary").textContent); i++) await wait(100);
-  return { before, lines, automatic, after: document.querySelector(".cleanup-summary").textContent };
+  return { before, lines, automatic, names, after: document.querySelector(".cleanup-summary").textContent };
 })().then(done, error => done({ error: String(error) }));
 """
 
@@ -119,14 +121,15 @@ def main(app):
             check("reclaimed" in shown["before"], f"Settings → Data shows the space reclaimed: {shown['before']}")
             check(any("Unused thumbnails" in line for line in shown["lines"]), f"and what went: {shown['lines']}")
             check(shown["automatic"] is True, "automatic cleanup is on by default")
-            check(shown["after"].startswith("Reclaimed"), f"Clean Up Now runs and says so: {shown['after']}")
+            check(shown["after"].startswith("Reclaimed"), f"Free Up Space Now runs and says so: {shown['after']}")
+            check(shown["names"]["button"] == "Free Up Space Now" and shown["names"]["card"] == "Free Up Space", f"it's called Free Up Space, not cleanup: {shown['names']}")
             lima.quit()
         finally:
             if lima.process.poll() is None:
                 lima.shut_down()
     if problems:
         raise SystemExit("automatic cleanup:\n  " + "\n  ".join(problems))
-    print("automatic cleanup: idle cleanup removed only leftovers once a day; Settings → Data shows the space reclaimed and Clean Up Now works")
+    print("automatic cleanup: idle cleanup removed only leftovers once a day; Settings → Data shows the space reclaimed and Free Up Space Now works")
 
 
 if __name__ == "__main__":

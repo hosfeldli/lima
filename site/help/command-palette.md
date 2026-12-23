@@ -120,7 +120,7 @@ Select text on a page or in a note, press **⌘K** (or ⌘T), and the text tools
 - **Convert JSON to YAML**, **Convert YAML to JSON**, **Format XML** (checks every tag closes), **Format HTML**, **Format SQL**
 - **View CSV as a Table**, with a filter for long tables
 - **Compare Text**: what changed between two texts, line by line
-- **Change Case** (camelCase, snake_case, kebab-case, Title Case and more), **Clean Up Whitespace**, **Sort Lines**, **Remove Duplicate Lines**, **Count Words**
+- **Change Case** (camelCase, snake_case, kebab-case, Title Case and more), **Trim Whitespace**, **Sort Lines**, **Remove Duplicate Lines**, **Count Words**
 - **Test Regular Expression**: matches and groups, or a replacement; a pattern that runs too long is stopped after two seconds
 - **Encode Base64**, **Decode Base64**, **Encode URL Component**, **Decode URL**, **Inspect Link**, **Remove Tracking from Link**
 - **Hash Text** and **Hash a File…** (SHA-256, SHA-1 and MD5), **Make QR Code**, **Convert Timestamp**
