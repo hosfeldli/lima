@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   EXPANDED_LIMIT, INITIAL_LIMIT, ResultSet, dedupe, matchScore,
-  WEB_LIMIT, nearly, navigationURL, normalizeURL, openTabMatch, sameNavigationURL, parseQuery, partialScopes, rankLocal, recentDestinations, suggestionParts,
+  WEB_LIMIT, nearly, navigationURL, normalizeURL, openTabMatch, sameNavigationURL, parseQuery, partialScopes, rankLocal, recentDestinations, scoreItem, suggestionParts,
 } from "../overlay/lima/ui/search-ranking.sys.mjs";
 import { calculate, convert, nativeTool, password, uuid } from "../overlay/lima/ui/search-tools.sys.mjs";
 
@@ -313,4 +313,11 @@ test("ranking only the rows that can show gives the same top rows as ranking eve
     const strip = rows => rows.slice(0, 40).map(({ key, rank: score, sources, subtitle }) => ({ key, score, sources, subtitle }));
     assert.deepEqual(strip(top), strip(all), query);
   }
+});
+
+test("a page Places is about to recount (negative frecency) still ranks", () => {
+  const now = Date.now();
+  const rows = [-1, -2, 0, 20979].map((frecency, i) => ({ key: `hist:${i}`, kind: "history", title: "Budget planner", url: `https://budget${i}.example.com/`, frecency, lastUsed: now }));
+  for (const row of rows) assert.ok(Number.isFinite(scoreItem("budget", row, now)) && scoreItem("budget", row, now) > 0, `frecency ${row.frecency}`);
+  assert.equal(rankLocal("budget", rows, now, 10).length, 4);
 });

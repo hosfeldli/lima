@@ -29,6 +29,15 @@ The first button always does what **↩** does. Press **→** to move to the but
 
 If nothing matches, Lima Search offers what to try instead: searching the web, searching inside your open tabs (**⌥⌘F**), searching older history and, with [Remember what you read](/help/privacy#remember-what-you-read) on, pages you read, by meaning.
 
+## Teach Search what you meant
+When what you were looking for isn't in the list, or is far down it, go to the end of the results: the last row asks **Not what you're looking for?** Choose it (or arrow down to it and press **↩**) and Lima Search looks wider for the words you typed: every open tab in every window and Space, all your history and bookmarks, [Browsing Rewind](/help/timeline), your notes by meaning and, with [Remember what you read](/help/privacy#remember-what-you-read) on, pages you read. Change the words if you need to, or paste or drop the page's address. With nothing typed it lists your open tabs to pick from.
+
+Choose the one you meant and press **↩** (**Teach Lima**). You're back at your results with it first, marked **taught**, so **↩** opens it. From then on, searching those words puts it first: the same words in any order, plurals (`taxes` for `tax`), one slip in a longer word, and the words while you're still typing them. An address you type or an answer like `2 + 2` still comes first. The notice says what Lima was taught ("Taught: “tax” → Notes ▸ 2026 taxes") and has **Undo**.
+
+A result that's wrong for what you typed? Press **→** on it and choose **Not This**: it goes below everything else for those words, marked **not this**, and never takes the top row. **Show Again** puts it back, and **Forget What You Taught** takes a first place back.
+
+What you teach Search is your instruction, not something Lima guessed, so it works whether or not [on-device learning](/help/privacy#on-device-learning) is on, and it doesn't fade. It stays on this Mac, encrypted. Settings → Privacy & Security lists it under **What you taught Search**, each with **Forget**; Today's **What Lima learned** shows what you taught since yesterday; **What You Taught Search** in Lima Search goes straight there. Private windows don't offer it and don't use it.
+
 In a window narrower than 900 points the preview steps aside and Lima Search is a single list; **→** then lists a result's choices in place.
 
 Each row shows what kind of result it is, and a command shows its keyboard shortcut. Long titles lose their middle, so the end that tells them apart stays.

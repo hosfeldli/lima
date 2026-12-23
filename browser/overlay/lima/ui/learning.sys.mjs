@@ -166,6 +166,13 @@ export function reviewHabitText({ model, context = "", from, to }) {
   }
 }
 
+/** Lessons you taught Lima Search since `since` (ms), as Today's lines:
+ * { kind: "taught", text, lesson } (Forget sends `lesson`, its id). */
+export function taughtSince(snapshot, since) {
+  return (snapshot?.lessons ?? []).filter(lesson => (lesson.at ?? 0) >= since).map(lesson => ({ kind: "taught", text: lesson.text, habit: lesson.text,
+    ref: null, lesson: lesson.id, eventId: null, at: lesson.at, strength: 1 }));
+}
+
 const sameRef = (a, b) => a.model === b.model && a.context === b.context && a.label === b.label;
 
 /** Today's short review, from LimaLearning's real snapshot: how many tabs
@@ -187,9 +194,13 @@ export function learnedReview(snapshot, { now = Date.now(), filed = 0, limit = 5
     lines.push({ kind: fresh ? "new" : "surer", text: `${fresh ? "New" : "More sure"}: ${reviewHabitText(item)}`, habit: reviewHabitText(item),
       ref, eventId: event?.id ?? null, at: fresh ? item.learnedAt : item.confirmedAt, strength: item.strength ?? 0 });
   }
-  // New before surer; a whole site reads better than a word, so sites lead.
-  const site = line => (line.ref.context.startsWith("site:") ? 0 : 1);
-  lines.sort((a, b) => (a.kind === b.kind ? 0 : a.kind === "new" ? -1 : 1) || site(a) - site(b) || b.at - a.at || b.strength - a.strength);
+  // What you taught Search since yesterday (explicit, so it leads; Forget
+  // takes it back).
+  lines.push(...taughtSince(snapshot, since));
+  // Taught, then new, then surer; a whole site reads better than a word, so sites lead.
+  const order = { taught: 0, new: 1, surer: 2 };
+  const site = line => (line.ref?.context?.startsWith("site:") ? 0 : 1);
+  lines.sort((a, b) => order[a.kind] - order[b.kind] || site(a) - site(b) || b.at - a.at || b.strength - a.strength);
   const count = Math.max(0, Math.round(Number(filed) || 0));
   return {
     lead: count ? `Filed ${count} ${count === 1 ? "tab" : "tabs"} the way you do` : null,

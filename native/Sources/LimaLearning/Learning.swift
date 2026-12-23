@@ -123,6 +123,10 @@ public struct LearningState: Codable, Equatable, Sendable {
     /// Lifetime totals, for the snapshot.
     public var taught = 0
     public var corrected = 0
+    /// What you taught Search on purpose (Lessons.swift). Optional so states
+    /// saved before 6.6 still open.
+    public var lessons: [SearchLesson]?
+    public var nextLesson: Int?
 
     public init() {}
 }
@@ -181,7 +185,11 @@ public final class LearningEngine: @unchecked Sendable {
 
     public func setEnabled(_ on: Bool) { lock.withLock { state.enabled = on } }
 
-    private var now: Double { clock().timeIntervalSince1970 }
+    var now: Double { clock().timeIntervalSince1970 }
+
+    /// Runs `body` with the state, under the lock (Lessons.swift).
+    @discardableResult
+    func withState<T>(_ body: (inout LearningState) -> T) -> T { lock.withLock { body(&state) } }
 
     // MARK: Weights
 

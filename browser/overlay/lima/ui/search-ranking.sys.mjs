@@ -281,7 +281,9 @@ function scoreWithMatch(relevance, item, now) {
   // From a container tab, its container's tabs rank first.
   if (item.inCurrentContainer) score += 6;
   if (item.lastUsed) score += Math.max(0, 10 - ((now - item.lastUsed) / DAY) * 2);
-  if (item.frecency) score += Math.min(12, Math.log10(item.frecency + 1) * 3);
+  // Places marks a page it's about to recount with a negative frecency
+  // (-1 and below); that page still ranks, just without the lift.
+  if (item.frecency > 0) score += Math.min(12, Math.log10(item.frecency + 1) * 3);
   if (Number.isFinite(item.score) && item.score >= 1000) score += 30;
   return Math.round(score * 10) / 10;
 }
@@ -538,6 +540,9 @@ export class ResultSet {
     this.webLimit = webLimit;
     this.best = [];
     this.learning = {};
+    // What you taught Search: a function that moves rows you said Not This
+    // to below the rest (ui/search-teach.sys.mjs sinkRows), or null.
+    this.sink = null;
     this.pool = [];
     this.local = [];
     this.web = [];
@@ -564,6 +569,7 @@ export class ResultSet {
       EXPANDED_LIMIT + 2 * this.best.length + 4)
       // A row Best Match already shows (the open tab for a typed address) isn't repeated.
       .filter(item => !best.has(item.key) && !(item.url && bestURLs.has(normalizeURL(item.url))));
+    if (this.sink) this.local = this.sink(this.local);
   }
 
   setWeb(items) {

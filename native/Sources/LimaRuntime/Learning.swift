@@ -155,8 +155,45 @@ extension Runtime {
             return .object(["folder": found.folder.map { .object(["name": .string($0.label), "confidence": .number($0.confidence)]) } ?? .null,
                             "tags": .array(found.tags.map { .object(["name": .string($0.label), "confidence": .number($0.confidence)]) })])
         }
+        // Lima Search: what you taught it on purpose ("Not what you're
+        // looking for?" → Teach Lima, or Not This). An instruction, not a
+        // weight: it's kept whether or not learning is on, never decays, and
+        // the browser applies it (ui/search-teach.sys.mjs).
+        @Sendable func lessonJSON(_ lesson: SearchLesson) throws -> JSONValue {
+            guard case .object(var fields) = try JSONValue.from(lesson) else { return .null }
+            fields["text"] = .string(lesson.text)
+            return .object(fields)
+        }
+        register("learning.teach") { [unowned self] params, context in
+            try browserOnly(context)
+            guard let kind = SearchLesson.Kind(rawValue: params.optionalString("kind") ?? "first") else { throw BridgeError(.badRequest, "Teach first or not.") }
+            let lesson = SearchLesson(kind: kind, query: try params.string("query"), target: try params.string("target"),
+                                      title: params.optionalString("title") ?? "", place: params.optionalString("place") ?? "",
+                                      source: params.optionalString("source") ?? "page")
+            guard let taught = self.learning.teach(lesson) else { throw BridgeError(.badRequest, "Lima can't teach Search that.") }
+            try await self.saveLearning()
+            return .object(["lesson": try lessonJSON(taught.lesson), "replaced": .array(try taught.replaced.map(lessonJSON))])
+        }
+        register("learning.lessons") { [unowned self] _, context in
+            try browserOnly(context)
+            return .array(try self.learning.lessons().map(lessonJSON))
+        }
+        // Forgets one lesson; `restore` puts back what it replaced (Undo).
+        register("learning.unteach") { [unowned self] params, context in
+            try browserOnly(context)
+            if let id = params?["id"]?.intValue { self.learning.unteach(id: id) }
+            if params?["restore"] != nil { self.learning.restore(try params.decode("restore", as: [SearchLesson].self)) }
+            try await self.saveLearning()
+            return .array(try self.learning.lessons().map(lessonJSON))
+        }
         register("learning.forget") { [unowned self] params, context in
             try browserOnly(context)
+            // A lesson you taught Search (Settings and Today list them too).
+            if let lesson = params?["lesson"]?.intValue {
+                self.learning.unteach(id: lesson)
+                try await self.saveLearning()
+                return try self.learningState()
+            }
             guard let model = LearningModel(rawValue: try params.string("model")) else { throw BridgeError(.badRequest, "No such model.") }
             if let context = params.optionalString("context") {
                 self.learning.forget(model, context: context, label: params.optionalString("label"))

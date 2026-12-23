@@ -13,13 +13,21 @@
  * (Glance's Open as Tab, Mini Lima's Open in Lima). Private windows never teach it or ask it anything. It
  * runs only when one of those happens or a screen needs an answer: no
  * timers. What it learned only ranks and places; Folder Rules win, and it
- * never closes, deletes or unloads anything you hadn't already set up. */
+ * never closes, deletes or unloads anything you hadn't already set up.
+ *
+ * What you teach Lima Search on purpose ("Not what you're looking for?" →
+ * Teach Lima, and Not This) is different: a lesson is your instruction, not
+ * something inferred, so it's kept and used whether or not learning is on,
+ * like a Folder Rule (ui/search-teach.sys.mjs, docs/architecture/learning.md).
+ * Private windows neither teach lessons nor use them. */
 
 import { LEARNING_PREF, countFiled } from "resource://lima/ui/learning.sys.mjs";
 
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
   LimaBridge: "resource://lima/LimaBridge.sys.mjs",
+  LimaCommands: "resource://lima/LimaCommands.sys.mjs",
+  LimaTabs: "resource://lima/LimaTabs.sys.mjs",
   setTimeout: "resource://gre/modules/Timer.sys.mjs",
   PrivateBrowsingUtils: "resource://gre/modules/PrivateBrowsingUtils.sys.mjs",
   tabURL: "resource://lima/LimaTabs.sys.mjs",
@@ -40,6 +48,9 @@ const glances = new WeakMap();
 /** The last revisit scores the runtime gave, by address. */
 const revisitCache = new Map();
 let synced = null;
+/** What you taught Lima Search (newest first), as the runtime last gave
+ * it, so Search ranks with it without waiting. */
+let lessons = [];
 
 export const learningEnabled = () => Services.prefs.getBoolPref(LEARNING_PREF, false);
 const privateWindow = win => !win || lazy.PrivateBrowsingUtils.isWindowPrivate(win);
@@ -88,6 +99,15 @@ export const LimaLearning = {
     }
     if (privateWindow(win) || win.limaLearning) return;
     win.limaLearning = true;
+    if (!this.commandRegistered) {
+      this.commandRegistered = true;
+      try {
+        lazy.LimaCommands.register({ id: "search:taught", title: "What You Taught Search", icon: "spark", group: "Privacy",
+          description: "Results you put first or said Not This to, with Forget on each, in Settings.",
+          aliases: ["taught results", "search lessons", "teach search", "not this"],
+          run: ctx => { lazy.LimaTabs.openOrFocus(ctx.win, "about:lima?view=integrations&section=privacy"); return null; } });
+      } catch (error) { log(`command: ${error}`); }
+    }
     // Coming back to a tab you'd left for a while: a revisit.
     let previous = win.gBrowser.selectedTab;
     const onSelect = event => {
@@ -144,6 +164,42 @@ export const LimaLearning = {
   },
 
   enabled: learningEnabled,
+
+  // MARK: What you taught Lima Search
+
+  /** The lessons, for ranking without waiting; none for a private window. */
+  lessons(win) { return privateWindow(win) ? [] : lessons; },
+
+  /** Changes whenever the lessons do (Search asks again when it does). */
+  lessonsStamp() { return lessons.map(lesson => lesson.id).join(","); },
+
+  /** Fresh from the runtime (Search opening; Settings or Today may have forgotten one). */
+  async loadLessons(win) {
+    if (privateWindow(win)) return [];
+    try {
+      const list = await lazy.LimaBridge.request("learning.lessons");
+      lessons = Array.isArray(list) ? list : [];
+    } catch (error) { log(`lessons: ${error}`); }
+    return lessons;
+  },
+
+  /** Teaches Search a lesson ({ kind: "first" | "not", query, target,
+   * title, place, source }), whether or not learning is on: it's your
+   * instruction. Returns { lesson, replaced }. Never from a private window. */
+  async teach(win, lesson) {
+    if (privateWindow(win) || !lesson) return null;
+    const result = await lazy.LimaBridge.request("learning.teach", lesson);
+    await this.loadLessons(win);
+    return result;
+  },
+
+  /** Forgets lesson `id` and puts back `restore` (what a teach replaced): Undo. */
+  async unteach(win, id, restore = []) {
+    if (privateWindow(win)) return lessons;
+    const list = await lazy.LimaBridge.request("learning.unteach", { ...Number.isInteger(id) ? { id } : {}, ...restore?.length ? { restore } : {} });
+    lessons = Array.isArray(list) ? list : lessons;
+    return lessons;
+  },
 
   /** You put `tabs` into `folder` by hand (a drag, Move to Folder). A tab
    * Cleanup had filed elsewhere by what it learned makes this a correction. */

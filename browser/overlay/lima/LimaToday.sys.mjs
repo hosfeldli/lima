@@ -406,9 +406,17 @@ export const LimaToday = {
           Services.prefs.setBoolPref(LEARNING_PREF, true);
           return { enabled: true, snapshot: null, filed: 0 };
         }
-        if (!enabled) return { enabled: false, snapshot: null, filed: 0 };
+        // What you taught Lima Search works with learning off, so Today
+        // lists (and forgets) those lessons either way.
+        if (op === "forgetLesson" && !Number.isInteger(payload?.id)) throw new Error("Lima couldn't tell what to forget.");
+        if (!enabled) {
+          const taught = await lazy.LimaBridge.request(op === "forgetLesson" ? "learning.forget" : "learning.snapshot",
+            op === "forgetLesson" ? { lesson: payload.id } : undefined).catch(() => null);
+          return { enabled: false, snapshot: null, lessons: taught?.lessons ?? [], filed: 0 };
+        }
         let snapshot;
-        if (op === "forget") {
+        if (op === "forgetLesson") snapshot = await lazy.LimaBridge.request("learning.forget", { lesson: payload.id });
+        else if (op === "forget") {
           const { model, context, label } = payload ?? {};
           if (![model, context, label].every(value => typeof value === "string" && value)) throw new Error("Lima couldn't tell what to forget.");
           snapshot = await lazy.LimaBridge.request("learning.forget", { model, context, label });

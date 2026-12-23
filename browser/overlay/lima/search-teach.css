@@ -1,0 +1,31 @@
+/* Lima Search: teaching it from a miss (LimaSearchPanel, "Not what you're
+ * looking for?"). Only these rules; the rows themselves are Search's own.
+ * Lime marks only where Lima acts: the words being taught and the result
+ * it put first because you taught it. */
+
+/* The quiet last row, under a hairline, smaller than a result. */
+#lima-search .lima-s-section[data-section="teach"] {
+  margin-top: 2px;
+  padding-top: 2px;
+  border-top: 1px solid color-mix(in srgb, var(--lima-line) 60%, transparent);
+}
+#lima-search .lima-s-row[data-kind="teach"] { height: 32px; }
+#lima-search .lima-s-row[data-kind="teach"] .lima-s-title { font-size: 12px; color: var(--lima-ink-2); }
+#lima-search .lima-s-row[data-kind="teach"] .lima-s-sub { font-size: 11.5px; }
+#lima-search .lima-s-row[data-kind="teach"] .lima-s-icon { color: var(--lima-ink-3); }
+
+/* The words you're teaching, as a token before the field. */
+#lima-search-teach-chip {
+  appearance: none; flex: none; display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 8px 0 7px;
+  border: 0; border-radius: 6px; background: var(--lima-accent-fill); color: var(--lima-fg);
+  font: 600 12px/1 var(--lima-font); white-space: nowrap; cursor: default;
+}
+#lima-search-teach-chip[hidden] { display: none; }
+#lima-search-teach-chip .lima-s-glyph { width: 12px; height: 12px; }
+#lima-search-teach-chip:hover { background: color-mix(in srgb, var(--lima-fg) 10%, var(--lima-accent-fill)); }
+#lima-search-teach-chip:focus-visible { outline: 2px solid var(--lima-accent); outline-offset: 1px; }
+
+/* A result first because you taught it. */
+#lima-search .lima-s-why[data-why="taught"] { background: var(--lima-accent-fill); color: var(--lima-fg); }
+/* One you said Not This to: at the bottom, quieter. */
+#lima-search .lima-s-row:has(.lima-s-why[data-why="sunk"]) :is(.lima-s-title, .lima-s-sub, .lima-s-icon) { opacity: 0.6; }

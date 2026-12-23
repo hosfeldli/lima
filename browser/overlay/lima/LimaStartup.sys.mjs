@@ -231,7 +231,7 @@ export const LimaStartup = {
     step("styles", () => {
       const sss = Cc["@mozilla.org/content/style-sheet-service;1"].getService(Ci.nsIStyleSheetService);
       // lima.css first; each sidebar feature keeps its rules in its own sheet.
-      for (const name of ["lima", "sidebar-layouts", "sidebar-organize", "sidebar-appearance", "sidebar-cleanup", "mini", "polish", "app-menu", "site-panel"]) {
+      for (const name of ["lima", "sidebar-layouts", "sidebar-organize", "sidebar-appearance", "sidebar-cleanup", "mini", "polish", "app-menu", "site-panel", "search-teach"]) {
         const uri = Services.io.newURI(`resource://lima/${name}.css`);
         if (!sss.sheetRegistered(uri, sss.AUTHOR_SHEET)) sss.loadAndRegisterSheet(uri, sss.AUTHOR_SHEET);
       }

@@ -10,7 +10,7 @@
 import { bridge, call, debounce, el, errorText, icon, onEvent, relativeTime, setPage } from "./lib.js";
 import { dueLabel, dueState, isoDay } from "./note-tasks.sys.mjs";
 import { agenda, glanceLine, greeting, meetingTime } from "./today.sys.mjs";
-import { habitNetwork, learnedReview } from "./learning.sys.mjs";
+import { habitNetwork, learnedReview, sinceYesterday, taughtSince } from "./learning.sys.mjs";
 
 const ask = (kind, payload = {}) => bridge.browser(kind, payload);
 const open = url => bridge.openTab(url);
@@ -214,7 +214,14 @@ function learnedSection() {
     el("h2", { text: "What Lima learned" }), body, status);
   let animated = false;
   const paint = state => {
+    const forgetLesson = line => async event => {
+      event.currentTarget.disabled = true;
+      try { const next = await ask("todayLearning", { op: "forgetLesson", id: line.lesson }); status.textContent = `Forgot: ${line.habit}.`; paint(next); }
+      catch (error) { status.textContent = errorText(error); event.currentTarget.disabled = false; }
+    };
     if (!state?.enabled) {
+      // What you taught Search since yesterday still works with learning off.
+      const taught = taughtSince({ lessons: state?.lessons }, sinceYesterday(Date.now()));
       const box = el("input", { type: "checkbox", id: "today-learning-switch" });
       box.addEventListener("change", async () => {
         box.disabled = true;
@@ -222,6 +229,10 @@ function learnedSection() {
         catch (error) { box.checked = false; box.disabled = false; status.textContent = errorText(error); }
       });
       body.replaceChildren(el("div", { class: "learned-review learned-off" },
+        taught.length ? el("ul", { class: "learned-lines" }, taught.map(line => el("li", { class: "learned-line", "data-kind": "taught" },
+          el("span", { class: "learned-mark", "aria-hidden": "true" }), el("span", { class: "learned-text", text: line.text }),
+          el("span", { class: "learned-actions" }, el("button", { type: "button", class: "ghost", "aria-label": `Forget: ${line.habit}`,
+            onclick: forgetLesson(line) }, "Forget"))))) : null,
         el("p", { text: "Lima isn't learning from how you organize." }),
         el("label", { class: "toggle" }, box, "Learn from how I organize"),
         el("p", { class: "muted", text: "On this Mac only. No generative AI or cloud. Folder Rules always win, and it never closes or deletes anything." })));
@@ -241,7 +252,7 @@ function learnedSection() {
       el("span", { class: "learned-text", text: line.text }),
       el("span", { class: "learned-actions" },
         el("button", { type: "button", class: "ghost", "aria-label": `Forget: ${line.habit}`,
-          onclick: act("forget", line.ref, `Forgot: ${line.habit}.`) }, "Forget"),
+          onclick: line.kind === "taught" ? act("forgetLesson", { id: line.lesson }, `Forgot: ${line.habit}.`) : act("forget", line.ref, `Forgot: ${line.habit}.`) }, "Forget"),
         line.eventId != null ? el("button", { type: "button", class: "ghost", "aria-label": `Undo: ${line.habit}`,
           onclick: act("undo", { id: line.eventId }, "Undone. Lima no longer learns from that.") }, "Undo") : null)));
     const settings = el("a", { href: "#", onclick: event => { event.preventDefault(); open("about:lima?view=integrations&section=privacy"); } }, "See everything in Settings");

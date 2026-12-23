@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { taughtSince } from "../overlay/lima/ui/learning.sys.mjs";
 import { countFiled, habitNetwork, habitText, networkItems, routeSuggestion, reviewHabitText, itemText, learnedFilings, learnedReview, sinceYesterday, learnedSections, LEARNING_PREF, recentActions, relevantSessions, sessionHosts, unloadDelay, unloadOrder } from "../overlay/lima/ui/learning.sys.mjs";
 import { rankCommands } from "../overlay/lima/ui/commands.sys.mjs";
 import { analyze } from "../overlay/lima/ui/tab-cleanup.sys.mjs";
@@ -117,6 +118,25 @@ test("Today's review says only what the snapshot shows, newest habits first", ()
   assert.equal(empty.habits, 0);
   assert.equal(reviewHabitText({ model: "placement", context: "word:recipe", from: "“recipe”", to: "Cooking" }), "Pages about “recipe” go to Cooking");
   assert.equal(reviewHabitText({ model: "command", context: "nn", from: "“nn”", to: "New Note" }), "“nn” runs New Note");
+});
+
+test("Today lists what you taught Search since yesterday first, each with what Forget needs", () => {
+  const lessons = [
+    { id: 9, kind: "first", query: "tax", text: "Taught: “tax” → Notes ▸ 2026 taxes", at: NOW - HOUR },
+    { id: 4, kind: "not", query: "budget", text: "Not this for “budget”: budget.example.com ▸ Planner", at: NOW - 3 * 24 * HOUR },
+  ];
+  const review = learnedReview({ ...todaySnapshot, lessons }, { now: NOW });
+  assert.deepEqual(review.lines.map(line => line.text), [
+    "Taught: “tax” → Notes ▸ 2026 taxes",
+    "New: github.com pages go to Development",
+    "More sure: allrecipes.com pages go to Cooking",
+  ], "an explicit lesson leads; one from three days ago stays out");
+  assert.equal(review.lines[0].kind, "taught");
+  assert.equal(review.lines[0].lesson, 9);
+  assert.equal(review.lines[0].ref, null);
+  // With learning off Today still lists them, from the same rule.
+  assert.deepEqual(taughtSince({ lessons }, NOW - 2 * HOUR).map(line => line.lesson), [9]);
+  assert.deepEqual(taughtSince(null, 0), []);
 });
 
 test("the living network draws each learned habit once, thicker as it's confirmed", () => {
