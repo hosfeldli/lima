@@ -21,6 +21,7 @@
     {"module": "LimaFocusGuard.sys.mjs", "target": "win.focus", "owner": "Window", "members": ["focus"], "source": "dom/webidl/Window.webidl"},
     {"module": "LimaFocusGuard.sys.mjs", "target": "win.getAttention", "owner": "Window", "members": ["getAttention"], "source": "dom/webidl/Window.webidl"},
     {"module": "LimaFocusGuard.sys.mjs", "target": "win.getAttentionWithCycleCount", "owner": "Window", "members": ["getAttentionWithCycleCount"], "source": "dom/webidl/Window.webidl"},
+    {"module": "LimaZenAdapter.sys.mjs", "target": "glance.fullyOpenGlance", "owner": "gZenGlanceManager", "members": ["fullyOpenGlance"], "source": "zen/glance/ZenGlanceManager.mjs"},
     {"module": "LimaGlanceLinks.sys.mjs", "target": "glance.shouldOpenTabInGlance", "owner": "gZenGlanceManager", "members": ["shouldOpenTabInGlance"], "source": "zen/glance/ZenGlanceManager.mjs"},
     {"module": "LimaGlanceLinks.sys.mjs", "target": "splitter.splitLink", "owner": "gZenViewSplitter", "members": ["splitLink"], "source": "zen/split-view/ZenViewSplitter.mjs"},
     {"module": "LimaInstantRestore.sys.mjs", "target": "gBrowser.discardBrowser", "owner": "gBrowser", "members": ["discardBrowser"], "source": "browser/components/tabbrowser/Tabbrowser.sys.mjs"},
