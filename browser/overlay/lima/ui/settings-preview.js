@@ -39,7 +39,7 @@ export function appearancePreview() {
   const frame = el("div", { class: "appearance-preview", "aria-hidden": "true" },
     el("div", { class: "pv-sidebar" },
       el("div", { class: "pv-lights" }, el("i"), el("i"), el("i")),
-      el("div", { class: "pv-search" }, icon("search"), el("span", { text: "Search or enter address" })),
+      el("div", { class: "pv-search" }, icon("search"), el("span", { text: "Search, enter an address or run a command" })),
       el("div", { class: "pv-essentials" }, ["github", "calendar", "inbox"].map(glyph => el("span", {}, icon(glyph)))),
       el("div", { class: "pv-folder" }, icon("folder"), el("span", { text: "Work" })),
       el("div", { class: "pv-folder-tabs" }, FOLDER.map(item => tab(item, true))),

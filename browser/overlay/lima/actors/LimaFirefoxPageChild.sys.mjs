@@ -129,7 +129,7 @@ export class LimaFirefoxPageChild extends JSWindowActorChild {
       info.title ? this.el("h1", { text: info.title }) : null,
       info.body ? this.el("p", { class: "lima-page-body", text: info.body }) : null,
       info.start ? this.el("button", { type: "button", class: "lima-page-search", id: "lima-page-search",
-        onclick: () => this.sendAsyncMessage("search") }, this.el("span", { text: "Search or type an address" }), this.el("kbd", { text: "⌘T" })) : null);
+        onclick: () => this.sendAsyncMessage("search") }, this.el("span", { text: "Search, enter an address or run a command" }), this.el("kbd", { text: "⌘T" })) : null);
     const body = doc.body;
     if (info.start) {
       // The new-tab and private pages: Lima's start, over Firefox's own (kept, hidden).
