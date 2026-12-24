@@ -157,7 +157,7 @@ struct RecipeView: View {
                         if !step.timers.isEmpty {
                             FlowRow(spacing: 8) {
                                 ForEach(step.timers, id: \.self) { timer in
-                                    TimerChip(timer: timer, recipe: model.id, recipeTitle: facts.title, step: step.index)
+                                    TimerChip(timer: timer, recipe: model.id, recipeTitle: facts.title, step: step.index, index: timer.index)
                                 }
                             }
                         }
@@ -333,27 +333,31 @@ struct StepMark: View {
     }
 }
 
-/// A step's time: tap to start a timer, tap again to stop it.
+/// A step's time: tap to start a timer, tap again to pause or resume it. Hold for
+/// five more minutes or Reset. A timer started on a Mac shows on its step here.
 struct TimerChip: View {
     let timer: RecipeFacts.Timer
     let recipe: String
     let recipeTitle: String
     let step: Int
+    /// The timer's place in its step: with the recipe and step, its id on every device.
+    let index: Int
     var large = false
     private let timers = CookTimers.shared
 
     var body: some View {
-        let running = timers.timer(recipe: recipe, step: step, seconds: timer.seconds)
+        let current = timers.timer(recipe: recipe, step: step, index: index)
         Button {
-            if let running { timers.cancel(running.id) } else {
-                timers.start(label: timer.label, recipe: recipe, recipeTitle: recipeTitle, step: step, seconds: timer.seconds)
+            if let current { timers.toggle(current.sid) } else {
+                timers.start(label: timer.label, recipe: recipe, recipeTitle: recipeTitle, step: step, index: index, seconds: timer.seconds)
             }
         } label: {
             TimelineView(.periodic(from: .now, by: 1)) { context in
+                let status = current?.status(at: context.date)
                 HStack(spacing: 6) {
-                    Image(systemName: running?.finished(at: context.date) == true ? "bell.fill" : "timer")
-                    if let running {
-                        Text(running.finished(at: context.date) ? "Done" : CookTimers.clock(running.left(at: context.date)))
+                    Image(systemName: status == .done ? "bell.fill" : status == .paused ? "pause.fill" : "timer")
+                    if let current {
+                        Text(status == .done ? "Done" : CookTimers.clock(current.left(at: context.date)))
                             .monospacedDigit()
                     } else {
                         Text(timer.label)
@@ -362,12 +366,45 @@ struct TimerChip: View {
                 .font(large ? .title3.weight(.semibold) : .subheadline.weight(.medium))
                 .padding(.horizontal, large ? 18 : 12)
                 .padding(.vertical, large ? 12 : 7)
-                .foregroundStyle(running != nil ? Color(uiColor: .systemBackground) : .primary)
-                .background(running != nil ? AnyShapeStyle(Theme.accent) : AnyShapeStyle(.quaternary.opacity(0.7)), in: Capsule())
+                .foregroundStyle(status == .running || status == .done ? Color(uiColor: .systemBackground) : .primary)
+                .background(status == .running || status == .done ? AnyShapeStyle(Theme.accent)
+                            : status == .paused ? AnyShapeStyle(Theme.accent.opacity(0.18)) : AnyShapeStyle(.quaternary.opacity(0.7)), in: Capsule())
             }
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(running == nil ? "Start a \(timer.label) timer" : "Stop the \(timer.label) timer")
+        .contextMenu {
+            if let current { TimerActions(timer: current) }
+        }
+        .accessibilityLabel(label(current))
         .accessibilityHint(timer.typical ? "A typical time for this step; the recipe doesn't give one." : "")
+        .accessibilityActions {
+            if let current { TimerActions(timer: current) }
+        }
+    }
+
+    private func label(_ current: CookTimers.Timer?) -> String {
+        switch current?.status(at: Date()) {
+        case nil: "Start a \(timer.label) timer"
+        case .running: "Pause the \(timer.label) timer"
+        case .paused: "Resume the \(timer.label) timer"
+        default: "Put away the \(timer.label) timer"
+        }
+    }
+}
+
+/// Pause or Resume, Add 5 Minutes and Reset, for a timer's menu.
+struct TimerActions: View {
+    let timer: CookTimers.Timer
+    private let timers = CookTimers.shared
+
+    var body: some View {
+        let status = timer.status(at: Date())
+        if status == .running {
+            Button("Pause", systemImage: "pause") { timers.pause(timer.sid) }
+        } else if status == .paused {
+            Button("Resume", systemImage: "play") { timers.resume(timer.sid) }
+        }
+        Button("Add 5 Minutes", systemImage: "plus") { timers.addFive(timer.sid) }
+        Button("Reset", systemImage: "arrow.counterclockwise", role: .destructive) { timers.reset(timer.sid) }
     }
 }

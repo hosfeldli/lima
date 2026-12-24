@@ -6,6 +6,10 @@
 	objectVersion = 77;
 	objects = {
 
+/* Begin PBXBuildFile section */
+		A10000000000000000000041 /* LimaRelay in Frameworks */ = {isa = PBXBuildFile; productRef = A10000000000000000000042 /* LimaRelay */; };
+/* End PBXBuildFile section */
+
 /* Begin PBXFileReference section */
 		A10000000000000000000001 /* Lima.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Lima.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		A10000000000000000000021 /* LimaPhoneTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = LimaPhoneTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -19,7 +23,7 @@
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
-		A10000000000000000000003 /* Frameworks */ = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		A10000000000000000000003 /* Frameworks */ = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (A10000000000000000000041 /* LimaRelay in Frameworks */); runOnlyForDeploymentPostprocessing = 0; };
 		A10000000000000000000023 /* Frameworks */ = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
 		A10000000000000000000033 /* Frameworks */ = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
 /* End PBXFrameworksBuildPhase section */
@@ -44,6 +48,7 @@
 			dependencies = ();
 			fileSystemSynchronizedGroups = (A10000000000000000000002 /* LimaPhone */);
 			name = LimaPhone;
+			packageProductDependencies = (A10000000000000000000042 /* LimaRelay */);
 			productName = Lima;
 			productReference = A10000000000000000000001 /* Lima.app */;
 			productType = "com.apple.product-type.application";
@@ -101,6 +106,7 @@
 			knownRegions = (en, Base);
 			mainGroup = A10000000000000000000004;
 			minimizedProjectReferenceProxies = 1;
+			packageReferences = (A10000000000000000000040 /* XCLocalSwiftPackageReference "../native" */);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = A10000000000000000000005 /* Products */;
 			projectDirPath = "";
@@ -297,6 +303,14 @@
 			name = Release;
 		};
 /* End XCBuildConfiguration section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		A10000000000000000000040 /* XCLocalSwiftPackageReference "../native" */ = {isa = XCLocalSwiftPackageReference; relativePath = ../native; };
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		A10000000000000000000042 /* LimaRelay */ = {isa = XCSwiftPackageProductDependency; package = A10000000000000000000040 /* XCLocalSwiftPackageReference "../native" */; productName = LimaRelay; };
+/* End XCSwiftPackageProductDependency section */
 
 /* Begin XCConfigurationList section */
 		A1000000000000000000000A /* Build configuration list for PBXProject "LimaPhone" */ = {isa = XCConfigurationList; buildConfigurations = (A1000000000000000000000C /* Debug */, A1000000000000000000000D /* Release */); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };

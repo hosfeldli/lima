@@ -103,7 +103,7 @@ struct CookingView: View {
                 if !step.timers.isEmpty {
                     FlowRow {
                         ForEach(step.timers, id: \.self) { timer in
-                            TimerChip(timer: timer, recipe: model.id, recipeTitle: model.facts?.title ?? "", step: step.index, large: true)
+                            TimerChip(timer: timer, recipe: model.id, recipeTitle: model.facts?.title ?? "", step: step.index, index: timer.index, large: true)
                         }
                     }
                 }
@@ -134,18 +134,27 @@ struct CookingView: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 10) {
                         ForEach(mine) { timer in
-                            Button { timers.cancel(timer.id) } label: {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(timer.finished(at: context.date) ? "Done" : CookTimers.clock(timer.left(at: context.date)))
-                                        .font(.headline.monospacedDigit())
-                                    Text("Step \((model.facts?.cookingOrder.firstIndex { $0.index == timer.step } ?? 0) + 1) · \(timer.label)")
-                                        .font(.caption).foregroundStyle(.secondary)
+                            let status = timer.status(at: context.date)
+                            Menu {
+                                TimerActions(timer: timer)
+                            } label: {
+                                HStack(spacing: 8) {
+                                    if status == .paused { Image(systemName: "pause.fill").font(.caption) }
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(status == .done ? "Done" : CookTimers.clock(timer.left(at: context.date)))
+                                            .font(.headline.monospacedDigit())
+                                        Text("Step \((model.facts?.cookingOrder.firstIndex { $0.index == timer.step } ?? 0) + 1) · \(Self.plain(timer.label))")
+                                            .font(.caption).foregroundStyle(.secondary)
+                                    }
                                 }
                                 .padding(.horizontal, 14).padding(.vertical, 8)
-                                .background(.quaternary.opacity(0.6), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                .background(.quaternary.opacity(status == .paused ? 0.3 : 0.6), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            } primaryAction: {
+                                timers.toggle(timer.sid)
                             }
                             .buttonStyle(.plain)
-                            .accessibilityHint("Stops the timer")
+                            .accessibilityLabel("Step \((model.facts?.cookingOrder.firstIndex { $0.index == timer.step } ?? 0) + 1) timer, \(status == .done ? "done" : status == .paused ? "paused" : "running")")
+                            .accessibilityHint(status == .running ? "Pauses the timer; hold for more" : status == .paused ? "Resumes the timer; hold for more" : "Puts the timer away")
                         }
                     }
                     .padding(.horizontal, 24)
@@ -154,6 +163,11 @@ struct CookingView: View {
             .padding(.bottom, 8)
             .transition(.opacity)
         }
+    }
+
+    /// A Mac's timer label starts "Step 2, …"; the row says the step itself.
+    static func plain(_ label: String) -> String {
+        label.replacingOccurrences(of: #"^Step \d+, "#, with: "", options: .regularExpression)
     }
 
     private func controls(_ steps: [RecipeFacts.Step]) -> some View {

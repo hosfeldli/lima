@@ -130,7 +130,7 @@ actor NotebookSync {
     static let checkText = Data("Lima Notebook sync key check v1".utf8)
     static let recordLimit = 8_000_000
     /// Crockford's base32: no I, L, O or U, so a code reads back unambiguously.
-    static let alphabet = Array("0123456789ABCDEFGHJKMNPQRSTVWXYZ")
+    static let alphabet = RelayCode.alphabet
 
     private let store: EncryptedStore
     let folder: URL
@@ -248,19 +248,11 @@ actor NotebookSync {
         return format(out)
     }
 
-    static func format(_ code: String) -> String {
-        stride(from: 0, to: code.count, by: 5).map { start in
-            let from = code.index(code.startIndex, offsetBy: start)
-            return String(code[from..<code.index(from, offsetBy: min(5, code.count - start))])
-        }.joined(separator: "-")
-    }
+    static func format(_ code: String) -> String { RelayCode.format(code) }
 
     /// A typed code, read forgivingly (case, spaces, dashes, O for 0, I/L for 1).
     static func normalize(_ code: String) throws -> String {
-        let cleaned = code.uppercased().replacingOccurrences(of: "O", with: "0").replacingOccurrences(of: "I", with: "1")
-            .replacingOccurrences(of: "L", with: "1").filter { alphabet.contains($0) }
-        guard cleaned.count == 26 else { throw NotebookSyncError.badCode }
-        return cleaned
+        do { return try RelayCode.normalize(code) } catch { throw NotebookSyncError.badCode }
     }
 
     static func key(_ code: String) throws -> SymmetricKey {

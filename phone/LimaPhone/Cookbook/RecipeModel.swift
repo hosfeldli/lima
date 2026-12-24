@@ -16,6 +16,8 @@ struct RecipeFacts: Decodable, Equatable {
         var id: String { index.map { "i\($0)" } ?? "g\(group ?? "")" }
     }
     struct Timer: Decodable, Equatable, Hashable {
+        /// Its place in the step's own times, unfiltered: its sync id with the recipe and step.
+        var index: Int
         var seconds: Int
         var maxSeconds: Int?
         var label: String
