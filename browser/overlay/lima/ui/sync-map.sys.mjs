@@ -4,8 +4,11 @@
  *
  * Every Mac publishes one "macs" record: its name and its containers. Links
  * you draw are "links" records, shared by all your Macs, so every Mac draws
- * the same map: { a, b, on: true, cookies }, a and b node ids (mac id,
- * "container", the name).
+ * the same map: { a, b, on: true }, a and b node ids (mac id, "container",
+ * the name). A container's name and colour ride on its Mac's record, which
+ * is all a link needs; the container setup itself never syncs. A link from
+ * an older Lima that let the two share sign-ins links them, and that's all:
+ * sign-ins never sync.
  *
  * Only container to container, on two different Macs: that's the one kind
  * of link, so the map stays simple and nothing outside a container you
@@ -64,14 +67,14 @@ function cleanVersion(version) {
 }
 
 /** A link record between two containers. */
-export function linkRecord(a, b, { cookies = false } = {}) {
-  return { i: linkID(a, b), v: { a: String(a), b: String(b), on: true, ...(cookies ? { cookies: true } : {}) } };
+export function linkRecord(a, b) {
+  return { i: linkID(a, b), v: { a: String(a), b: String(b), on: true } };
 }
 
 /** The map from the records: { me, macs: [{ id, name, me, containers }], nodes, edges }.
  * `macs` and `links` are records ({ i, v }); tombstones (no v) are skipped,
  * and so is anything older Lima drew that isn't container to container.
- * Edges: { id, a, b, by: "drawn", cookies }. This Mac comes first, then the
+ * Edges: { id, a, b, by: "drawn" }. This Mac comes first, then the
  * others by name. */
 export function buildMap(macs, links, me, mine = null) {
   const byMac = new Map();
@@ -101,7 +104,7 @@ export function buildMap(macs, links, me, mine = null) {
     if (!a || !b || connectProblem(a, b)) continue;
     const id = linkID(a.id, b.id);
     if (edges.some(edge => edge.id === id)) continue;
-    edges.push({ id, a: a.id, b: b.id, by: "drawn", cookies: !!value.cookies });
+    edges.push({ id, a: a.id, b: b.id, by: "drawn" });
   }
   return { me, macs: list, nodes, edges };
 }
@@ -124,12 +127,12 @@ export function targetsFor(map, fromId) {
 }
 
 /** The records that link `a` and `b`. Returns { put, remove } (link ids). */
-export function planConnect(map, a, b, { cookies = false } = {}) {
+export function planConnect(map, a, b) {
   const problem = connectProblem(map.nodes.get(a), map.nodes.get(b));
   if (problem) throw new Error(problem);
   const id = linkID(a, b);
   if (map.edges.some(edge => edge.id === id)) return { put: [], remove: [] };
-  return { put: [linkRecord(a, b, { cookies })], remove: [] };
+  return { put: [linkRecord(a, b)], remove: [] };
 }
 
 /** The records that unlink an edge. */
@@ -157,7 +160,7 @@ function groups(map) {
 }
 
 /** Each of this Mac's linked containers' choices, by name: { mode: "map",
- * channel, cookies }. A container left out stays on this Mac. Two
+ * channel }. A container left out stays on this Mac. Two
  * containers on one Mac linked into one group would fight over its tabs:
  * only the first by name takes part. */
 export function containerPlan(map) {
@@ -175,9 +178,7 @@ export function containerPlan(map) {
     const channel = names.size === 1 && used.get(only) === 1 ? `c:${only}` : `c:${GROUP_PREFIX}${ids[0]}`;
     const mine = members.filter(node => node.mac === map.me).sort((x, y) => x.name.localeCompare(y.name));
     if (!mine.length) continue;
-    const node = mine[0];
-    const cookies = map.edges.some(edge => edge.cookies && (edge.a === node.id || edge.b === node.id));
-    choices[node.name] = { mode: "map", channel, cookies };
+    choices[mine[0].name] = { mode: "map", channel };
   }
   return { choices };
 }
@@ -207,22 +208,4 @@ export function suggestions(map) {
     }
   }
   return out;
-}
-
-/** Ready-made choices for What syncs: which kinds each turns on. */
-export const SYNC_PRESETS = Object.freeze([
-  { id: "everything", title: "Everything", detail: "All of it except sign-ins, which you turn on yourself.",
-    kinds: ["notebook", "settings", "learning", "containers", "cookbook", "containerTabs"] },
-  { id: "containers", title: "Just my containers", detail: "The containers you link, and their setup.",
-    kinds: ["containers", "containerTabs"] },
-  { id: "notes", title: "Just my notes and recipes", detail: "The Notebook and the Cookbook.",
-    kinds: ["notebook", "cookbook"] },
-]);
-
-/** Which preset the switches match, or "custom". `on` maps kind → bool. */
-export function presetOf(on, kinds) {
-  for (const preset of SYNC_PRESETS) {
-    if (kinds.filter(kind => kind !== "cookies").every(kind => !!on[kind] === preset.kinds.includes(kind))) return preset.id;
-  }
-  return "custom";
 }

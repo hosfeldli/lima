@@ -10,7 +10,7 @@ import LimaStorage
 /// the order of its parts). Only Lima's pages read and write it; nothing
 /// leaves this Mac except as a sealed sync record between your own Macs
 /// (RecordSync, kind "cookbook"), which the runtime publishes and applies
-/// itself, as it does learned habits. ui/cookbook.sys.mjs has the format.
+/// itself. ui/cookbook.sys.mjs has the format.
 struct Cookbook: Sendable {
     static let collection = "cookbook"
     /// One recipe, its photo included.

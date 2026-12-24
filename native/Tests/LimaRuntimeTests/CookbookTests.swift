@@ -82,8 +82,7 @@ private func recipe(_ id: String, _ title: String, secret: String = "") -> JSONV
     #expect(try await a.sync.publish(kind: "cookbook", items: try await bookA.syncRecords()) == 1)
     let (changes, token) = try await b.sync.pull()
     #expect(changes.map(\.k) == ["cookbook"])
-    _ = try await b.sync.acknowledge(token, learning: nil, cookbook: bookB)
-    #expect(await b.sync.cookbookAdopted == 1)
+    #expect(try await b.sync.acknowledge(token, cookbook: bookB) == 1)
     #expect(try await bookB.get("pie")?["title"]?.stringValue == "Sour cherry pie")
     // What B just took in isn't sent back.
     #expect(try await b.sync.publish(kind: "cookbook", items: try await bookB.syncRecords()) == 0)
@@ -93,7 +92,7 @@ private func recipe(_ id: String, _ title: String, secret: String = "") -> JSONV
     #expect(try await b.sync.publish(kind: "cookbook", items: try await bookB.syncRecords()) == 1)
     let (gone, again) = try await a.sync.pull()
     #expect(gone.first?.v == nil)
-    _ = try await a.sync.acknowledge(again, learning: nil, cookbook: bookA)
+    _ = try await a.sync.acknowledge(again, cookbook: bookA)
     #expect(try await bookA.get("pie") == nil)
     #expect(try await a.sync.publish(kind: "cookbook", items: try await bookA.syncRecords()) == 0)
 
@@ -102,6 +101,6 @@ private func recipe(_ id: String, _ title: String, secret: String = "") -> JSONV
     _ = try await a.sync.publish(kind: "cookbook", items: try await bookA.syncRecords())
     try await b.sync.setKind("cookbook", on: false)
     let (_, off) = try await b.sync.pull()
-    _ = try await b.sync.acknowledge(off, learning: nil, cookbook: bookB)
+    _ = try await b.sync.acknowledge(off, cookbook: bookB)
     #expect(try await bookB.get("bread") == nil)
 }

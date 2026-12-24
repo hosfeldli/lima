@@ -1,8 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import * as syncMap from "../overlay/lima/ui/sync-map.sys.mjs";
 import { buildMap, connectProblem, containerPlan, GROUP_PREFIX, linkID, linkRecord, linksText, macRecord, nodeID, planConnect,
-  planDisconnect, presetOf, suggestions, SYNC_PRESETS, targetsFor } from "../overlay/lima/ui/sync-map.sys.mjs";
-import { containerChannel, normalizeContainerChoice, SYNC_KINDS } from "../overlay/lima/ui/sync-kinds.sys.mjs";
+  planDisconnect, suggestions, targetsFor } from "../overlay/lima/ui/sync-map.sys.mjs";
+import { containerChannel, normalizeContainerChoice } from "../overlay/lima/ui/sync-kinds.sys.mjs";
 
 const studio = macRecord("studio", { name: "Studio", containers: [{ name: "Work", color: "blue" }, { name: "Bank" }] });
 const air = macRecord("air", { name: "Air", containers: [{ name: "Work" }, { name: "Clients" }, { name: "Money" }] });
@@ -44,17 +45,16 @@ test("only a container links, to a container on another Mac", () => {
 
 test("containers stay on their Mac until you link them; a link makes one channel on both", () => {
   assert.deepEqual(containerPlan(buildMap([air], [], "studio", studio.v)).choices, {});
-  const same = linkRecord(id("studio", "Work"), id("air", "Work"), { cookies: true });
+  const same = linkRecord(id("studio", "Work"), id("air", "Work"));
   const here = containerPlan(buildMap([air], [same], "studio", studio.v));
   const there = containerPlan(buildMap([studio], [same], "air", air.v));
-  assert.deepEqual(here.choices, { Work: { mode: "map", channel: "c:work", cookies: true } });
+  assert.deepEqual(here.choices, { Work: { mode: "map", channel: "c:work" } });
   assert.deepEqual(there.choices.Work, here.choices.Work);
   const other = linkRecord(id("studio", "Bank"), id("air", "Money"));
   const a = containerPlan(buildMap([air], [other], "studio", studio.v)).choices.Bank;
   const b = containerPlan(buildMap([studio], [other], "air", air.v)).choices.Money;
   assert.equal(a.channel, b.channel);
   assert.ok(a.channel.startsWith(`c:${GROUP_PREFIX}`), "different names: the group's own channel");
-  assert.equal(a.cookies, false);
 });
 
 test("three Macs in one group share one channel, and a name two groups share keeps them apart", () => {
@@ -74,11 +74,14 @@ test("two containers on one Mac in one group: only the first takes part, so they
   assert.deepEqual(Object.keys(plan.choices), ["Clients"]);
 });
 
-test("unlinking deletes the link's record; a link can share sign-ins", () => {
-  const link = linkRecord(id("studio", "Work"), id("air", "Work"), { cookies: true });
-  const map = buildMap([air], [link], "studio", studio.v);
+test("unlinking deletes the link's record; a link never shares sign-ins", () => {
+  assert.deepEqual(linkRecord(id("studio", "Work"), id("air", "Work"), { cookies: true }).v, { a: id("studio", "Work"), b: id("air", "Work"), on: true });
+  // A link an older Lima made to share sign-ins only links the two.
+  const old = { i: linkID(id("studio", "Work"), id("air", "Work")), v: { a: id("studio", "Work"), b: id("air", "Work"), on: true, cookies: true } };
+  const map = buildMap([air], [old], "studio", studio.v);
   const edge = map.edges[0];
-  assert.equal(edge.cookies, true);
+  assert.equal("cookies" in edge, false);
+  assert.deepEqual(containerPlan(map).choices.Work, { mode: "map", channel: "c:work" });
   assert.deepEqual(planDisconnect(map, edge.id), { put: [], remove: [edge.id] });
   assert.deepEqual(planDisconnect(map, "nothing"), { put: [], remove: [] });
   assert.deepEqual(planConnect(map, id("studio", "Work"), id("air", "Work")), { put: [], remove: [] }, "already linked");
@@ -91,7 +94,7 @@ test("a link to a container no longer there is left off the map", () => {
 });
 
 test("only map choices on a container channel count; older choices are off until you link", () => {
-  assert.deepEqual(normalizeContainerChoice({ mode: "map", channel: "c:work", cookies: true }), { mode: "map", channel: "c:work", cookies: true });
+  assert.deepEqual(normalizeContainerChoice({ mode: "map", channel: "c:work", cookies: true }), { mode: "map", channel: "c:work" }, "an older Lima's sign-ins choice is dropped");
   for (const choice of [{ mode: "map", channel: "main" }, { mode: "map", channel: "evil" }, { mode: "same" }, { mode: "other", target: "Work" },
     { mode: "main" }, null, undefined]) {
     assert.equal(normalizeContainerChoice(choice).mode, "off", JSON.stringify(choice));
@@ -99,18 +102,13 @@ test("only map choices on a container channel count; older choices are off until
   }
 });
 
-test("words for links, one-click suggestions and the presets", () => {
+test("words for links and one-click suggestions; no preset switches everything on", () => {
   const map = buildMap([air], [linkRecord(id("studio", "Bank"), id("air", "Money"))], "studio", studio.v);
   assert.equal(linksText(map, id("studio", "Bank")), "Money on Air");
   assert.equal(linksText(map, id("studio", "Work")), "Only on this Mac");
   assert.deepEqual(suggestions(map).map(item => [item.name, item.mac]), [["Work", "Air"]]);
-  const kinds = SYNC_KINDS.map(kind => kind.id);
-  for (const preset of SYNC_PRESETS) {
-    assert.ok(preset.kinds.every(kind => kinds.includes(kind)), preset.id);
-    assert.ok(!preset.kinds.includes("cookies"), "sign-ins are never part of a preset");
-    assert.equal(presetOf(Object.fromEntries(kinds.map(kind => [kind, preset.kinds.includes(kind)])), kinds), preset.id);
-  }
-  assert.equal(presetOf({ notebook: true }, kinds), "custom");
+  assert.equal(syncMap.SYNC_PRESETS, undefined, "there is no Everything preset, nor any other");
+  assert.equal(syncMap.presetOf, undefined);
 });
 
 test("a Mac's record carries what it syncs and its Lima, and the map keeps them", async () => {

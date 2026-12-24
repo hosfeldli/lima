@@ -6,7 +6,9 @@ syncing through Lima's relay (services/sync-relay/relay.py, on a free local
 port), one after the other:
 
   1. Mac A opens Sync from ⌘K. It walks through setup: Turn On Sync shows
-     a code and What syncs; Everything turns every kind on but sign-ins.
+     a code and What syncs, which has exactly three switches (Notebook,
+     Cookbook, live pages in linked containers) and no preset: nothing
+     switches everything on. Turning the Notebook on turns it on.
      The map has this Mac's column (only its containers, Bank and Work: no
      Spaces) and a column waiting for the other Mac, with the code. A's
      Bank has a folder with a tab in it.
@@ -100,16 +102,17 @@ q(view, ".sync-turn-on").click();
 await until(() => q(view, ".sync-board"), 20000);
 await idle(view);
 const sheetOpen = !!q(view, ".sync-sheet");
-q(view, '.sync-preset[data-preset="everything"]').click();
-await idle(view);
-await until(() => q(view, '.sync-preset[data-preset="everything"]')?.getAttribute("aria-checked") === "true", 15000);
+const presets = qa(view, ".sync-preset, .sync-presets").length;
+const notebook = q(view, '.sync-kind input[data-kind="notebook"]');
+if (notebook && !notebook.checked) { notebook.click(); await idle(view); }
+await until(() => q(view, '.sync-kind input[data-kind="notebook"]')?.checked, 15000);
 const kinds = Object.fromEntries(qa(view, ".sync-kind input[data-kind]").map(input => [input.dataset.kind, input.checked]));
 Object.assign(shots, shot(view, "what-syncs"));
 const status = await call("sync.status");
 const me = status.mac;
 const column = q(view, `.sync-mac[data-mac="${me}"]`);
 const result = {
-  setup, sheetOpen, kinds, mac: me, code: status.code, shots,
+  setup, sheetOpen, presets, kinds, mac: me, code: status.code, shots, runtimeKinds: Object.keys(status.kinds ?? {}).sort(),
   columns: qa(view, ".sync-mac").length,
   waitingCode: q(view, ".sync-mac-waiting code")?.textContent ?? "",
   spaces: column.querySelectorAll('.sync-node[data-type="space"], .sync-main').length,
@@ -227,8 +230,10 @@ def main(app):
                 raise RuntimeError(f"Mac A: {a}")
             check(a["setup"] == {"turnOn": True, "join": True}, f"Sync starts with setup: {a['setup']}")
             check(a["sheetOpen"], "after Turn On Sync, What syncs opens")
-            check(all(on for kind, on in a["kinds"].items() if kind != "cookies") and not a["kinds"].get("cookies"),
-                  f"Everything turns every kind on but sign-ins: {a['kinds']}")
+            check(a["kinds"] == {"notebook": True, "cookbook": True, "containerTabs": True},
+                  f"What syncs has exactly the Notebook, the Cookbook and linked containers' live pages: {a['kinds']}")
+            check(a["presets"] == 0, f"no preset, so nothing switches everything on: {a['presets']}")
+            check(a["runtimeKinds"] == ["containerTabs", "cookbook", "links", "macs"], f"the runtime knows only those kinds and the map's: {a['runtimeKinds']}")
             check(a["columns"] == 2 and a["waitingCode"] == a["code"], f"the map waits for the other Mac with the code: {a['columns']} {a['waitingCode']!r}")
             check(a["spaces"] == 0, "no Spaces on the map")
             check(sorted(a["containers"]) == ["Bank", "Work"], f"this Mac's containers: {a['containers']}")
@@ -275,7 +280,7 @@ def main(app):
             relay.terminate()
     if problems:
         raise SystemExit("sync map:\n  " + "\n  ".join(problems))
-    print("sync map: setup, What syncs presets, both Macs on one map with only containers, container links drawn from the panel and by "
+    print("sync map: setup, What syncs with its three switches and no preset, both Macs on one map with only containers, container links drawn from the panel and by "
           "dragging, cut and redrawn, and a linked container's folder synced through the relay")
 
 
