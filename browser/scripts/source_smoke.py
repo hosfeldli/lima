@@ -16,6 +16,23 @@ import threading
 import time
 
 
+
+# LIMA_TEST_VISIBLE=1 shows the test browser's windows on screen instead of running headless,
+# so you can watch a test. CI and release runs leave it unset.
+VISIBLE = os.environ.get("LIMA_TEST_VISIBLE") == "1"
+
+
+def headless_env(environment):
+    """The test browser's environment, without MOZ_HEADLESS when the run is visible."""
+    if VISIBLE:
+        environment.pop("MOZ_HEADLESS", None)
+    return environment
+
+
+def headless_args():
+    return [] if VISIBLE else ["-headless"]
+
+
 def read_packet(stream):
     prefix = bytearray()
     while byte := stream.read(1):
@@ -1458,9 +1475,10 @@ def main(app, verify=verify_browser):
         environment = dict(os.environ, MOZ_HEADLESS="1", MOZ_REMOTE_ALLOW_SYSTEM_ACCESS="1",
                            LIMA_DATA_DIR=str(root / "runtime"), LIMA_KEY_FILE=str(key),
                            LIMA_WORKSPACES_ROOT=str(root / "workspaces"), LIMA_TRACE_EXIT="1")
+        headless_env(environment)
         with (root / "browser.log").open("w+b") as log:
             process = subprocess.Popen([app / "Contents/MacOS/lima", "-profile", profile, "-no-remote",
-                                        "-headless", "--marionette"], env=environment, stdout=log, stderr=log)
+                                        *headless_args(), "--marionette"], env=environment, stdout=log, stderr=log)
             try:
                 for _ in range(120):
                     if process.poll() is not None:
