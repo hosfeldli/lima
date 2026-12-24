@@ -17,7 +17,9 @@ final class ContentBlocker {
         let lists: [Entry]
     }
 
-    private var loading: Task<[WKContentRuleList], Never>?
+    private var loading: Task<Void, Never>?
+    private var compiled: [WKContentRuleList]?
+    private let waiting = NSHashTable<WKUserContentController>.weakObjects()
 
     nonisolated static var folder: URL? { Bundle.main.resourceURL?.appendingPathComponent("ContentRules", isDirectory: true) }
 
@@ -27,13 +29,23 @@ final class ContentBlocker {
         return try? JSONDecoder().decode(Manifest.self, from: data)
     }
 
-    /// The compiled lists. The first call after an install or update compiles them
-    /// (a few seconds); after that WebKit's store hands them back at once.
-    func ruleLists() async -> [WKContentRuleList] {
-        if let loading { return await loading.value }
-        let task = Task { await Self.load() }
-        loading = task
-        return await task.value
+    /// Adds the lists to `controller`. Once compiled, WebKit's store hands them
+    /// back at once. The first time after an install or update they take a few
+    /// seconds to compile: the page doesn't wait for that, and the lists join its
+    /// web view as soon as they're ready.
+    func add(to controller: WKUserContentController) async {
+        if let compiled { compiled.forEach(controller.add); return }
+        waiting.add(controller)
+        if loading == nil {
+            loading = Task {
+                let lists = await Self.load()
+                compiled = lists
+                for waiter in waiting.allObjects { lists.forEach(waiter.add) }
+                waiting.removeAllObjects()
+            }
+        }
+        // Lists already in the store come back in a moment; wait that long.
+        for _ in 0..<15 where compiled == nil { try? await Task.sleep(for: .milliseconds(50)) }
     }
 
     private static func load() async -> [WKContentRuleList] {
@@ -73,7 +85,7 @@ final class ContentBlocker {
 struct AdBlocking: PageFeature {
     func install(into config: WKWebViewConfiguration) async {
         let controller = config.userContentController
-        for list in await ContentBlocker.shared.ruleLists() { controller.add(list) }
+        await ContentBlocker.shared.add(to: controller)
         if let source = Bundle.main.url(forResource: "blocked-count", withExtension: "js")
             .flatMap({ try? String(contentsOf: $0, encoding: .utf8) }) {
             controller.addUserScript(WKUserScript(source: source, injectionTime: .atDocumentStart,
