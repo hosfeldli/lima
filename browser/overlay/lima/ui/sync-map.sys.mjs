@@ -90,8 +90,10 @@ export function buildMap(macs, links, me, mine = null) {
     }).map(container => ({ id: nodeID(id, "container", container.name), mac: id, type: "container",
       name: clean(container.name), color: container.color ?? "" }));
     // `kinds` is null for a Mac on a Lima that didn't say (6.5.9 and earlier).
+    // `phone`: Lima for iPhone, which says `device: "iPhone"` in its record.
     return { id, name: clean(value.name) || "Mac", me: id === me, containers,
-      kinds: Array.isArray(value.kinds) ? cleanKinds(value.kinds) : null, version: cleanVersion(value.version) };
+      kinds: Array.isArray(value.kinds) ? cleanKinds(value.kinds) : null, version: cleanVersion(value.version),
+      phone: id !== me && value.device === "iPhone" };
   }).sort((x, y) => (y.me - x.me) || x.name.localeCompare(y.name) || x.id.localeCompare(y.id));
   const nodes = new Map();
   for (const mac of list) for (const node of mac.containers) nodes.set(node.id, node);

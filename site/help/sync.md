@@ -25,6 +25,15 @@ Your settings, what on-device learning learned, your containers' setup and your 
 
 Each Mac chooses for itself. A kind you switch off stops syncing to and from this Mac, and stays as it is on your other Macs. With three Macs, say, the Cookbook can sync between your kitchen iMac and your MacBook while your work Mac keeps it off. Under each switch Settings → Sync says which of your other Macs have it on.
 
+## Lima on iPhone
+Lima on iPhone pairs with the same code: in Lima on your iPhone, open Pages, then Settings → Sync, and type the code your Mac's Sync window shows under **Code for your other Macs**. Your Notebook and your Cookbook then sync with your Macs both ways, and nothing else does:
+- A note you edit on the iPhone and on a Mac at the same time keeps both edits.
+- A note you delete goes to Recently Deleted on your other devices too, and a recipe you delete leaves the Cookbook everywhere.
+- Locked notes stay on the device they were locked on.
+- A timer you start on a Mac's recipe shows on the same step on the iPhone.
+
+The iPhone has its own two switches, Notebook and Cookbook, in its Settings → Sync; each says which of your Macs have it on. Your Macs list the iPhone in Settings → Sync as **iPhone**. iOS doesn't keep Lima running while it's closed, so what changed on a Mac arrives the next time you open Lima on the iPhone.
+
 ## Your Macs
 Once another Mac has joined, Settings → Sync lists every Mac in your sync: its name, its version of Lima, what it syncs, how many containers it has, and whether Lima is open on it now or when it last changed something. A Mac on Lima 6.5.9 or earlier shows up without what it syncs until you update it.
 

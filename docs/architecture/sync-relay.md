@@ -2,6 +2,8 @@
 
 Sync between Macs (the Notebook, every record kind in `sync.md`, linked containers and their sign-ins, and tabs in use with Take Over) goes through one small server Lima runs, `services/sync-relay`, instead of iCloud Drive. The relay stores and forwards sealed bytes. It can't read any of them, and it can't tell whose they are.
 
+Lima for iPhone is one more device on the same group, by the same code: it keeps a `notebook` and a `records` log of its own (the Notebook and the Cookbook only) and a `timers` state, and listens only while it's in the foreground (`phone.md`). The relay can't tell it from a Mac.
+
 Liam's decisions (Dec 18): Lima's own small VM, not iCloud Drive and not Cloud Run (too costly for a connection that stays open); any Mac with the code pairs (Dec 20: the iCloud account check was dropped); the server is blind to the traffic.
 
 ## Pieces
@@ -11,6 +13,7 @@ Liam's decisions (Dec 18): Lima's own small VM, not iCloud Drive and not Cloud R
 | `relay.py` | `services/sync-relay/` | Python's standard library (`http.server`, `sqlite3`), as report-intake. Groups, per-Mac logs, live states, mailboxes, server-sent events, rate limits, size caps, retention |
 | `test_relay.py` | same | `python3 -m unittest services/sync-relay/test_relay.py`: auth, cursors, compaction, caps, rate limits, expiry, push, HTTP and SSE end to end |
 | `Caddyfile`, `lima-sync-relay.service`, `Dockerfile`, `deploy.sh` | same | TLS (Let's Encrypt) in front; a hardened systemd unit (DynamicUser, ProtectSystem=strict, no capabilities); a container alternative; the deploy script for one e2-micro VM. **Not run**: Liam deploys by hand |
+| `LimaRelay` (`Relay.swift`, `RelaySync.swift`) | shared by the Macs' runtime and Lima for iPhone | Credentials from the code, the pairing record, the transports, live sealing; the logs' keys, frames, record formats and merge, appending and reading logs |
 | `SyncRelay.swift` | runtime | Credentials from the code, the `RelayTransport` protocol, the HTTPS client, `MemoryRelay` (tests), the push connection, live state and messages |
 | `NotebookSync.swift`, `RecordSync.swift` | runtime | Unchanged records, sealing and merging; their logs now live on the relay |
 

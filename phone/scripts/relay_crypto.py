@@ -122,3 +122,28 @@ def seal_json(value, key):
 def open_json(data, key):
     plain = open_sealed(data, key)
     return None if plain is None else json.loads(plain)
+
+
+# The two logs' keys (LimaRelay RelaySyncKeys), apart from the relay's ids.
+
+def notebook_key(code):
+    return hkdf(normalize(code).encode(), b"notebook-sync", 32, salt=b"Lima Notebook Sync v1")
+
+
+def records_key(code):
+    return hkdf(normalize(code).encode(), b"lima-records", 32, salt=b"Lima Sync v1")
+
+
+def frame(sealed):
+    return struct.pack(">L", len(sealed)) + sealed
+
+
+def unframe(data):
+    out, position = [], 0
+    while position + 4 <= len(data):
+        length = struct.unpack(">L", data[position:position + 4])[0]
+        if length == 0 or position + 4 + length > len(data):
+            break
+        out.append(data[position + 4:position + 4 + length])
+        position += 4 + length
+    return out

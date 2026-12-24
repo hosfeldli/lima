@@ -47,7 +47,7 @@ let package = Package(
                                            "-Xlinker", Context.packageDirectory + "/Sources/LimaHost/Support/Info.plist"])]
         ),
         .testTarget(name: "LimaProtocolTests", dependencies: ["LimaProtocol"]),
-        .testTarget(name: "LimaRelayTests", dependencies: ["LimaRelay"]),
+        .testTarget(name: "LimaRelayTests", dependencies: ["LimaRelay", "LimaProtocol"]),
         .testTarget(name: "LimaAuthorizationTests", dependencies: ["LimaAuthorization"]),
         .testTarget(name: "LimaStorageTests", dependencies: ["LimaStorage"]),
         .testTarget(name: "LimaNotesTests", dependencies: ["LimaNotes", "LimaStorage"]),

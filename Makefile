@@ -211,10 +211,15 @@ phone-test:
 	  CODE_SIGNING_ALLOWED=NO test
 	node phone/scripts/recipe_bundle_check.mjs
 	python3 phone/scripts/timer_sync_e2e.py '$(PHONE_SIM)'
+	@if [ -d build/Lima.app ]; then python3 phone/scripts/notebook_sync_e2e.py '$(PHONE_SIM)' build/Lima.app; \
+	else echo "notebook_sync_e2e.py skipped: make browser first"; fi
 
-# Recipe timers between a "Mac" and the phone through a local relay, in the visible Simulator.
+# Sync between the Macs and the phone through a local relay, in the visible Simulator: recipe
+# timers with a "Mac" played in Python, then the Notebook and Cookbook with a real packaged
+# Lima (make browser first; LIMA_TEST_VISIBLE=1 shows it).
 phone-sync-test:
 	python3 phone/scripts/timer_sync_e2e.py '$(PHONE_SIM)'
+	python3 phone/scripts/notebook_sync_e2e.py '$(PHONE_SIM)' build/Lima.app
 
 # Opens the Simulator app on screen, so you can watch and use it.
 phone-run: phone

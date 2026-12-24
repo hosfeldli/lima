@@ -606,7 +606,7 @@ export const LimaSync = {
     const map = buildMap(macs, links, status.mac, mine);
     const me = map.macs.find(mac => mac.me);
     // Every Mac, with what it syncs, its version and when it last changed something.
-    const computers = map.macs.map(mac => ({ name: mac.name, me: mac.me, kinds: mac.kinds, version: mac.version,
+    const computers = map.macs.map(mac => ({ name: mac.name, me: mac.me, kinds: mac.kinds, version: mac.version, phone: mac.phone,
       containers: mac.containers.map(node => node.name), connected: details[mac.id]?.connected, last: details[mac.id]?.last ?? null }));
     return { paired: true, macs: map.macs.length - 1, computers, items: me.containers.map(node => ({
       name: node.name, type: node.type, text: linksText(map, node.id) })) };

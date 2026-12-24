@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import LimaRelay
 import Observation
@@ -7,8 +8,13 @@ import Observation
 /// device id are kept in Application Support/Lima/Sync/pairing.json with complete
 /// file protection; nothing goes in the Keychain or iCloud.
 ///
+/// What syncs: the Notebook (PhoneNotebookSync, the relay's "notebook" channel)
+/// and the Cookbook (PhoneRecordSync, "records"), each with its own switch here,
+/// and the Cookbook's recipe timers (CookTimers, "timers") with the Cookbook.
+/// Nothing else: never settings, learned habits, containers or sign-ins.
+///
 /// While Lima is in the foreground and paired, one server-sent-events connection
-/// tells the phone when a Mac's recipe timers change. iOS doesn't keep it open in
+/// tells the phone when a Mac changed something. iOS doesn't keep it open in
 /// the background, so what changed meanwhile is read when Lima is open again.
 @Observable
 @MainActor
@@ -41,6 +47,16 @@ final class PhoneSync {
     @ObservationIgnored private var listening: Task<Void, Never>?
     /// Called when a channel changed on the relay (by its name, "timers").
     @ObservationIgnored var onChange: [String: @MainActor () async -> Void] = [:]
+    /// Called once paired (to send everything here and read what's there) and
+    /// when sync is turned off here (to forget what was known of the others).
+    @ObservationIgnored var onPaired: [@MainActor () async -> Void] = []
+    @ObservationIgnored var onTurnedOff: [@MainActor () -> Void] = []
+    /// Called when a kind is switched on or off here.
+    @ObservationIgnored var onKind: [@MainActor (String, Bool) async -> Void] = []
+
+    /// The kinds this phone syncs and their switches: on unless turned off.
+    static let kinds = ["notebook", "cookbook"]
+    private(set) var kindSwitches: [String: Bool] = [:]
 
     init(root: URL, transport: RelayTransport? = nil) {
         self.root = root
@@ -48,7 +64,28 @@ final class PhoneSync {
         let saved = LocalFiles.read(root.appendingPathComponent("pairing.json"))
         code = saved?["code"].string
         device = saved?["device"].string ?? Self.newDevice()
+        for kind in Self.kinds { if let on = saved?["kinds"][kind].bool { kindSwitches[kind] = on } }
     }
+
+    func isOn(_ kind: String) -> Bool { paired && (kindSwitches[kind] ?? true) }
+    /// The switch as the Sync screen shows it, paired or not.
+    func switchedOn(_ kind: String) -> Bool { kindSwitches[kind] ?? true }
+
+    /// Turns a kind on or off for this phone only, as each Mac's own switches
+    /// are its own: off, the phone neither sends nor takes in that kind.
+    func setKind(_ kind: String, on: Bool) async {
+        guard Self.kinds.contains(kind), switchedOn(kind) != on else { return }
+        kindSwitches[kind] = on
+        try? save()
+        for change in onKind { await change(kind, on) }
+    }
+
+    /// The code's keys for the Notebook's and the records' logs.
+    var notebookKey: SymmetricKey? { code.flatMap { try? RelaySyncKeys.notebook($0) } }
+    var recordsKey: SymmetricKey? { code.flatMap { try? RelaySyncKeys.records($0) } }
+
+    /// Lima for iPhone's version, as the Macs' Sync settings show it.
+    static var version: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "" }
 
     var paired: Bool { code != nil }
     var credentials: RelayCredentials? { code.flatMap { try? RelayCredentials(code: $0) } }
@@ -83,26 +120,40 @@ final class PhoneSync {
         problem = nil
         try save()
         startListening()
+        for paired in onPaired { await paired() }
         for change in onChange.values { await change() }
     }
 
-    /// Forgets the code. The phone's timers leave the relay; your Macs keep theirs.
+    /// Forgets the code, as a Mac's Turn Off Sync does: the phone's logs and
+    /// timers leave the relay (the relay keeps the pairing while a Mac is on
+    /// it), and what it knew of your Macs leaves the phone. Your notes and
+    /// recipes here stay, and your Macs keep theirs.
     func turnOff() async {
         stopListening()
         if let credentials, let handle {
-            try? await transport.putState(credentials, channel: credentials.channel("timers"), device: handle, data: Data(), ttl: 10)
+            do { try await transport.forget(credentials, device: handle) } catch {
+                // Not reachable: at least the timers state lapses on its own.
+                try? await transport.putState(credentials, channel: credentials.channel("timers"), device: handle, data: Data(), ttl: 10)
+            }
         }
         code = nil
         problem = nil
         lastHeard = nil
         device = Self.newDevice()
         try? save()
+        for off in onTurnedOff { off() }
     }
 
     private func save() throws {
         var value: JSON = ["device": .string(device)]
         if let code { value["code"] = .string(code) }
+        if !kindSwitches.isEmpty { value["kinds"] = .object(kindSwitches.mapValues(JSON.bool)) }
         try LocalFiles.write(value, to: root.appendingPathComponent("pairing.json"))
+    }
+
+    /// Notes a problem reaching the relay for the Sync screen, or that it answered.
+    func report(_ error: Error?) {
+        if let error { problem = Self.describe(error) } else { problem = nil; lastHeard = Date() }
     }
 
     private static func newDevice() -> String {
@@ -122,6 +173,12 @@ final class PhoneSync {
             problem = Self.describe(error)
             throw error
         }
+    }
+
+    /// Takes this phone's state on `channel` off the relay.
+    func clear(_ channel: String) async throws {
+        guard let credentials, let handle else { return }
+        try await transport.putState(credentials, channel: credentials.channel(channel), device: handle, data: Data(), ttl: 10)
     }
 
     /// Every device's state on `channel` that opens with this pairing's key.

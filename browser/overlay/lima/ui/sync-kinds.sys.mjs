@@ -245,15 +245,16 @@ const ago = (time, now) => {
   return `${Math.round(hours / 24)} days ago`;
 };
 
-/** One Mac in Settings → Sync, in words: { name, state, detail }.
- * `mac` is from buildMap (name, me, kinds, version, containers);
+/** One Mac (or iPhone) in Settings → Sync, in words: { name, state, detail }.
+ * `mac` is from buildMap (name, me, kinds, version, containers, phone);
  * `detail` from the runtime ({ connected, last }). */
 export function macSummary(mac, detail = {}, now = Date.now()) {
   const name = mac.me ? `${mac.name} (this Mac)` : mac.name;
   const state = mac.me ? "Here" : detail.connected ? "Lima open now"
     : detail.last ? `Last change ${ago(detail.last, now)}` : "No changes yet";
   const parts = [];
-  if (mac.version) parts.push(`Lima ${mac.version}`);
+  if (mac.version) parts.push(mac.phone ? `Lima for iPhone ${mac.version}` : `Lima ${mac.version}`);
+  else if (mac.phone) parts.push("Lima for iPhone");
   if (Array.isArray(mac.kinds)) {
     const titles = SYNC_KINDS.filter(kind => mac.kinds.includes(kind.id)).map(kind => kind.title);
     parts.push(titles.length ? `Syncs ${listWords(titles)}` : "Nothing switched on");
