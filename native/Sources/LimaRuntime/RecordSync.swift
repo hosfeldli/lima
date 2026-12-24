@@ -34,20 +34,8 @@ import LimaStorage
 // never leave the runtime: it publishes and applies them itself.
 // docs/architecture/sync.md has the format.
 
-struct SyncItem: Codable, Equatable, Sendable {
-    var k: String
-    var i: String
-    var v: JSONValue?
-    var t: Double
-    var d: String
-    var l: Bool?
-
-    var isList: Bool { l == true }
-    var key: String { "\(k)\u{1F}\(i)" }
-
-    /// Whether `self` was written after `other`.
-    func newer(than other: SyncItem) -> Bool { t != other.t ? t > other.t : d > other.d }
-}
+/// A record (LimaRelay's RecordItem, which Lima for iPhone shares).
+typealias SyncItem = RecordItem
 
 struct RecordSyncSettings: Codable, Equatable, Sendable {
     var kinds: [String: Bool] = [:]
@@ -89,7 +77,7 @@ actor RecordSync {
     static let magic = Data("LIMAREC1".utf8)
     static let logSuffix = ".limarecords"
     static let compactAfter = 4_000_000
-    static let removedLimit = 500
+    static let removedLimit = RecordMerge.removedLimit
 
     private let store: EncryptedStore
     private let pairing: NotebookSync
@@ -115,8 +103,7 @@ actor RecordSync {
     // MARK: Keys and settings
 
     static func key(_ code: String) throws -> SymmetricKey {
-        HKDF<SHA256>.deriveKey(inputKeyMaterial: SymmetricKey(data: Data(try NotebookSync.normalize(code).utf8)),
-                               salt: Data("Lima Sync v1".utf8), info: Data("lima-records".utf8), outputByteCount: 32)
+        try RelaySyncKeys.records(try NotebookSync.normalize(code))
     }
 
     func settings() async throws -> RecordSyncSettings {
@@ -203,48 +190,13 @@ actor RecordSync {
         return out
     }
 
-    // MARK: Merging (per record)
+    // MARK: Merging (per record, LimaRelay's RecordMerge)
 
-    /// The record after `remote` meets `local`: last writer wins, tombstones
-    /// included; two lists merge.
-    static func merge(_ local: SyncItem?, _ remote: SyncItem) -> SyncItem {
-        guard let local else { return remote }
-        let (winner, loser) = remote.newer(than: local) ? (remote, local) : (local, remote)
-        guard winner.isList, loser.isList, let won = winner.v, let lost = loser.v else { return winner }
-        var merged = winner
-        merged.v = mergeLists(won, lost)
-        return merged
-    }
-
-    static func items(_ value: JSONValue?) -> [JSONValue] { value?["items"]?.arrayValue ?? [] }
-    static func removed(_ value: JSONValue?) -> [String] { (value?["removed"]?.arrayValue ?? []).compactMap(\.stringValue) }
-    static func itemKey(_ item: JSONValue) -> String? { item["key"]?.stringValue }
-
-    /// The newer list's items in its order, then the older list's items it
-    /// neither has nor removed. Items with a time `u` keep the newer copy.
-    static func mergeLists(_ newer: JSONValue, _ older: JSONValue) -> JSONValue {
-        let olderByKey = Dictionary(items(older).compactMap { item in itemKey(item).map { ($0, item) } }, uniquingKeysWith: { first, _ in first })
-        let gone = Set(removed(newer))
-        var keys = Set<String>()
-        var out: [JSONValue] = []
-        for item in items(newer) {
-            guard let key = itemKey(item), keys.insert(key).inserted else { continue }
-            if let other = olderByKey[key], let mine = item["u"]?.doubleValue, let theirs = other["u"]?.doubleValue, theirs > mine {
-                out.append(other)
-            } else {
-                out.append(item)
-            }
-        }
-        for item in items(older) {
-            guard let key = itemKey(item), !gone.contains(key), keys.insert(key).inserted else { continue }
-            out.append(item)
-        }
-        let allRemoved = (removed(newer) + removed(older)).filter { !keys.contains($0) }
-        var unique: [String] = []
-        var seen = Set<String>()
-        for key in allRemoved where seen.insert(key).inserted { unique.append(key) }
-        return .object(["items": .array(out), "removed": .array(unique.suffix(removedLimit).map { .string($0) })])
-    }
+    static func merge(_ local: SyncItem?, _ remote: SyncItem) -> SyncItem { RecordMerge.merge(local, remote) }
+    static func items(_ value: JSONValue?) -> [JSONValue] { RecordMerge.items(value) }
+    static func removed(_ value: JSONValue?) -> [String] { RecordMerge.removed(value) }
+    static func itemKey(_ item: JSONValue) -> String? { RecordMerge.itemKey(item) }
+    static func mergeLists(_ newer: JSONValue, _ older: JSONValue) -> JSONValue { RecordMerge.mergeLists(newer, older) }
 
     // MARK: Publishing
 
@@ -266,31 +218,7 @@ actor RecordSync {
         let (device, key, credentials) = try await active()
         let known = try await table(kind: kind)
         let time = now.timeIntervalSince1970 * 1000
-        var changed: [SyncItem] = []
-        var present = Set<String>()
-        for (id, value, list) in given {
-            var record = SyncItem(k: kind, i: id, v: value, t: time, d: device, l: list ? true : nil)
-            present.insert(record.key)
-            let old = known[record.key]
-            if list {
-                // The list as it is now, and what left it since it was last sent.
-                let nowKeys = Set(Self.items(value).compactMap(Self.itemKey))
-                let left = Self.items(old?.v).compactMap(Self.itemKey).filter { !nowKeys.contains($0) }
-                var removed: [String] = []
-                var seen = Set<String>()
-                for key in Self.removed(old?.v) + left where !nowKeys.contains(key) && seen.insert(key).inserted { removed.append(key) }
-                record.v = .object(["items": .array(Self.items(value)), "removed": .array(removed.suffix(Self.removedLimit).map { .string($0) })])
-                if let old, old.v != nil, Self.items(old.v) == Self.items(value) { continue }
-            } else if let old, old.v == value {
-                continue
-            }
-            if let old { record.t = max(time, old.t + 1) }
-            changed.append(record)
-        }
-        for (recordKey, old) in known where !present.contains(recordKey) && old.v != nil
-            && (scope.map { prefixes in prefixes.contains { old.i.hasPrefix($0) } } ?? true) {
-            changed.append(SyncItem(k: kind, i: old.i, v: nil, t: max(time, old.t + 1), d: device, l: old.l))
-        }
+        let changed = RecordMerge.changes(kind: kind, given: given, known: known, scope: scope, time: time, device: device)
         guard !changed.isEmpty else { return 0 }
         try await append(changed, device: device, key: key, credentials: credentials, epoch: started)
         guard epoch == started else { throw NotebookSyncError.off }

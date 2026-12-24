@@ -143,49 +143,17 @@ actor SyncRelay {
         network = nil
     }
 
-    static let batchBytes = 8_000_000
-
     /// Appends framed records to this Mac's log on `channel`, in batches the
     /// relay takes (8 MB). The first batch of a new generation replaces the
-    /// log. Returns the bytes sent.
+    /// log. Returns the bytes sent. (LimaRelay's, which the phone shares.)
     nonisolated func appendFrames(_ credentials: RelayCredentials, channel: String, device: String, generation: String, frames: [Data]) async throws -> Int {
-        var batch = Data(), sent = 0
-        let handle = credentials.handle(device), id = credentials.channel(channel)
-        for frame in frames {
-            if !batch.isEmpty, batch.count + frame.count > Self.batchBytes {
-                try await transport.append(credentials, channel: id, device: handle, generation: generation, frames: batch)
-                sent += batch.count
-                batch = Data()
-            }
-            batch += frame
-        }
-        if !batch.isEmpty {
-            try await transport.append(credentials, channel: id, device: handle, generation: generation, frames: batch)
-            sent += batch.count
-        }
-        return sent
+        try await transport.appendFrames(credentials, channel: channel, device: device, generation: generation, frames: frames)
     }
 
     /// Every other Mac's new batches on `channel`, reading until the relay
     /// has no more, one stream per Mac.
     nonisolated func readAll(_ credentials: RelayCredentials, channel: String, cursors: [String: String]) async throws -> [RelayStream] {
-        var after = cursors.compactMapValues(RelayCursor.init)
-        var out: [String: RelayStream] = [:]
-        for _ in 0..<64 {
-            let (streams, more) = try await transport.read(credentials, channel: credentials.channel(channel), after: after)
-            for stream in streams {
-                if var known = out[stream.device], known.generation == stream.generation {
-                    known.frames += stream.frames
-                    known.next = stream.next
-                    out[stream.device] = known
-                } else {
-                    out[stream.device] = stream
-                }
-                after[stream.device] = RelayCursor(generation: stream.generation, next: stream.next)
-            }
-            if !more { break }
-        }
-        return out.values.sorted { $0.device < $1.device }
+        try await transport.readAll(credentials, channel: channel, cursors: cursors)
     }
 
     // MARK: Live state and messages (open tabs, Take Over)

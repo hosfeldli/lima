@@ -52,20 +52,9 @@ struct NoteCRDTJournal: Codable, Equatable, Sendable {
     }
 }
 
-/// One record in a sync log, before sealing.
-struct SyncRecord: Codable, Equatable, Sendable {
-    /// The note.
-    var n: String
-    /// A Yjs update (base64).
-    var u: String
-    /// The note's title, for a note this Mac doesn't have yet.
-    var t: String?
-    /// The title was given by hand (a rename that your other Macs take).
-    var s: Bool? = nil
-    /// When, and which Mac.
-    var a: Double
-    var d: String
-}
+/// One record in a sync log, before sealing (LimaRelay's NoteSyncRecord,
+/// which Lima for iPhone shares).
+typealias SyncRecord = NoteSyncRecord
 
 struct NotebookSyncSettings: Codable, Equatable, Sendable {
     var enabled = false
@@ -128,7 +117,7 @@ actor NotebookSync {
     static let journalCollection = "noteCRDT"
     static let magic = Data("LIMASYN1".utf8)
     static let checkText = Data("Lima Notebook sync key check v1".utf8)
-    static let recordLimit = 8_000_000
+    static let recordLimit = RelayFrames.recordLimit
     /// Crockford's base32: no I, L, O or U, so a code reads back unambiguously.
     static let alphabet = RelayCode.alphabet
 
@@ -255,13 +244,10 @@ actor NotebookSync {
         do { return try RelayCode.normalize(code) } catch { throw NotebookSyncError.badCode }
     }
 
-    static func key(_ code: String) throws -> SymmetricKey {
-        HKDF<SHA256>.deriveKey(inputKeyMaterial: SymmetricKey(data: Data(try normalize(code).utf8)),
-                               salt: Data("Lima Notebook Sync v1".utf8), info: Data("notebook-sync".utf8), outputByteCount: 32)
-    }
+    static func key(_ code: String) throws -> SymmetricKey { try RelaySyncKeys.notebook(try normalize(code)) }
 
-    static func seal(_ data: Data, _ key: SymmetricKey) throws -> Data { try ChaChaPoly.seal(data, using: key).combined }
-    static func open(_ data: Data, _ key: SymmetricKey) throws -> Data { try ChaChaPoly.open(ChaChaPoly.SealedBox(combined: data), using: key) }
+    static func seal(_ data: Data, _ key: SymmetricKey) throws -> Data { try RelaySyncKeys.seal(data, key) }
+    static func open(_ data: Data, _ key: SymmetricKey) throws -> Data { try RelaySyncKeys.open(data, key) }
 
     // MARK: Pairing, through Lima's relay
 
@@ -457,10 +443,7 @@ actor NotebookSync {
     static func header(generation: String) -> Data { magic + Data(generation.utf8.prefix(36)) + Data(repeating: 0x20, count: 36 - min(36, generation.utf8.count)) }
     static let headerSize = 8 + 36
 
-    static func frame(_ sealed: Data) -> Data {
-        var length = UInt32(sealed.count).bigEndian
-        return Data(bytes: &length, count: 4) + sealed
-    }
+    static func frame(_ sealed: Data) -> Data { RelayFrames.frame(sealed) }
 
     /// Complete records from `offset` on (a log iCloud is still syncing may
     /// end part-way through one), and where the next one starts.
@@ -470,16 +453,7 @@ actor NotebookSync {
 
     /// Length-prefixed records from `position` on, without a header (the
     /// relay's batches), and where the next one starts.
-    static func unframe(_ data: Data, from start: Int = 0) -> (records: [Data], next: Int) {
-        var position = start, out: [Data] = []
-        while position + 4 <= data.count {
-            let length = data[data.startIndex + position..<data.startIndex + position + 4].reduce(0) { $0 << 8 | Int($1) }
-            guard length > 0, length <= recordLimit * 2, position + 4 + length <= data.count else { break }
-            out.append(data[data.startIndex + position + 4..<data.startIndex + position + 4 + length])
-            position += 4 + length
-        }
-        return (out, position)
-    }
+    static func unframe(_ data: Data, from start: Int = 0) -> (records: [Data], next: Int) { RelayFrames.unframe(data, from: start) }
 
     private func sealFrames(_ records: [SyncRecord], device: String, key: SymmetricKey) throws -> [Data] {
         try records.map { record in
@@ -642,13 +616,15 @@ extension Runtime {
         @Sendable func records(_ params: JSONValue?) throws -> [SyncRecord] {
             try (params?["records"]?.arrayValue ?? []).map { item in
                 guard let note = item["n"]?.stringValue, let update = item["u"]?.stringValue else { throw BridgeError(.badRequest, "A record needs n and u.") }
+                // `x`: the note went to Recently Deleted then (ms), or 0, it came back.
+                let trashed = item["x"]?.doubleValue.flatMap { $0.isFinite && $0 >= 0 ? $0 : nil }
                 return SyncRecord(n: note, u: update, t: item["t"]?.stringValue.map { String($0.prefix(300)) },
-                                  s: item["s"]?.boolValue == true ? true : nil, a: Note.now(), d: "")
+                                  s: item["s"]?.boolValue == true ? true : nil, x: trashed, a: Note.now(), d: "")
             }
         }
         @Sendable func encode(_ records: [SyncRecord]) -> JSONValue {
             .array(records.map { .object(["n": .string($0.n), "u": .string($0.u), "t": $0.t.map { .string($0) } ?? .null, "s": .bool($0.s == true),
-                                          "a": .number($0.a), "d": .string($0.d)]) })
+                                          "x": $0.x.map { .number($0) } ?? .null, "a": .number($0.a), "d": .string($0.d)]) })
         }
 
         // The journal: locked notes keep none (their text never leaves the lock).
