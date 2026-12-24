@@ -29,11 +29,11 @@ final class TimerSyncFlowTests: XCTestCase {
         field.typeText("B3QK2-1F5HB-2XTNK-KBZYZ-00GHQ-8\n")
         XCTAssertTrue(app.staticTexts["sync-failure"].waitForExistence(timeout: 15), "a wrong code must say so")
         shot(app, "1-wrong-code")
+        app.buttons["Clear"].tap()
         field.tap()
-        field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 40) + code + "\n")
+        field.typeText(code + "\n")
         XCTAssertTrue(app.descendants(matching: .any)["sync-paired"].waitForExistence(timeout: 15))
         shot(app, "2-paired")
-        app.buttons["Done"].firstMatch.tap()
 
         // The Mac's running timer shows on step 2 of the recipe.
         app.tabBars.buttons["Cookbook"].tap()

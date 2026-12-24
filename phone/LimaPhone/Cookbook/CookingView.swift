@@ -102,8 +102,8 @@ struct CookingView: View {
                     .fixedSize(horizontal: false, vertical: true)
                 if !step.timers.isEmpty {
                     FlowRow {
-                        ForEach(Array(step.timers.enumerated()), id: \.offset) { index, timer in
-                            TimerChip(timer: timer, recipe: model.id, recipeTitle: model.facts?.title ?? "", step: step.index, index: index, large: true)
+                        ForEach(step.timers, id: \.self) { timer in
+                            TimerChip(timer: timer, recipe: model.id, recipeTitle: model.facts?.title ?? "", step: step.index, index: timer.index, large: true)
                         }
                     }
                 }
@@ -143,7 +143,7 @@ struct CookingView: View {
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text(status == .done ? "Done" : CookTimers.clock(timer.left(at: context.date)))
                                             .font(.headline.monospacedDigit())
-                                        Text("Step \((model.facts?.cookingOrder.firstIndex { $0.index == timer.step } ?? 0) + 1) · \(timer.label)")
+                                        Text("Step \((model.facts?.cookingOrder.firstIndex { $0.index == timer.step } ?? 0) + 1) · \(Self.plain(timer.label))")
                                             .font(.caption).foregroundStyle(.secondary)
                                     }
                                 }
@@ -163,6 +163,11 @@ struct CookingView: View {
             .padding(.bottom, 8)
             .transition(.opacity)
         }
+    }
+
+    /// A Mac's timer label starts "Step 2, …"; the row says the step itself.
+    static func plain(_ label: String) -> String {
+        label.replacingOccurrences(of: #"^Step \d+, "#, with: "", options: .regularExpression)
     }
 
     private func controls(_ steps: [RecipeFacts.Step]) -> some View {

@@ -1,34 +1,28 @@
 import SwiftUI
 
-/// Lima's settings on the phone: for now, Sync with your Macs.
+/// Lima's settings on the phone: for now, Sync with your Macs. Pushed from Pages
+/// (its gear); "sync" opens the Sync screen.
 struct SettingsView: View {
-    @Environment(\.dismiss) private var dismiss
-    @State private var path: [String]
     private let sync = PhoneSync.shared
 
-    /// `sync`: open straight on the Sync screen.
-    init(sync openSync: Bool = false) { _path = State(initialValue: openSync ? ["sync"] : []) }
-
     var body: some View {
-        NavigationStack(path: $path) {
-            List {
-                SwiftUI.Section {
-                    NavigationLink(value: "sync") {
-                        LabeledContent {
-                            Text(sync.paired ? "On" : "Off")
-                        } label: {
-                            Label("Sync with Your Macs", systemImage: "arrow.triangle.2.circlepath")
-                        }
+        List {
+            SwiftUI.Section {
+                NavigationLink(value: SettingsRoute.sync) {
+                    LabeledContent {
+                        Text(sync.paired ? "On" : "Off")
+                    } label: {
+                        Label("Sync with Your Macs", systemImage: "arrow.triangle.2.circlepath")
                     }
                 }
             }
-            .navigationDestination(for: String.self) { _ in SyncView() }
-            .navigationTitle("Settings")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
+        .navigationTitle("Settings")
+        .navigationBarTitleDisplayMode(.inline)
     }
 }
+
+enum SettingsRoute: Hashable { case settings, sync }
 
 /// Pair with your Mac by the code in Lima's Sync window, or turn sync off.
 struct SyncView: View {
@@ -76,10 +70,20 @@ struct SyncView: View {
                     .focused($focused)
                     .submitLabel(.go)
                     .onSubmit(pair)
-                    .padding(12)
-                    .background(.quaternary.opacity(0.6), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                     .accessibilityIdentifier("sync-code")
                     .accessibilityLabel("Sync code from your Mac")
+                    .padding(12)
+                    .padding(.trailing, typed.isEmpty ? 0 : 28)
+                    .background(.quaternary.opacity(0.6), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .overlay(alignment: .trailing) {
+                        if !typed.isEmpty {
+                            Button("Clear", systemImage: "xmark.circle.fill") { typed = ""; failure = nil; focused = true }
+                                .labelStyle(.iconOnly)
+                                .foregroundStyle(.secondary)
+                                .buttonStyle(.plain)
+                                .padding(.trailing, 12)
+                        }
+                    }
                 if let failure {
                     Text(failure).font(.subheadline).foregroundStyle(.red)
                         .accessibilityIdentifier("sync-failure")

@@ -24,7 +24,9 @@ final class RecipeFlowTests: XCTestCase {
 
         let save = app.buttons["Save to Cookbook"]
         let saved = app.descendants(matching: .any)["In your Cookbook"].firstMatch
-        XCTAssertTrue(app.buttons["Start Cooking"].waitForExistence(timeout: 15))
+        // "Back to Cooking" when a timer from an earlier run is still going (timers are kept).
+        let cook = app.buttons.matching(NSPredicate(format: "label IN {'Start Cooking', 'Back to Cooking'}")).firstMatch
+        XCTAssertTrue(cook.waitForExistence(timeout: 15))
         XCTAssertTrue(save.exists || saved.exists)
         shot(app, "2-recipe-sheet")
         app.buttons["More servings"].tap()
@@ -34,7 +36,7 @@ final class RecipeFlowTests: XCTestCase {
         if save.exists { save.tap() }
         XCTAssertTrue(saved.waitForExistence(timeout: 10))
 
-        app.buttons["Start Cooking"].tap()
+        cook.tap()
         XCTAssertTrue(app.staticTexts["Step 1 of"].exists || app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Step 1 of'")).firstMatch.waitForExistence(timeout: 5))
         shot(app, "4-cooking-step-1")
         app.buttons["Next"].tap()

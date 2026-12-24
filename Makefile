@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help bootstrap native test browser browser-source source-prepare run lint release-check release-rehearsal visual visual-update ui-test recipe-sites mini-fullscreen phone phone-run phone-test clean
+.PHONY: help bootstrap native test browser browser-source source-prepare run lint release-check release-rehearsal visual visual-update ui-test recipe-sites mini-fullscreen phone phone-run phone-test phone-sync-test clean
 
 help:
 	@echo "make bootstrap  init submodules (Zen pinned in browser/lima.lock.json)"
@@ -210,6 +210,11 @@ phone-test:
 	  -destination 'platform=iOS Simulator,name=$(PHONE_SIM)' -derivedDataPath $(PHONE_DD) \
 	  CODE_SIGNING_ALLOWED=NO test
 	node phone/scripts/recipe_bundle_check.mjs
+	python3 phone/scripts/timer_sync_e2e.py '$(PHONE_SIM)'
+
+# Recipe timers between a "Mac" and the phone through a local relay, in the visible Simulator.
+phone-sync-test:
+	python3 phone/scripts/timer_sync_e2e.py '$(PHONE_SIM)'
 
 # Opens the Simulator app on screen, so you can watch and use it.
 phone-run: phone

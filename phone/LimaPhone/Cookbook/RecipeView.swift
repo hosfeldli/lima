@@ -156,8 +156,8 @@ struct RecipeView: View {
                             .fixedSize(horizontal: false, vertical: true)
                         if !step.timers.isEmpty {
                             FlowRow(spacing: 8) {
-                                ForEach(Array(step.timers.enumerated()), id: \.offset) { index, timer in
-                                    TimerChip(timer: timer, recipe: model.id, recipeTitle: facts.title, step: step.index, index: index)
+                                ForEach(step.timers, id: \.self) { timer in
+                                    TimerChip(timer: timer, recipe: model.id, recipeTitle: facts.title, step: step.index, index: timer.index)
                                 }
                             }
                         }

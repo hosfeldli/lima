@@ -172,6 +172,9 @@ def main():
                             "-only-testing:LimaPhoneUITests/TimerSyncFlowTests"], env=environment)
     stop.set()
     server.shutdown()
+    # Leave the app unpaired and without the test recipe for the other flows.
+    shutil.rmtree(lima / "Sync", ignore_errors=True)
+    (lima / "Cookbook/recipes" / f"{RECIPE_ID}.json").unlink(missing_ok=True)
     failures = [name for name, ok in seen.items() if not ok]
     print(f"timer sync: phone state {seen}", flush=True)
     if result.returncode or failures:

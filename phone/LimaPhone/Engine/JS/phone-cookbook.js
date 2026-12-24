@@ -39,8 +39,11 @@ function amountOf(record, item) {
   return { amount: [amount, shown.unit].filter(Boolean).join(" "), gentle: !!scaled.gentle };
 }
 
-const timerOf = (timer, typical = false) => ({
-  seconds: Math.max(1, Math.round(timer.minutes * 60)), maxSeconds: timer.max ? Math.round(timer.max * 60) : null,
+// `index` is the timer's place in the step's own times, unfiltered (a typical
+// time is 0): with the recipe id and step it is the timer's id on every device
+// (timer-sync.sys.mjs).
+const timerOf = (timer, index, typical = false) => ({
+  index, seconds: Math.max(1, Math.round(timer.minutes * 60)), maxSeconds: timer.max ? Math.round(timer.max * 60) : null,
   label: typical ? timer.label : durationText(timer.minutes) + (timer.max ? `–${durationText(timer.max)}` : "") + (timer.perSide ? " per side" : ""),
   typical, passive: !!timer.passive,
 });
@@ -69,9 +72,10 @@ export function view(record) {
     written: written(record), servings: servingsOf(record), system: record.state?.system === "cups" ? "cups" : "grams",
     ingredients,
     steps: steps.map((step, index) => {
-      const timers = step.timers.filter(timer => !timer.optional && !timer.within && timer.minutes > 0).slice(0, 3).map(timer => timerOf(timer));
+      const timers = step.timers.map((timer, at) => ({ timer, at })).filter(({ timer }) => !timer.optional && !timer.within && timer.minutes > 0)
+        .slice(0, 3).map(({ timer, at }) => timerOf(timer, at));
       const typical = timers.length ? null : typicalTimer(step.text, undefined, { next: steps[index + 1]?.text ?? "" });
-      return { index, text: step.text, section: step.section ?? "", timers: typical ? [timerOf(typical, true)] : timers };
+      return { index, text: step.text, section: step.section ?? "", timers: typical ? [timerOf(typical, 0, true)] : timers };
     }),
     sequence: cookSequence(recipeData(record), order),
     parts: partsLine(recipeData(record), order),
