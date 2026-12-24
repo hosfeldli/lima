@@ -13,14 +13,25 @@
  *    still connected, and never from a private window or a tab in a call.
  *  - A tab here that another Mac holds shows a small lock; in front, it's
  *    view only (you can read and scroll it, not type, click or submit) with
- *    a bar saying which Mac has it and Take Over. Take Over brings the page
- *    with its scroll position and form contents; the Mac that gave it up
- *    stops claiming it and shows "Taken over by" with Take Back. A tab in a
- *    call there is never taken: that Mac answers no. */
+ *    a bar saying which Mac has it, and it follows that Mac live: where it
+ *    is scrolled to and what's typed in its fields (viewFields), sealed
+ *    through the relay, a few times a second at most (VIEW_EVERY_MS).
+ *  - The first click or key press anywhere in a view-only page takes it
+ *    over (viewOnlyActivates); that click or key never reaches the page.
+ *    The bar's Take Over does the same. Take Over keeps the page as it is
+ *    here, already where the other Mac left off; the Mac that gave it up
+ *    stops claiming it, shows "Taken over by" with Take Back, and follows
+ *    this one. A tab in a call there is never taken: that Mac answers no.
+ *  - Never followed: password fields, card numbers and one-time codes,
+ *    hidden and file fields (liveFieldAllowed), private windows, the vault. */
 
 export const IN_USE_MS = 10 * 60_000;
 export const SETTLE_MS = 8_000;
 export const ANSWER_MS = 8_000;
+/** At most one live view update this often per page (each is a write to
+ * the relay and a read on each Mac following it, so a page scrolled or
+ * typed in without a break stays well inside the relay's budget). */
+export const VIEW_EVERY_MS = 300;
 
 /** A page's key: its address without the fragment; null for anything
  * that isn't a plain web page. */
@@ -52,7 +63,7 @@ export function presenceTabs(tabs, { handedOff = new Map(), now = Date.now(), li
     const handed = handedAt(handedOff.get(key));
     const selected = !!tab.selected && !(handed && handed >= since);
     const item = { key, url: String(tab.url), title: String(tab.title ?? "").slice(0, 300), selected, used: Number(tab.used) || 0, since,
-      took: selected ? Number(tab.took) || 0 : 0 };
+      took: selected ? Number(tab.took) || 0 : 0, viewing: !!tab.viewing };
     const known = byKey.get(key);
     if (!known || (item.selected && !known.selected) || (item.selected === known.selected && item.used > known.used)) byKey.set(key, item);
   }
@@ -117,12 +128,60 @@ export function takeableTabs(local, macs, { now = Date.now() } = {}) {
   return out;
 }
 
-/** What a Mac asked to hand over answers: the page's state, or why not. */
+/** What a Mac asked to hand over answers: the page's state (and its live
+ * view, when that Mac was following it), or why not. */
 export function answerTakeOver(request, tab) {
   if (!tab) return { type: "takeover-refused", body: { key: request?.key, reason: "That page isn't open there any more." } };
   if (tab.inCall) return { type: "takeover-refused", body: { key: request.key, reason: "It's in a call there." } };
   if (!tab.item) return { type: "takeover-refused", body: { key: request.key, reason: "That page can't move." } };
-  return { type: "takeover-state", body: { key: request.key, item: tab.item } };
+  return { type: "takeover-state", body: { key: request.key, item: tab.item, ...(tab.live ? { live: tab.live } : {}) } };
+}
+
+/** The Macs following the page `key` this Mac has in front: those that
+ * show it view only in front, said in the last ten minutes. */
+export function viewWatchers(macs, key, { now = Date.now() } = {}) {
+  if (!key) return [];
+  return (macs ?? []).filter(mac => mac.connected !== false && now - (Number(mac.at) || 0) < IN_USE_MS
+    && (mac.tabs ?? []).some(tab => tab.key === key && tab.viewing)).map(mac => String(mac.device ?? "")).filter(Boolean).sort();
+}
+
+const SECRET_TYPES = new Set(["password", "hidden", "file", "submit", "button", "reset", "image"]);
+const SECRET_COMPLETE = /(^|\s)(cc-[a-z-]+|one-time-code|current-password|new-password|webauthn)(\s|$)/i;
+const SECRET_NAME = /passw(or)?d|passcode|(^|[^a-z])(pw|pin|otp|totp|ssn|cvc|cvv|csc|2fa|mfa)([^a-z]|$)|one.?time|verification.?code|security.?code|card.?(number|no|num)|cc.?(num|number|exp|csc)|ccnum|iban|social.?security/i;
+
+/** Whether a form field's value may follow to your other Macs: text,
+ * choices and ticks, never a password, a card's details, a one-time code,
+ * a hidden or file field. `field` is plain: { tag, type, autocomplete,
+ * name, id, editable }. */
+export function liveFieldAllowed(field) {
+  const tag = String(field?.tag ?? "").toLowerCase();
+  if (!["input", "textarea", "select"].includes(tag) && !field?.editable) return false;
+  const type = String(field?.type ?? "").toLowerCase();
+  if (tag === "input" && SECRET_TYPES.has(type)) return false;
+  if (SECRET_COMPLETE.test(String(field?.autocomplete ?? ""))) return false;
+  if (SECRET_NAME.test(String(field?.name ?? "")) || SECRET_NAME.test(String(field?.id ?? ""))) return false;
+  return true;
+}
+
+/** The fields of a live view as they travel: at most 200, each with an id
+ * and a value of at most 20,000 characters or a tick. */
+export function viewFields(fields) {
+  const out = [];
+  for (const field of fields ?? []) {
+    if (out.length >= 200) break;
+    if (!field || typeof field.f !== "string" || !field.f || field.f.length > 300) continue;
+    if (typeof field.v === "string") out.push({ f: field.f, v: field.v.slice(0, 20_000) });
+    else if (typeof field.c === "boolean") out.push({ f: field.f, c: field.c });
+  }
+  return out;
+}
+
+/** Whether a live view another Mac sent is newer than the one applied. */
+export function newerView(state, applied) {
+  if (!state) return false;
+  if (!applied) return true;
+  const at = Number(state.at) || 0, before = Number(applied.at) || 0;
+  return at !== before ? at > before : (Number(state.seq) || 0) > (Number(applied.seq) || 0);
 }
 
 /** Plain words (the ⌘K command's notice). */
@@ -135,11 +194,11 @@ export function elsewhereWords(name) {
 export function viewOnlyWords(phase, name, reason = "") {
   const mac = String(name || "your other Mac");
   switch (phase) {
-    case "taken": return { title: `Taken over by ${mac}`, detail: "View only here", action: "Take Back" };
+    case "taken": return { title: `Taken over by ${mac}`, detail: "Following it live. Click or type to take it back", action: "Take Back" };
     case "taking": return { title: `Taking over from ${mac}…`, detail: "Bringing it here where you left off", action: "", busy: true };
     case "refused": return { title: `${mac} kept it`, detail: String(reason || "It said no.").replace(/\.?$/, "."), action: "Try Again", tone: "bad" };
     case "silent": return { title: `${mac} didn't answer`, detail: "It may be asleep or offline. The page here is as it was.", action: "Try Again", tone: "bad" };
-    default: return { title: `In use on ${mac}`, detail: "View only here", action: "Take Over" };
+    default: return { title: `In use on ${mac}`, detail: "Following it live. Click or type to take over", action: "Take Over" };
   }
 }
 
@@ -159,3 +218,18 @@ export function viewOnlyBlocks(event) {
   if (SCROLL_KEYS.has(event.key) && !event.altKey && !event.ctrlKey) return false;
   return true;
 }
+
+const MODIFIERS = new Set(["Shift", "Control", "Alt", "Meta", "CapsLock", "Fn", "OS", "Dead", "Unidentified"]);
+
+/** Whether an event a view-only page keeps out takes the page over: the
+ * first press of the main button (or a touch), or a key that would type or
+ * act. Scrolling, ⌘ shortcuts, a modifier on its own, a key held down and
+ * the other mouse buttons don't. */
+export function viewOnlyActivates(event) {
+  const type = String(event?.type ?? "");
+  if (type === "pointerdown" || type === "mousedown") return (Number(event.button) || 0) === 0 && event.isPrimary !== false;
+  if (type === "touchstart") return true;
+  if (type !== "keydown" || event.repeat || MODIFIERS.has(event.key)) return false;
+  return viewOnlyBlocks(event);
+}
+

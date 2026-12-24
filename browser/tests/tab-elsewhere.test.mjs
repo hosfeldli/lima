@@ -1,7 +1,8 @@
 // Tabs in use on another Mac, and Take Over: the rules.
 import assert from "node:assert/strict";
 import test from "node:test";
-import { answerTakeOver, holdsOver, IN_USE_MS, inUseElsewhere, presenceKey, presenceTabs, SETTLE_MS, takeableTabs, viewOnlyBlocks, viewOnlyWords } from "../overlay/lima/ui/tab-elsewhere.sys.mjs";
+import { answerTakeOver, holdsOver, IN_USE_MS, inUseElsewhere, liveFieldAllowed, newerView, presenceKey, presenceTabs, SETTLE_MS, takeableTabs, VIEW_EVERY_MS,
+  viewFields, viewOnlyActivates, viewOnlyBlocks, viewOnlyWords, viewWatchers } from "../overlay/lima/ui/tab-elsewhere.sys.mjs";
 
 const now = 1_800_000_000_000;
 
@@ -79,7 +80,8 @@ test("older Macs that don't say since: their last use counts as when it came to 
 });
 
 test("the view-only bar says who has it and what each step is", () => {
-  assert.deepEqual(viewOnlyWords("held", "Studio"), { title: "In use on Studio", detail: "View only here", action: "Take Over" });
+  assert.deepEqual(viewOnlyWords("held", "Studio"), { title: "In use on Studio", detail: "Following it live. Click or type to take over", action: "Take Over" });
+  assert.match(viewOnlyWords("taken", "Air").detail, /take it back/);
   assert.equal(viewOnlyWords("taken", "Air").action, "Take Back");
   assert.equal(viewOnlyWords("taken", "Air").title, "Taken over by Air");
   assert.ok(viewOnlyWords("taking", "Studio").busy);
@@ -114,3 +116,60 @@ test("⌘K lists pages in front on other Macs that aren't open here", () => {
   assert.deepEqual(takeableTabs([], macs, { now }).map(tab => tab.url), ["https://new.example/"]);
   assert.deepEqual(takeableTabs([{ key: "https://new.example/" }], macs, { now }), []);
 });
+
+test("the first click or key in a view-only page takes it over; scrolling and shortcuts don't", () => {
+  for (const event of [{ type: "pointerdown", button: 0 }, { type: "mousedown", button: 0 }, { type: "touchstart" }, { type: "keydown", key: "a" },
+    { type: "keydown", key: "Enter" }, { type: "keydown", key: "v", metaKey: true }]) assert.ok(viewOnlyActivates(event), JSON.stringify(event));
+  for (const event of [{ type: "pointerdown", button: 2 }, { type: "pointerdown", button: 1 }, { type: "pointerdown", button: 0, isPrimary: false },
+    { type: "click", button: 0 }, { type: "mouseup", button: 0 }, { type: "wheel" }, { type: "keydown", key: "ArrowDown" }, { type: "keydown", key: " " },
+    { type: "keydown", key: "f", metaKey: true }, { type: "keydown", key: "Shift" }, { type: "keydown", key: "Meta" }, { type: "keydown", key: "a", repeat: true },
+    { type: "keyup", key: "a" }]) assert.ok(!viewOnlyActivates(event), JSON.stringify(event));
+});
+
+test("a page's live view never carries a password, a card's details or a one-time code", () => {
+  for (const field of [{ tag: "input", type: "text", name: "title" }, { tag: "textarea", id: "notes" }, { tag: "select", name: "size" },
+    { tag: "input", type: "checkbox", name: "agree" }, { tag: "input", type: "search", autocomplete: "off" }, { tag: "div", editable: true },
+    { tag: "input", type: "text", name: "spinner" }, { tag: "input", type: "email", autocomplete: "email" }, { tag: "input", type: "text", name: "compass" }]) {
+    assert.ok(liveFieldAllowed(field), JSON.stringify(field));
+  }
+  for (const field of [{ tag: "input", type: "password" }, { tag: "input", type: "hidden" }, { tag: "input", type: "file" },
+    { tag: "input", type: "text", autocomplete: "cc-number" }, { tag: "input", type: "text", autocomplete: "billing cc-csc" },
+    { tag: "input", type: "text", autocomplete: "one-time-code" }, { tag: "input", type: "text", autocomplete: "current-password" },
+    { tag: "input", type: "text", autocomplete: "section-pay cc-exp" }, { tag: "input", type: "text", name: "card_number" },
+    { tag: "input", type: "tel", name: "cvv" }, { tag: "input", type: "text", id: "otp" }, { tag: "input", type: "text", name: "user_pin" },
+    { tag: "input", type: "text", name: "Password2" }, { tag: "input", type: "text", name: "verification-code" }, { tag: "input", type: "number", name: "ssn" },
+    { tag: "div" }, { tag: "button" }, null]) {
+    assert.equal(liveFieldAllowed(field), false, JSON.stringify(field));
+  }
+});
+
+test("a live view is held to sensible sizes, and an older one never replaces a newer", () => {
+  const fields = viewFields([{ f: "#a", v: "x".repeat(30_000) }, { f: "#b", c: true }, { f: "", v: "no id" }, { f: "#c" }, { f: "#d", v: 5 },
+    ...Array.from({ length: 300 }, (_, n) => ({ f: `#f${n}`, v: String(n) }))]);
+  assert.equal(fields.length, 200);
+  assert.equal(fields[0].v.length, 20_000);
+  assert.deepEqual(fields[1], { f: "#b", c: true });
+  assert.ok(newerView({ at: 2 }, { at: 1 }) && !newerView({ at: 1 }, { at: 2 }) && newerView({ at: 1 }, null) && !newerView(null, null));
+  assert.ok(newerView({ at: 1, seq: 3 }, { at: 1, seq: 2 }) && !newerView({ at: 1, seq: 2 }, { at: 1, seq: 2 }));
+  assert.ok(VIEW_EVERY_MS >= 250 && VIEW_EVERY_MS <= 300, "a few times a second: quick to follow, and well inside the relay's budget");
+});
+
+test("a page's live view goes only to the Macs viewing it now", () => {
+  const now = 1_000_000;
+  const macs = [
+    { device: "air", at: now - 1000, tabs: [{ key: "https://plan.example/", selected: true, viewing: true }] },
+    { device: "mini", at: now - 1000, tabs: [{ key: "https://plan.example/", selected: true }] },
+    { device: "old", at: now - IN_USE_MS - 1, tabs: [{ key: "https://plan.example/", viewing: true }] },
+    { device: "gone", at: now, connected: false, tabs: [{ key: "https://plan.example/", viewing: true }] },
+    { device: "den", at: now, tabs: [{ key: "https://other.example/", viewing: true }] },
+  ];
+  assert.deepEqual(viewWatchers(macs, "https://plan.example/", { now }), ["air"]);
+  assert.deepEqual(viewWatchers(macs, null, { now }), []);
+  // This Mac says it's viewing the page in front when it's view only.
+  assert.equal(presenceTabs([{ url: "https://plan.example/#x", selected: true, viewing: true }])[0].viewing, true);
+  // Take Over carries the live view when the Mac giving it up was followed.
+  const answer = answerTakeOver({ key: "https://plan.example/" }, { item: { url: "https://plan.example/" }, live: { scroll: { x: 0, y: 900 }, fields: [] } });
+  assert.deepEqual(answer.body.live, { scroll: { x: 0, y: 900 }, fields: [] });
+  assert.equal("live" in answerTakeOver({ key: "k" }, { item: { url: "https://plan.example/" } }).body, false);
+});
+

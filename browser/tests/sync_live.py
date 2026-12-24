@@ -30,12 +30,15 @@ other's changes pushed, as two real Macs do:
      you typed.
   6. Tabs in use: a page A has in front shows on B as in use within half a
      second. Opened on B it's view only: the edges blur, a bar says "In
-     use on <A>" with Take Over, and a click on its link, typing in its
-     field and submitting its form change nothing, while it still scrolls.
-     Take Over brings A's typing to B and makes B's page live; A's copy
-     turns view only, "Taken over by <B>", with Take Back, and Take Back
-     makes it A's again. A page in a call on B is refused, the bar says so
-     and Try Again asks again; a Mac that doesn't answer is said plainly.
+     use on <A>", and it follows A live: what A typed (never its password
+     or card number) and where A scrolls reach B's page within a few
+     hundred milliseconds, while B can still scroll it. The first click on
+     B (on a link) takes it over without following the link: B's page goes
+     live as it is, with A's typing; A's copy turns view only, "Taken over
+     by <B>", and follows B's typing and scrolling. A's first click takes
+     it back, without reaching its page either; the bar's buttons do the
+     same. A page in a call on B is refused, the bar says so, and a click
+     in the page tries again; a Mac that doesn't answer is said plainly.
      Before and after numbers print (`--tabs` runs only this part).
   7. B turns sync off in Settings → Sync: its logs leave the relay, A's
      map no longer shows it, and a tab A adds to Bank next doesn't reach B.
@@ -356,7 +359,8 @@ def wait_for(test, seconds=25, every=1.0):
 
 PLAN_PAGE = ("<!doctype html><title>Plan</title><body style='font: 16px sans-serif; margin: 40px'>"
              "<h1>Quarterly plan</h1><p><a id=link href='/elsewhere.html'>A link that goes elsewhere</a></p>"
-             "<form id=form action='/sent.html'><input id=field name=q size=40> <button id=send>Send</button></form>"
+             "<form id=form action='/sent.html'><input id=field name=q size=40> <button id=send>Send</button>"
+             "<input id=secret type=password name=pw> <input id=card name=cardnumber autocomplete=cc-number></form>"
              + "".join(f"<p>Paragraph {n}: the plan in some detail, so the page scrolls. " + "Every line runs right across the page to its edges. " * 4 + "</p>"
                     for n in range(120)) + "</body>")
 
@@ -425,7 +429,7 @@ return { at: Date.now(), view, edge: !!edge, rings, middleSharp: middle === fals
   // From the top of the page's stack; the page itself starts below the bar.
   barTop: node ? Math.round(node.getBoundingClientRect().top - win.gBrowser.selectedBrowser.parentNode.getBoundingClientRect().top) : null,
   pageClear: node ? Math.round(win.gBrowser.selectedBrowser.getBoundingClientRect().top - node.getBoundingClientRect().bottom) : null,
-  lock: tabAt(args.url)?.getAttribute("lima-elsewhere") ?? null, actor: live().actor, nudged: live().nudged, log: live().log.slice(-4), timing: live().timing.slice(-3) };
+  lock: tabAt(args.url)?.getAttribute("lima-elsewhere") ?? null, actor: live().actor, nudged: live().nudged, log: live().log.slice(-8), timing: live().timing.slice(-3) };
 """
 
 LIVE_CLICK_BAR = HANDOFF + r"""
@@ -443,7 +447,45 @@ LimaTabHandoff.takeOver(win, tab, { device: "00000000000000000000", name: "Ghost
 return true;
 """
 
-PAGE_STATE = "return { url: location.href, value: document.getElementById('field')?.value ?? null, y: Math.round(scrollY), focused: document.activeElement?.id ?? null };"
+PAGE_STATE = ("return { url: location.href, value: document.getElementById('field')?.value ?? null, y: Math.round(scrollY), focused: document.activeElement?.id ?? null,"
+              " secret: document.getElementById('secret')?.value ?? null, card: document.getElementById('card')?.value ?? null };")
+
+# In the page in front: the field changed by script (an input event, as typing
+# sends) or the page scrolled, and when; or how long until the page shows it.
+PAGE_CHANGE = """
+const [kind, value] = arguments;
+const at = Date.now();
+if (kind === 'type') { const field = document.getElementById('field'); field.value = value; field.dispatchEvent(new Event('input', { bubbles: true })); }
+else if (kind === 'secret') { for (const id of ['secret', 'card']) { const field = document.getElementById(id); field.value = value; field.dispatchEvent(new Event('input', { bubbles: true })); } }
+else window.scrollTo(0, value);
+return at;
+"""
+PAGE_UNTIL = """
+const [kind, value, ms] = arguments;
+const done = arguments[arguments.length - 1];
+const end = Date.now() + ms;
+const seen = () => kind === 'type' ? document.getElementById('field').value === value : Math.abs(scrollY - value) <= 2;
+(function poll() { if (seen()) return done({ at: Date.now() }); if (Date.now() > end) return done(null); setTimeout(poll, 5); })();
+"""
+
+
+def in_page(lima, script, args, wait=False):
+    """Runs `script` in the page in front of `lima`'s window."""
+    handle = chrome(lima, 'const { NavigableManager } = ChromeUtils.importESModule("chrome://remote/content/shared/NavigableManager.sys.mjs");'
+                          "return NavigableManager.getIdForBrowser(win.gBrowser.selectedBrowser);")
+    lima.send("Marionette:SetContext", {"value": "content"})
+    lima.send("WebDriver:SwitchToWindow", {"handle": handle})
+    try:
+        return lima.send("WebDriver:ExecuteAsyncScript" if wait else "WebDriver:ExecuteScript", {"script": script, "args": args})["value"]
+    finally:
+        lima.send("Marionette:SetContext", {"value": "chrome"})
+
+
+def follow(writer, reader, kind, value):
+    """How long `reader`'s view-only page takes to show what `writer` did, in ms."""
+    at = in_page(writer, PAGE_CHANGE, [kind, value])
+    seen = in_page(reader, PAGE_UNTIL, [kind, value, 5000], wait=True)
+    return seen["at"] - at if seen else None
 
 
 def element(lima, selector):
@@ -482,7 +524,7 @@ def tabs_in_use(a, b, check, pages, shots=None):
     """Tabs in use on another Mac: marks, view only, Take Over and Take Back,
     a refusal and no answer. Returns the timings measured."""
     plan, call = f"{pages}/plan.html", f"{pages}/call.html"
-    timings = {"mark": [], "takeOver": [], "otherSide": [], "takeBack": []}
+    timings = {"mark": [], "typed": [], "scrolled": [], "takeOver": [], "takeBack": [], "bar": [], "followB": []}
     # B has the plan open behind; A brings it to front, and B marks it.
     chrome(b, COMMON + LIVE_OPEN, {"url": plan})
     chrome(a, COMMON + LIVE_OPEN, {"url": plan})
@@ -495,61 +537,83 @@ def tabs_in_use(a, b, check, pages, shots=None):
         timings["mark"].append(seen["at"] - at if seen else None)
     print(f"  a page A brought to front was marked on B in {timings['mark']} ms")
     check(all(ms is not None and ms < 500 for ms in timings["mark"]), f"a page in front on A shows as in use on B within half a second: {timings['mark']}")
-    # A types a draft while it holds the page.
+    # A types a draft while it holds the page, and its password and card number.
     typed = page_input(a, [("click", "#field"), ("type", "draft from A")])
     check(typed and typed["value"] == "draft from A", f"A types in its page while it holds it: {typed}")
+    in_page(a, PAGE_CHANGE, ["secret", "hunter2-4111"])
     # B opens it: view only, at once, with the bar.
     chrome(b, COMMON + LIVE_SELECT, {"url": plan})
     held = chrome(b, COMMON + LIVE_VIEW, {"url": plan, "phase": "held"})
     view = (held or {}).get("view") or {}
-    check(view.get("phase") == "held" and view.get("title", "").startswith("In use on ") and view.get("action") == "Take Over" and view.get("selected"),
-          f"B shows the page view only: In use on A, with Take Over: {held}")
+    check(view.get("phase") == "held" and view.get("title", "").startswith("In use on ") and view.get("action") == "Take Over" and view.get("selected")
+          and "take over" in view.get("detail", "").lower(), f"B shows the page view only: In use on A, click to take over: {held}")
     check(held and held["edge"] and len(held["rings"]) == 12 and all("blur" in ring[1] for ring in held["rings"]) and held["middleSharp"]
           and held["edgePointer"] == "none", f"the page's edges blur in three rings, its middle stays sharp, and the edge never takes clicks: {held}")
     check(held and held["barTop"] is not None and 0 <= held["barTop"] < 80, f"the bar is across the top of the page: {held}")
     check(held and held["pageClear"] is not None and held["pageClear"] >= 0, f"the bar covers the page's first lines: {held}")
     if shots:
         shots("held", b)
-    before = page_input(b, [("click", "#field"), ("type", "typed on B"), ("type", ""), ("click", "#link")])
-    check(before and before["url"] == plan and before["value"] in ("", None) and before["focused"] != "field",
-          f"a click on its link, typing in its field and Enter change nothing on B: {before}")
-    nudged = chrome(b, COMMON + LIVE_VIEW, {"url": plan, "phase": "held"})
-    check(nudged and nudged["nudged"] > 0, f"a click the page kept out nudges the bar: {nudged}")
+    # B follows A live: the draft is there, never the password or the card number.
+    first = in_page(b, PAGE_UNTIL, ["type", "draft from A", 8000], wait=True)
+    seen_b = page_input(b, [])
+    check(first and seen_b and seen_b["value"] == "draft from A", f"B's view-only page shows what A typed, live: {seen_b}")
+    check(seen_b and not seen_b["secret"] and not seen_b["card"], f"never A's password or card number: {seen_b}")
+    sent_fields = {field for entry in chrome(b, COMMON + HANDOFF + "return live().viewLog;") for field in entry["fields"]}
+    check("#secret" not in sent_fields and "#card" not in sent_fields and "#field" in sent_fields, f"the password and card fields never travel: {sent_fields}")
+    for n in range(3):
+        timings["typed"].append(follow(a, b, "type", f"draft from A{'!' * (n + 1)}"))
+        timings["scrolled"].append(follow(a, b, "scroll", 600 + 400 * n))
+    print(f"  A's typing reached B's view-only page in {timings['typed']} ms; A's scrolling in {timings['scrolled']} ms")
+    check(all(ms is not None and ms < 600 for ms in timings["typed"] + timings["scrolled"]), f"B follows A's typing and scrolling within a moment: {timings}")
+    ordered = sorted(ms for ms in timings["typed"] + timings["scrolled"] if ms is not None)
+    check(ordered and ordered[len(ordered) // 2] < 300, f"half of them within 300 ms: {ordered}")
     scrolled = page_input(b, [("wheel", 900)])
-    check(scrolled and scrolled["y"] > 100 and scrolled["url"] == plan, f"and it still scrolls: {scrolled}")
-    # Take Over: progress in the bar, then the page is live with A's draft.
-    for round_ in range(2):
-        clicked = chrome(b, COMMON + LIVE_CLICK_BAR)
-        taking = chrome(b, COMMON + LIVE_VIEW, {"url": plan, "phase": "taking", "ms": 400})
-        gone = chrome(b, COMMON + LIVE_VIEW, {"url": plan, "phase": "none"})
-        given = chrome(a, COMMON + LIVE_VIEW, {"url": plan, "phase": "taken"})
-        timings["takeOver"].append(gone["at"] - clicked if gone and not gone["view"] else None)
-        timings["otherSide"].append(given["at"] - clicked if given and given["view"] else None)
-        if round_ == 0:
-            check(gone and not gone["view"] and not gone["lock"], f"Take Over: the bar and the edge go, and B's page is live: {gone}")
-            if taking and taking.get("view"):
-                check(taking["view"]["busy"] and taking["view"]["title"].startswith("Taking over from "), f"the bar shows the Take Over under way: {taking}")
-            gview = (given or {}).get("view") or {}
-            check(gview.get("phase") == "taken" and gview.get("title", "").startswith("Taken over by ") and gview.get("action") == "Take Back",
-                  f"A's copy turns view only: Taken over by B, with Take Back: {given}")
-            if shots:
-                shots("taken", a)
-            time.sleep(1.5)
-            live_b = page_input(b, [])
-            check(live_b and live_b["value"] == "draft from A", f"B has A's draft: {live_b}")
-            typed_b = page_input(b, [("click", "#field"), ("type", "!")])
-            check(typed_b and typed_b["value"] == "draft from A!", f"and B can type in it now: {typed_b}")
-            kept = page_input(a, [("click", "#link")])
-            check(kept and kept["url"] == plan, f"A's copy keeps clicks out: {kept}")
-        # Take Back, from A.
-        back_at = chrome(a, COMMON + LIVE_CLICK_BAR)
-        back = chrome(a, COMMON + LIVE_VIEW, {"url": plan, "phase": "none"})
-        b_gave = chrome(b, COMMON + LIVE_VIEW, {"url": plan, "phase": "taken"})
-        timings["takeBack"].append(back["at"] - back_at if back and not back["view"] else None)
-        check(back and not back["view"] and b_gave and (b_gave["view"] or {}).get("action") == "Take Back",
-              f"Take Back makes it A's again, and B's copy says it was taken: {back} {b_gave}")
-    print(f"  Take Over, click to live page on B: {timings['takeOver']} ms; A showing Taken over: {timings['otherSide']} ms; Take Back: {timings['takeBack']} ms")
-    check(all(ms is not None and ms < 1500 for ms in timings["takeOver"] + timings["takeBack"]), f"Take Over and Take Back finish within 1.5 s: {timings}")
+    still = chrome(b, COMMON + LIVE_VIEW, {"url": plan, "phase": "held", "ms": 500})
+    check(scrolled and scrolled["y"] > 100 and scrolled["url"] == plan and still and still["view"], f"B can still scroll it, and scrolling doesn't take it over: {scrolled}")
+    # The first click takes it over: on the link, which it doesn't follow.
+    draft = "draft from A!!!"
+    clicked = time.time()
+    taken = page_input(b, [("click", "#link")])
+    gone = chrome(b, COMMON + LIVE_VIEW, {"url": plan, "phase": "none"})
+    given = chrome(a, COMMON + LIVE_VIEW, {"url": plan, "phase": "taken"})
+    timings["takeOver"].append(gone["at"] - int(clicked * 1000) if gone and not gone["view"] else None)
+    check(gone and not gone["view"] and not gone["lock"], f"the first click takes it over: the bar and the edge go, and B's page is live: {gone}")
+    check(taken and taken["url"] == plan, f"the click that took it over never reached the page (no link followed): {taken}")
+    check(gone and any(entry.get("kept") for entry in gone["log"]), f"B's page stayed as it was, already where A left off: {gone and gone['log']}")
+    gview = (given or {}).get("view") or {}
+    check(gview.get("phase") == "taken" and gview.get("title", "").startswith("Taken over by ") and gview.get("action") == "Take Back",
+          f"A's copy turns view only: Taken over by B, with Take Back: {given}")
+    if shots:
+        shots("taken", a)
+    live_b = page_input(b, [])
+    check(live_b and live_b["value"] == draft and live_b["url"] == plan, f"B keeps A's typing: {live_b}")
+    typed_b = page_input(b, [("click", "#field"), ("type", "?")])
+    check(typed_b and typed_b["value"] == draft + "?", f"and B can type in it now: {typed_b}")
+    # Now A follows B.
+    back_live = in_page(a, PAGE_UNTIL, ["type", draft + "?", 8000], wait=True)
+    check(back_live is not None, "A's view-only copy follows B's typing")
+    timings["followB"].append(follow(b, a, "scroll", 1500))
+    check(timings["followB"][-1] is not None, f"and B's scrolling: {timings['followB']}")
+    # A's first click takes it back, and doesn't reach A's page either.
+    back_at = time.time()
+    clicked_a = page_input(a, [("click", "#field")])
+    back = chrome(a, COMMON + LIVE_VIEW, {"url": plan, "phase": "none"})
+    b_gave = chrome(b, COMMON + LIVE_VIEW, {"url": plan, "phase": "taken"})
+    timings["takeBack"].append(back["at"] - int(back_at * 1000) if back and not back["view"] else None)
+    check(back and not back["view"] and b_gave and (b_gave["view"] or {}).get("action") == "Take Back",
+          f"A's first click takes it back, and B's copy says it was taken: {back} {b_gave}")
+    check(clicked_a and clicked_a["url"] == plan and clicked_a["focused"] != "field" and clicked_a["value"] == draft + "?",
+          f"the click that took it back never reached A's page, and A keeps B's typing: {clicked_a}")
+    # The bar's buttons do the same.
+    for side, other, phase in ((b, a, "taken"), (a, b, "taken")):
+        at = chrome(side, COMMON + LIVE_CLICK_BAR)
+        done = chrome(side, COMMON + LIVE_VIEW, {"url": plan, "phase": "none"})
+        turned = chrome(other, COMMON + LIVE_VIEW, {"url": plan, "phase": phase})
+        timings["bar"].append(done["at"] - at if done and not done["view"] else None)
+        check(done and not done["view"] and turned and turned["view"], f"the bar's button takes it over too: {done} {turned}")
+    print(f"  first click to live page on B: {timings['takeOver']} ms; A's click back: {timings['takeBack']} ms; the bar's buttons: {timings['bar']} ms; "
+          f"A following B's scroll: {timings['followB']} ms")
+    check(all(ms is not None and ms < 1500 for ms in timings["takeOver"] + timings["takeBack"] + timings["bar"]), f"taking over and back finish within 1.5 s: {timings}")
     # A page in a call on B: B says no, the bar says so, and Try Again asks again.
     chrome(b, COMMON + LIVE_OPEN, {"url": call, "front": True, "call": True})
     chrome(a, COMMON + LIVE_OPEN, {"url": call})
@@ -567,9 +631,11 @@ def tabs_in_use(a, b, check, pages, shots=None):
     if shots:
         shots("refused", a)
     asked = len([entry for entry in refused["log"] if entry.get("answer")]) if refused else 0
-    chrome(a, COMMON + LIVE_CLICK_BAR)
+    page_input(a, [("click", "h1")])
     again = chrome(a, COMMON + LIVE_VIEW, {"url": call, "phase": "refused"})
-    check(again and again["view"] and again["log"][-1].get("answer") == "takeover-refused", f"Try Again asks again: {again} ({asked})")
+    answers = [entry for entry in (again or {}).get("log", []) if entry.get("answer")]
+    check(again and again["view"] and answers and answers[-1].get("answer") == "takeover-refused" and any(entry.get("activated") for entry in again["log"]),
+          f"a click in the page tries again: {again} ({asked})")
     # A Mac that doesn't answer: the bar shows the Take Over under way, then says so.
     chrome(a, COMMON + LIVE_GHOST, {"url": call})
     taking = chrome(a, COMMON + LIVE_VIEW, {"url": call, "phase": "taking", "ms": 2000})
@@ -641,7 +707,8 @@ def tabs_only(app, shots_dir=None):
             server.shutdown()
     if problems:
         raise SystemExit("sync live (tabs in use):\n  " + "\n  ".join(problems))
-    print("sync live (tabs in use): marked at once, view only with the bar and the edge, Take Over and Take Back, a refusal and no answer")
+    print("sync live (tabs in use): marked at once, view only with the bar and the edge, followed live (typing and scrolling, never a password "
+          "or card number), taken over and back by the first click, a refusal and no answer")
 
 
 def main(app):
@@ -854,7 +921,8 @@ def main(app):
     print("sync live: two Macs at once kept a linked container's folders, nesting, order and closed folders, followed moves and removals "
           "pushed, went quiet, kept each main Space (pinned tabs, folders, Essentials) on its own Mac, left out the AI workspace's folder and "
           "hidden Spaces, synced container tabs and notes within a second and a half (browsing inside a tab changed nothing), merged an edit "
-          "into an open editor, showed a page in use on the other Mac view only with Take Over and Take Back, and Turn Off stopped it")
+          "into an open editor, showed a page in use on the other Mac view only and following it live, took it over and back on the first click, "
+          "and Turn Off stopped it")
 
 
 if __name__ == "__main__":
