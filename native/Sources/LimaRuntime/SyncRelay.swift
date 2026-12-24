@@ -78,7 +78,7 @@ actor SyncRelay {
 
     private func listenTask(_ credentials: RelayCredentials, device: String) -> Task<Void, Never> {
         let transport = transport, handle = credentials.handle(device)
-        let names = Dictionary(uniqueKeysWithValues: ["notebook", "records", "tabs", "view"].map { (credentials.channel($0), $0) })
+        let names = Dictionary(uniqueKeysWithValues: ["notebook", "records", "tabs", "view", "timers"].map { (credentials.channel($0), $0) })
         let emit = emit
         return Task.detached {
             var delay: UInt64 = 500
@@ -87,7 +87,7 @@ actor SyncRelay {
                 do {
                     try await transport.listen(credentials, device: handle) { event in
                         if event.kind == "open" {
-                            for what in ["records", "notebook", "tabs", "message", "view"] { emit("sync.remote", .object(["what": .string(what), "catchUp": .bool(true)])) }
+                            for what in ["records", "notebook", "tabs", "message", "view", "timers"] { emit("sync.remote", .object(["what": .string(what), "catchUp": .bool(true)])) }
                             return
                         }
                         let what = event.kind == "mail" ? "message" : event.kind == "away" || event.kind == "left" ? "tabs" : event.channel.flatMap { names[$0] }
@@ -320,6 +320,38 @@ extension Runtime {
                 return .object(value)
             }
             return .object(["views": .array(views), "me": .string(mine)])
+        }
+        // Cookbook recipes' timers and Cook along runs, for your other devices
+        // (Macs and iPhone) to show and ring too: one sealed state per device
+        // on the "timers" channel, the latest only, while Cookbook sync is on
+        // (ui/timer-sync.sys.mjs merges them). Nothing, or Cookbook sync off,
+        // clears this Mac's.
+        let records = recordSync
+        register("sync.timers.publish") { [unowned self] params, context in
+            try userOnly(context)
+            let (credentials, device, relay) = try await paired(self)
+            var data = Data()
+            if try await records.isOn("cookbook"),
+               let value = TimerSyncState.clean(params, name: params?["name"]?.stringValue ?? HandoffService.computerName(), now: Date().timeIntervalSince1970 * 1000) {
+                data = try SyncRelay.sealLive(value, credentials)
+                guard data.count <= TimerSyncState.maxBytes else { throw BridgeError(.badRequest, "That's too much to send at once.") }
+            }
+            try await relayed { try await relay.transport.putState(credentials, channel: credentials.channel("timers"), device: credentials.handle(device),
+                                                                   data: data, ttl: 24 * 3600) }
+            return .object(["sent": .bool(!data.isEmpty), "bytes": .number(Double(data.count))])
+        }
+        register("sync.timers.others") { [unowned self] params, context in
+            try userOnly(context)
+            let (credentials, device, relay) = try await paired(self)
+            let mine = credentials.handle(device)
+            guard try await records.isOn("cookbook") else { return .object(["states": .array([]), "me": .string(mine), "on": .bool(false)]) }
+            let states = try await relayed { try await relay.transport.states(credentials, channel: credentials.channel("timers")) }
+            let others: [JSONValue] = states.filter { $0.device != mine }.compactMap { state in
+                guard case .object(var value)? = SyncRelay.openLive(state.data, credentials) else { return nil }
+                value["device"] = .string(state.device)
+                return .object(value)
+            }
+            return .object(["states": .array(others), "me": .string(mine), "on": .bool(true)])
         }
         // A sealed message to one of your Macs (Take Over), and this Mac's.
         register("sync.message.send") { [unowned self] params, context in

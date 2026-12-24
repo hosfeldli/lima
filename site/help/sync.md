@@ -11,14 +11,14 @@ Sync is off until you turn it on. Press ⌘K and choose **Sync…** (or click **
 2. Pick what syncs with its three switches.
 3. On your other Mac, open Sync the same way, type the code under **Join** and click **Join**.
 
-Your other Mac then appears in the Sync window beside this one. The Notebook uses the same code, so if your Notebook already syncs, your Macs are already paired.
+Your other Mac then appears in the Sync window beside this one. The Notebook uses the same code, so if your Notebook already syncs, your Macs are already paired. Lima on iPhone pairs with the same code too, in its Settings → Sync.
 
 If your Macs synced through iCloud Drive before, they move to Lima's sync server on their own, with the same code. A Mac that hasn't updated yet catches up when it does.
 
 ## What syncs
 Three things sync, and nothing else. Each has its own switch in Settings → Sync:
 - **Notebook**: your notes and their history. Locked notes stay on each Mac. See [the Notebook](/help/notebook).
-- **Cookbook**: your saved recipes, their chapters, drawings, notes and photos. See [the Cookbook](/help/cookbook).
+- **Cookbook**: your saved recipes, their chapters, drawings, notes and photos, and the timers and Cook along you have going: start a timer on one device and it runs, and rings, on all of them. See [the Cookbook](/help/cookbook).
 - **Live pages in linked containers**: the folders and tabs in the containers you link (below), exactly as you have them: folders inside folders, which tab is in which folder, their order, and whether each folder is open or closed.
 
 Your settings, what on-device learning learned, your containers' setup and your sign-ins stay on each Mac. There's no switch for them, and a Mac on an earlier version of Lima that still sends them is ignored.

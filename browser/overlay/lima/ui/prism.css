@@ -3094,6 +3094,7 @@ body.note-focus .pm-note > .focus-current { opacity: 1; }
 /* Settings → Data → Notebook sync. */
 .notebook-sync-code { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-block: 4px 8px; }
 .notebook-sync-code code { font: 600 var(--lima-text-md)/1.4 var(--lima-font-mono); letter-spacing: .04em; user-select: all; }
+.notebook-sync-code .sync-phone { flex-basis: 100%; }
 /* Document viewers (viewer.js): one slim bar for every kind of file, the
    document under it filling the tab. */
 :root.doc-page, :root.doc-page body { height: 100%; }

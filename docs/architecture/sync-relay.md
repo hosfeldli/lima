@@ -22,10 +22,10 @@ The pairing code (26 Crockford base32 characters, 128 random bits) never leaves 
 |---|---|---|
 | `group` | 16 bytes, hex | The group's id on the relay |
 | `auth` | 32 bytes | The bearer token. The relay keeps only SHA-256 of it |
-| `channel:<name>` | 8 bytes, hex | Opaque ids for `notebook`, `records`, `tabs` |
+| `channel:<name>` | 8 bytes, hex | Opaque ids for `notebook`, `records`, `tabs`, `view`, `timers` |
 | `device:<uuid>` | 10 bytes, hex | A Mac's handle on the relay |
 | `pairing` | 32 bytes | Seals the pairing record and keys the account hashes |
-| `live` | 32 bytes | Seals open tabs and Take Over messages |
+| `live` | 32 bytes | Seals open tabs, live views, Cookbook timers and Take Over messages |
 
 The records keep their own keys, as before: `NotebookSync.key` (salt `Lima Notebook Sync v1`) and `RecordSync.key` (salt `Lima Sync v1`). Every record is a ChaChaPoly box, length-prefixed, made on the Mac.
 
@@ -41,7 +41,7 @@ All under `https://sync.lima.liamhosfeld.com/v1/g/<group>`, with `Authorization:
 | `GET /pairing` | The sealed pairing record |
 | `POST /s/<channel>/<mac>?generation=G` | Appends a batch of framed records to that Mac's log. A new generation replaces the log (compaction) |
 | `GET /s/<channel>?after=mac:gen:next,…` | Every Mac's batches after the reader's cursors (from the start when the generation changed), up to 24 MB, `more` to read on |
-| `PUT /state/<channel>/<mac>?ttl=N` | One small sealed blob per Mac (`tabs`: open tabs; `view`: the live view of the page it holds while another Mac follows it). Empty deletes. Fades 90 s after the Mac's push connection closes |
+| `PUT /state/<channel>/<mac>?ttl=N` | One small sealed blob per Mac (`tabs`: open tabs; `view`: the live view of the page it holds while another Mac follows it; `timers`: the Cookbook timers and Cook along runs it knows, while Cookbook sync is on, from a Mac or the iPhone app). Empty deletes. Fades 90 s after the Mac's push connection closes |
 | `GET /state/<channel>` | Every Mac's live blob |
 | `POST /m/<mac>` · `GET /m/<mac>` · `DELETE /m/<mac>/<id>` | A Mac's mailbox (Take Over): send, read, acknowledge |
 | `GET /devices` | Handles with logs or live state, and which are connected |

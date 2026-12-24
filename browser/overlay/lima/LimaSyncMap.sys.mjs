@@ -244,6 +244,7 @@ class SyncWindow {
         this.h("p", { class: "muted", text: "Open Sync there (⌘K, Sync), choose Join and type:" }),
         this.h("p", { class: "sync-code" }, this.h("code", { text: this.status.code ?? "" }),
           this.h("button", { type: "button", onclick: () => this.copy(this.status.code) }, "Copy")),
+        this.h("p", { class: "muted sync-phone", text: "Lima on iPhone pairs with the same code, in Settings → Sync." }),
         this.h("p", { class: "muted", text: "It appears here with its containers. Drag a container onto one of its containers to sync them." })));
     }
     this.board = this.h("div", { class: "sync-board", style: `--columns: ${columns.length}` }, ...columns);
