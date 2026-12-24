@@ -12,10 +12,7 @@ struct BrowseView: View {
                     WebView(url: page)
                         .ignoresSafeArea(edges: .bottom)
                 } else {
-                    ContentUnavailableView(
-                        "Search the web and your own things",
-                        systemImage: "magnifyingglass",
-                        description: Text("Notes, recipes, pages on your Macs and YouTube, together with the web."))
+                    SearchResults(query: query) { page = $0 }
                 }
             }
             .navigationTitle(page == nil ? "Lima" : "")

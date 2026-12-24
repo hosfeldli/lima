@@ -14,11 +14,14 @@ struct WebView: UIViewRepresentable {
         configure(config)
         let view = WKWebView(frame: .zero, configuration: config)
         view.allowsBackForwardNavigationGestures = true
-        view.load(URLRequest(url: url))
+        Task { @MainActor in
+            for feature in PageFeatures.all { await feature.install(into: view.configuration) }
+            view.load(URLRequest(url: url))
+        }
         return view
     }
 
     func updateUIView(_ view: WKWebView, context: Context) {
-        if view.url == nil { view.load(URLRequest(url: url)) }
+        if view.url != url, !view.isLoading, view.url == nil { view.load(URLRequest(url: url)) }
     }
 }
