@@ -15,6 +15,7 @@ ROOTS = [
     "note-crdt.sys.mjs",       # merging note edits from several devices
     "search-ranking.sys.mjs",  # ranking results the same way as the Mac
     "search-teach.sys.mjs",    # Teach Search
+    "timer-sync.sys.mjs",      # recipe timers between your devices
 ]
 # Classic scripts the modules are given rather than import: the vendored
 # ProseMirror bundle carries Yjs and y-prosemirror, which note-crdt needs.
