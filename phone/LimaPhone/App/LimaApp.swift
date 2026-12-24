@@ -4,10 +4,27 @@ import SwiftUI
 /// the Cookbook and pages from your Macs. See docs/architecture/phone.md.
 @main
 struct LimaApp: App {
+    @Environment(\.scenePhase) private var phase
+
     var body: some Scene {
         WindowGroup {
             RootView()
                 .tint(Theme.accent)
+        }
+        .onChange(of: phase, initial: true) { _, now in
+            // Recipe timers from your Macs: read on launch and on coming back,
+            // heard live while Lima is in front (iOS stops it in the background).
+            let timers = CookTimers.shared
+            switch now {
+            case .active:
+                timers.load()
+                Task { await timers.pull() }
+                PhoneSync.shared.startListening()
+            case .background:
+                PhoneSync.shared.stopListening()
+            default:
+                break
+            }
         }
     }
 }
