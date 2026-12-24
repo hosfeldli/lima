@@ -6,13 +6,18 @@ import PackageDescription
 // types rather than another target's internal state (spec §13).
 let package = Package(
     name: "LimaNative",
-    platforms: [.macOS(.v14)],
+    platforms: [.macOS(.v14), .iOS(.v18)],
     products: [
         .executable(name: "lima-host", targets: ["LimaHost"]),
-        .library(name: "LimaRuntime", targets: ["LimaRuntime"])
+        .library(name: "LimaRuntime", targets: ["LimaRuntime"]),
+        // The relay's client and keys, shared with Lima for iPhone (phone/).
+        .library(name: "LimaRelay", targets: ["LimaRelay"])
     ],
     targets: [
         .target(name: "LimaProtocol"),
+        // What a sync code derives, the relay's client and live sealing:
+        // Foundation, CryptoKit and LimaProtocol only, so it builds for iOS.
+        .target(name: "LimaRelay", dependencies: ["LimaProtocol"]),
         .target(name: "LimaAuthorization", dependencies: ["LimaProtocol"]),
         .target(name: "LimaStorage"),
         .target(name: "LimaNotes", dependencies: ["LimaStorage"]),
@@ -30,7 +35,7 @@ let package = Package(
         .target(name: "LimaShareDrop"),
         .target(
             name: "LimaRuntime",
-            dependencies: ["LimaProtocol", "LimaAuthorization", "LimaStorage",
+            dependencies: ["LimaProtocol", "LimaRelay", "LimaAuthorization", "LimaStorage",
                            "LimaNotes", "LimaSearch", "LimaContext", "LimaShareDrop", "LimaLearning"],
             resources: [.copy("Resources/emoji-test.txt")]
         ),
@@ -42,6 +47,7 @@ let package = Package(
                                            "-Xlinker", Context.packageDirectory + "/Sources/LimaHost/Support/Info.plist"])]
         ),
         .testTarget(name: "LimaProtocolTests", dependencies: ["LimaProtocol"]),
+        .testTarget(name: "LimaRelayTests", dependencies: ["LimaRelay"]),
         .testTarget(name: "LimaAuthorizationTests", dependencies: ["LimaAuthorization"]),
         .testTarget(name: "LimaStorageTests", dependencies: ["LimaStorage"]),
         .testTarget(name: "LimaNotesTests", dependencies: ["LimaNotes", "LimaStorage"]),
