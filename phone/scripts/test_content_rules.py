@@ -42,6 +42,21 @@ class NetworkRules(unittest.TestCase):
         self.assertEqual(trigger["if-domain"], ["*news.com"])
         self.assertNotIn("unless-domain", trigger)
 
+    def test_pings_websockets_and_other_keep_their_own_types(self):
+        # `*$ping,third-party` as "raw" blocked every third-party fetch: YouTube's video stream.
+        compiled, _ = compile_text("*$ping,third-party\n*$beacon\n||ws.example^$websocket\n||o.example^$other,object")
+        types = [rule["trigger"]["resource-type"] for rule in compiled["block"]]
+        self.assertEqual(types, [["ping"], ["ping"], ["websocket"], ["other"]])
+
+    def test_no_filter_becomes_a_block_on_everything(self):
+        """A catch-all url-filter must be held to narrow types or to sites."""
+        text = "*$ping,third-party\n*$xhr,domain=~a.*\n*$script,3p,domain=~b.example|~c.*\n$image,domain=shop.example"
+        compiled, _ = compile_text(text)
+        for rule in compiled["block"]:
+            trigger = rule["trigger"]
+            if trigger["url-filter"] == ".*" and not trigger.get("if-domain"):
+                self.assertTrue(set(trigger.get("resource-type", cr.ALL_TYPES)) <= {"ping"}, trigger)
+
     def test_negated_types_cover_everything_else(self):
         compiled, _ = compile_text("/banner/$~script,~image")
         types = compiled["block"][0]["trigger"]["resource-type"]

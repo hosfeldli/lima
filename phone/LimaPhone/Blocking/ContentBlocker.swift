@@ -85,6 +85,9 @@ final class ContentBlocker {
 struct AdBlocking: PageFeature {
     func install(into config: WKWebViewConfiguration) async {
         let controller = config.userContentController
+        #if DEBUG
+        if (UserDefaults.standard.string(forKey: "LimaSkip") ?? "").split(separator: ",").contains("rules") { return }
+        #endif
         await ContentBlocker.shared.add(to: controller)
         if let source = Bundle.main.url(forResource: "blocked-count", withExtension: "js")
             .flatMap({ try? String(contentsOf: $0, encoding: .utf8) }) {

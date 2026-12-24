@@ -59,12 +59,15 @@ ENV = {
     "adguard_app_ios": False, "adguard_ext_safari": False,
 }
 
-ALL_TYPES = ["document", "image", "style-sheet", "script", "font", "raw", "svg-document", "media", "popup"]
+ALL_TYPES = ["document", "image", "style-sheet", "script", "font", "raw", "svg-document", "media", "popup",
+             "ping", "websocket", "other"]
 TYPE_MAP = {
     "script": ["script"], "image": ["image", "svg-document"], "img": ["image", "svg-document"],
     "stylesheet": ["style-sheet"], "css": ["style-sheet"], "font": ["font"], "media": ["media"],
-    "xmlhttprequest": ["raw"], "xhr": ["raw"], "websocket": ["raw"], "ping": ["raw"], "beacon": ["raw"],
-    "other": ["raw"], "object": ["raw"], "object-subrequest": ["raw"],
+    # WebKit's own types for these (iOS 17 and later), never "raw": `*$ping,third-party`
+    # as "raw" blocked every third-party fetch, YouTube's video stream included.
+    "xmlhttprequest": ["raw"], "xhr": ["raw"], "websocket": ["websocket"], "ping": ["ping"], "beacon": ["ping"],
+    "other": ["other"], "object": ["other"], "object-subrequest": ["other"],
     "subdocument": ["document"], "frame": ["document"], "popup": ["popup"],
     "document": ["document"], "doc": ["document"],
 }
@@ -224,7 +227,7 @@ def regex_filter(body: str) -> str | None:
 
 def domain_option(value: str):
     """domain=a.com|~b.com → (["*a.com"], ["*b.com"]), or None if it can't be honoured."""
-    yes, no = [], []
+    yes, no, dropped = [], [], False
     for entry in value.split("|"):
         entry = entry.strip().lower()
         negated = entry.startswith("~")
@@ -232,8 +235,11 @@ def domain_option(value: str):
         if not entry or entry.endswith(".*") or entry.startswith("/") or not DOMAIN.match(entry) or not entry.isascii():
             if not negated:
                 return None  # A positive entry WebKit can't match: never widen the filter.
+            dropped = True
             continue
         (no if negated else yes).append("*" + entry)
+    if dropped and not yes:
+        return None  # Only exceptions, and one can't be kept: the filter would reach that site too.
     return yes, no
 
 

@@ -13,6 +13,10 @@ struct YouTubeFeature: PageFeature {
     func install(into config: WKWebViewConfiguration) async {
         let controller = config.userContentController
         for name in Self.scripts {
+            #if DEBUG
+            // -LimaSkip <names>: leaves scripts or the content rules out, for finding what breaks a page.
+            if (UserDefaults.standard.string(forKey: "LimaSkip") ?? "").split(separator: ",").contains(Substring(name)) { continue }
+            #endif
             guard let url = Bundle.main.url(forResource: name, withExtension: "js"),
                   let source = try? String(contentsOf: url, encoding: .utf8) else { continue }
             // Main frame only: YouTube's own page, not the frames inside it.

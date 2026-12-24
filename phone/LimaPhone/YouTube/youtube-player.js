@@ -29,6 +29,11 @@
     return all.find(v => !v.paused) || all.find(v => v.readyState > 0 && v.src) || all[0] || null;
   };
   const isAd = v => !!v?.closest(".ad-showing, .ad-interrupting");
+  const player = () => document.getElementById("movie_player");
+  const looksNative = (fake, real) => {
+    try { Object.defineProperty(fake, "toString", { value: () => Function.prototype.toString.call(real) }); } catch {}
+    return fake;
+  };
 
   let keepPlaying = false;
   let playingBefore = false;
@@ -117,11 +122,43 @@
       const v = video();
       playingBefore = !!v && !v.paused && !v.ended;
     },
-    play() { pausedByUser = false; video()?.play().catch(() => {}); },
-    pause() { pausedByUser = true; video()?.pause(); },
-    toggle() { const v = video(); if (v?.paused) this.play(); else this.pause(); },
-    seek(seconds) { const v = video(); if (v) v.currentTime = Math.max(0, seconds); },
-    skip(by) { const v = video(); if (v) v.currentTime = Math.max(0, v.currentTime + by); },
+    // Through YouTube's own player where it has one: it pauses a video started
+    // behind its back again, so Now Playing's play didn't hold.
+    play() {
+      pausedByUser = false;
+      const p = player();
+      if (p?.playVideo) p.playVideo(); else video()?.play().catch(() => {});
+      setTimeout(() => { const v = video(); if (v?.paused && !pausedByUser) v.play().catch(() => {}); }, 400);
+    },
+    pause() { pausedByUser = true; const p = player(); if (p?.pauseVideo) p.pauseVideo(); else video()?.pause(); },
+    toggle() { const v = video(); if (!v || v.paused) this.play(); else this.pause(); },
+    seek(seconds) {
+      const p = player(), to = Math.max(0, seconds);
+      if (p?.seekTo) p.seekTo(to, true); else { const v = video(); if (v) v.currentTime = to; }
+    },
+    skip(by) { const v = video(); if (v) this.seek(v.currentTime + by); },
+    // The car's, the AirPods' and Control Center's next and previous: like a music
+    // player. Next is YouTube's own next (the playlist's, else Up next); previous
+    // goes back to the start, or to the video before if it's in its first seconds.
+    next() {
+      pausedByUser = false;
+      const own = document.querySelector(".player-control-next-button:not([disabled]), button[aria-label='Next video' i]:not([disabled])");
+      if (own) { own.click(); return "button"; }
+      const current = videoID();
+      const link = [...document.querySelectorAll("ytm-playlist-panel-video-renderer a[href*='/watch'], ytm-video-with-context-renderer a[href*='/watch'], ytm-compact-video-renderer a[href*='/watch'], a.compact-media-item-image[href*='/watch']")]
+        .find(a => { try { const id = new URL(a.href, location.href).searchParams.get("v"); return id && id !== current; } catch { return false; } });
+      if (link) { link.click(); return "link"; }
+      return false;
+    },
+    previous() {
+      const v = video();
+      if (v && v.currentTime > 3) { this.seek(0); return "start"; }
+      const own = document.querySelector(".player-control-previous-button:not([disabled]), button[aria-label='Previous video' i]:not([disabled])");
+      if (own) { own.click(); return "button"; }
+      if (history.length > 1) { pausedByUser = false; history.back(); return "back"; }
+      if (v) v.currentTime = 0;
+      return "start";
+    },
     pip() {
       const v = video();
       if (!v) return false;
@@ -134,4 +171,35 @@
     },
     state: metadata,
   };
+
+  // ---- The Lock Screen's, Control Center's, the car's and AirPods' buttons --------
+  // WebKit hands every one of them to the page's media session, never to the app,
+  // so Lima answers them here, and YouTube's own handlers for them aren't taken.
+  const session = navigator.mediaSession;
+  if (session?.setActionHandler) {
+    const api = window.__limaYT;
+    const offset = details => Number(details?.seekOffset) > 0 ? Number(details.seekOffset) : 10;
+    const ours = {
+      play: () => api.play(),
+      pause: () => api.pause(),
+      stop: () => api.pause(),
+      seekforward: details => api.skip(offset(details)),
+      seekbackward: details => api.skip(-offset(details)),
+      seekto: details => { if (Number.isFinite(details?.seekTime)) api.seek(details.seekTime); },
+      nexttrack: () => api.next(),
+      previoustrack: () => api.previous(),
+    };
+    const set = session.setActionHandler;
+    for (const [action, handler] of Object.entries(ours)) {
+      // The last few, for checking on a phone by hand (window.__limaActions).
+      const heard = details => { const log = window.__limaActions ||= []; log.push(action); log.splice(0, log.length - 20); handler(details); };
+      try { set.call(session, action, heard); } catch {}
+    }
+    try {
+      session.setActionHandler = looksNative(function (action, handler) {
+        if (action in ours) return;
+        return set.call(this, action, handler);
+      }, set);
+    } catch {}
+  }
 })();

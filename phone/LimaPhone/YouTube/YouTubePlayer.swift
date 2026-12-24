@@ -1,5 +1,4 @@
 import AVFoundation
-import MediaPlayer
 import SwiftUI
 import WebKit
 import os
@@ -31,11 +30,8 @@ final class YouTubePlayer: NSObject {
     private static let log = Logger(subsystem: "dev.lima.phone", category: "youtube")
 
     @ObservationIgnored private var noteTask: Task<Void, Never>?
-    @ObservationIgnored private var artworkFor: URL?
-    @ObservationIgnored private var artwork: MPMediaItemArtwork?
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
     @ObservationIgnored private var backObservation: NSKeyValueObservation?
-    @ObservationIgnored private var commandsReady = false
 
     func start() async {
         guard webView == nil else { return }
@@ -52,6 +48,7 @@ final class YouTubePlayer: NSObject {
         #if DEBUG
         if let text = UserDefaults.standard.string(forKey: "LimaYouTubeOpen"), let url = URL(string: text) { first = url }
         #endif
+        activateAudio()
         view.load(URLRequest(url: first))
         #if DEBUG
         // -LimaShowNote <text>: shows Lima's note for checking its look by hand.
@@ -65,6 +62,7 @@ final class YouTubePlayer: NSObject {
                     try? await Task.sleep(for: .seconds(5))
                     let result = try? await view.evaluateJavaScript(probe)
                     Self.log.notice("probe: \(String(describing: result), privacy: .public)")
+                    FileHandle.standardError.write(Data("probe: \(String(describing: result))\n".utf8))
                 }
             }
         }
@@ -124,11 +122,19 @@ final class YouTubePlayer: NSObject {
         }
     }
 
+    /// Set once, before anything plays. Setting the category or activating the
+    /// session while a video plays counts as an interruption: iOS sends the page a
+    /// pause, and youtube-player.js (rightly) obeys pauses from the system.
+    @ObservationIgnored private var audioReady = false
     private func activateAudio() {
+        guard !audioReady else { return }
         let session = AVAudioSession.sharedInstance()
         do {
-            try session.setCategory(.playback, mode: .moviePlayback, policy: .longFormVideo)
+            if session.category != .playback || session.mode != .moviePlayback {
+                try session.setCategory(.playback, mode: .moviePlayback, policy: .longFormVideo)
+            }
             try session.setActive(true)
+            audioReady = true
         } catch {
             Self.log.error("audio session: \(error.localizedDescription, privacy: .public)")
         }
@@ -136,67 +142,11 @@ final class YouTubePlayer: NSObject {
 
     // MARK: Now Playing and the lock screen
 
+    /// WebKit publishes Now Playing itself, from the page's media session, and sends
+    /// every button (Lock Screen, Control Center, a car, AirPods) to the page, where
+    /// youtube-player.js answers them. The app only keeps the audio session up.
     private func update(_ now: NowPlaying?) {
         nowPlaying = now
-        let center = MPNowPlayingInfoCenter.default()
-        guard let now else {
-            center.nowPlayingInfo = nil
-            center.playbackState = .stopped
-            return
-        }
-        if now.playing { activateAudio() }
-        setUpCommands()
-        var info: [String: Any] = [
-            MPMediaItemPropertyTitle: now.title,
-            MPMediaItemPropertyArtist: now.artist,
-            MPNowPlayingInfoPropertyElapsedPlaybackTime: now.position,
-            MPNowPlayingInfoPropertyPlaybackRate: now.playing ? 1.0 : 0.0,
-            MPNowPlayingInfoPropertyMediaType: MPNowPlayingInfoMediaType.video.rawValue,
-        ]
-        if now.duration > 0 { info[MPMediaItemPropertyPlaybackDuration] = now.duration }
-        if let artwork, artworkFor == now.artwork { info[MPMediaItemPropertyArtwork] = artwork }
-        center.nowPlayingInfo = info
-        center.playbackState = now.playing ? .playing : .paused
-        if let url = now.artwork, url != artworkFor { loadArtwork(url) }
-    }
-
-    private func loadArtwork(_ url: URL) {
-        artworkFor = url
-        artwork = nil
-        Task { [weak self] in
-            guard let (data, _) = try? await URLSession.shared.data(from: url),
-                  let image = UIImage(data: data) else { return }
-            let art = Self.artwork(image)
-            guard let self, self.artworkFor == url else { return }
-            self.artwork = art
-            MPNowPlayingInfoCenter.default().nowPlayingInfo?[MPMediaItemPropertyArtwork] = art
-        }
-    }
-
-    /// MediaPlayer asks for the picture on its own queue, so the closure mustn't be the main actor's.
-    nonisolated private static func artwork(_ image: UIImage) -> MPMediaItemArtwork {
-        MPMediaItemArtwork(boundsSize: image.size) { @Sendable _ in image }
-    }
-
-    private func setUpCommands() {
-        guard !commandsReady else { return }
-        commandsReady = true
-        let commands = MPRemoteCommandCenter.shared()
-        let run: (String) -> MPRemoteCommandHandlerStatus = { [weak self] script in
-            MainActor.assumeIsolated { self?.call(script) }
-            return .success
-        }
-        commands.playCommand.addTarget { _ in run("window.__limaYT?.play()") }
-        commands.pauseCommand.addTarget { _ in run("window.__limaYT?.pause()") }
-        commands.togglePlayPauseCommand.addTarget { _ in run("window.__limaYT?.toggle()") }
-        commands.skipForwardCommand.preferredIntervals = [10]
-        commands.skipBackwardCommand.preferredIntervals = [10]
-        commands.skipForwardCommand.addTarget { _ in run("window.__limaYT?.skip(10)") }
-        commands.skipBackwardCommand.addTarget { _ in run("window.__limaYT?.skip(-10)") }
-        commands.changePlaybackPositionCommand.addTarget { event in
-            guard let event = event as? MPChangePlaybackPositionCommandEvent else { return .commandFailed }
-            return run("window.__limaYT?.seek(\(event.positionTime))")
-        }
     }
 }
 
