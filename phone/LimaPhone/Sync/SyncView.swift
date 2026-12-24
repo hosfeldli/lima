@@ -27,6 +27,7 @@ enum SettingsRoute: Hashable { case settings, sync }
 /// Pair with your Mac by the code in Lima's Sync window, or turn sync off.
 struct SyncView: View {
     private let sync = PhoneSync.shared
+    private let records = PhoneRecordSync.shared
     @State private var typed = ""
     @State private var working = false
     @State private var failure: String?
@@ -37,12 +38,13 @@ struct SyncView: View {
         List {
             if let code = sync.paired ? sync.code : nil {
                 paired(code)
+                kinds
             } else {
                 pairing
             }
             SwiftUI.Section {
-                Text("Recipe timers in your Cookbook follow your Macs: start, pause or add time on either. Everything is sealed on the device with your code; Lima's server sees only encrypted data.")
-                Text("iOS doesn't keep Lima listening while it's closed, so a timer started on your Mac arrives the next time Lima is open here.")
+                Text("Your Notebook and Cookbook sync with your Macs: a note edited here and on a Mac merges, and a note or recipe you delete goes from both. Recipe timers follow too. Locked notes stay on each device. Everything is sealed on the device with your code; Lima's server sees only encrypted data.")
+                Text("iOS doesn't keep Lima listening while it's closed, so what changed on your Mac arrives the next time Lima is open here.")
             }
             .font(.footnote)
             .foregroundStyle(.secondary)
@@ -53,7 +55,7 @@ struct SyncView: View {
         .confirmationDialog("Turn off sync on this iPhone?", isPresented: $confirmOff, titleVisibility: .visible) {
             Button("Turn Off", role: .destructive) { Task { await sync.turnOff() } }
         } message: {
-            Text("This iPhone forgets the code and its timers leave Lima's server. Your Macs keep theirs. To sync again, enter the code.")
+            Text("This iPhone forgets the code, and what it sent leaves Lima's server. Your notes and recipes stay here, and your Macs keep theirs. To sync again, enter the code.")
         }
     }
 
@@ -118,6 +120,27 @@ struct SyncView: View {
             LabeledContent("Code", value: code).font(.subheadline.monospaced())
             Button("Turn Off", role: .destructive) { confirmOff = true }
         }
+    }
+
+    /// The two switches, this iPhone's own, as each Mac's are its own.
+    private var kinds: some View {
+        SwiftUI.Section {
+            kindSwitch("notebook", title: "Notebook", detail: "Notes and their history.")
+            kindSwitch("cookbook", title: "Cookbook", detail: "Your saved recipes and their timers.")
+        } header: {
+            Text("What syncs")
+        }
+    }
+
+    private func kindSwitch(_ kind: String, title: String, detail: String) -> some View {
+        Toggle(isOn: Binding(get: { sync.switchedOn(kind) }, set: { on in Task { await sync.setKind(kind, on: on) } })) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                let coverage = records.coverage(kind)
+                Text(coverage.isEmpty ? detail : coverage).font(.footnote).foregroundStyle(.secondary)
+            }
+        }
+        .accessibilityIdentifier("sync-kind-\(kind)")
     }
 
     private func pair() {

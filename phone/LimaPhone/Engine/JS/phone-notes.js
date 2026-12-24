@@ -2,7 +2,7 @@
 // way the Mac's LimaNotebookSync uses them. Lima's modules are imported as they
 // are; this file only composes them.
 import { countWords, parseNote, SCHEMA_SPEC, serializeNote, titleFromMarkdown } from "./shared/note-format.sys.mjs";
-import { adoptStored, COMPACT_AFTER, keepUntouched, NoteCRDT, toBase64 } from "./shared/note-crdt.sys.mjs";
+import { adoptStored, changes, COMPACT_AFTER, fromBase64, keepUntouched, NoteCRDT, toBase64 } from "./shared/note-crdt.sys.mjs";
 
 let PM = null, schema = null, loading = null;
 
@@ -53,6 +53,49 @@ export async function replay({ journal, markdown = "" }) {
   crdt.apply(journal?.updates ?? []);
   const opened = documentOf(markdown);
   return serializeNote(keepUntouched(crdt.toDoc(), opened.nodes), opened.parsed, opened.nodes);
+}
+
+/** What's new in a journal since it was last sent (`pushed`), as the Mac's
+ * pushNow finds it: the update, whether it changes anything, and the whole
+ * state and its vector (what the journal keeps once it's sent). */
+export async function outgoing({ journal }) {
+  await bundle();
+  const crdt = new NoteCRDT(PM, schema);
+  crdt.apply(journal?.updates ?? []);
+  const update = crdt.since(journal?.pushed ? fromBase64(journal.pushed) : undefined);
+  return { update: toBase64(update), changed: changes(PM.Y, update), state: toBase64(crdt.state()), vector: toBase64(crdt.vector()) };
+}
+
+/** Merges updates from your other devices into a note, as the Mac's
+ * mergeRecords does: the journal first brought up to the note as stored
+ * (or, for a note another device made, its history exactly as sent, with no
+ * starting state of the phone's own), the updates applied and kept, and the
+ * merged note written back over the stored one so untouched blocks keep
+ * their exact text. `markdown` in the answer is null when nothing changed. */
+export async function merge({ id, markdown = "", journal = null, updates = [], fresh = false }) {
+  await bundle();
+  let crdt, kept = [...(journal?.updates ?? [])];
+  const pending = [...(journal?.pending ?? [])];
+  if (fresh) {
+    crdt = new NoteCRDT(PM, schema);
+    kept = [];
+  } else {
+    const result = adoptStored(PM, schema, { journal, doc: documentOf(markdown).doc, seed: `${id}\u0000${markdown}` });
+    crdt = result.crdt;
+    if (result.started) kept.push(toBase64(result.started));
+    else if (result.commit.length) { kept.push(...result.commit); pending.splice(0, result.commit.length); }
+    else if (result.update) kept.push(toBase64(result.update));
+  }
+  crdt.apply(updates);
+  kept.push(...updates);
+  if (kept.length > COMPACT_AFTER) kept = [toBase64(crdt.state())];
+  const merged = crdt.toDoc();
+  const opened = documentOf(markdown);
+  const changedText = !merged.eq(opened.doc);
+  return {
+    journal: { updates: kept, pending, revision: journal?.revision ?? 0, pushed: journal?.pushed ?? null },
+    markdown: changedText ? serializeNote(keepUntouched(merged, opened.nodes), opened.parsed, opened.nodes) : null,
+  };
 }
 
 /** What the list shows for a note: its title as the store makes it, and its words. */

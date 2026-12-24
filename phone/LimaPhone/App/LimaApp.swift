@@ -12,13 +12,19 @@ struct LimaApp: App {
                 .tint(Theme.accent)
         }
         .onChange(of: phase, initial: true) { _, now in
-            // Recipe timers from your Macs: read on launch and on coming back,
-            // heard live while Lima is in front (iOS stops it in the background).
+            // Your Notebook, Cookbook and recipe timers from your Macs: read on
+            // launch and on coming back, heard live while Lima is in front (iOS
+            // stops it in the background). Nothing polls.
             let timers = CookTimers.shared
+            let notebook = PhoneNotebookSync.shared, records = PhoneRecordSync.shared
             switch now {
             case .active:
                 timers.load()
-                Task { await timers.pull() }
+                Task {
+                    await records.syncNow()
+                    await notebook.pull()
+                    await timers.pull()
+                }
                 PhoneSync.shared.startListening()
             case .background:
                 PhoneSync.shared.stopListening()

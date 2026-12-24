@@ -28,6 +28,8 @@ final class CookbookStore {
 
     @ObservationIgnored let root: URL
     @ObservationIgnored private var loaded = false
+    /// Sync (PhoneRecordSync): told after a recipe is kept, changed or removed here.
+    @ObservationIgnored var onChange: (@MainActor () -> Void)?
 
     init(root: URL) {
         self.root = root
@@ -95,6 +97,7 @@ final class CookbookStore {
         let saved = JSON.object(record)
         try LocalFiles.write(saved, to: file(id))
         records[id] = saved
+        onChange?()
         return saved
     }
 
@@ -120,6 +123,7 @@ final class CookbookStore {
         LocalFiles.remove(file(id))
         records[id] = nil
         if shopping.recipes.contains(id) { setShopping { $0.recipes.removeAll { $0 == id } } }
+        onChange?()
         return existing
     }
 
@@ -128,6 +132,30 @@ final class CookbookStore {
         guard let id = record["id"].string, LocalFiles.safeID(id) else { return }
         try? LocalFiles.write(record, to: file(id))
         records[id] = record
+        onChange?()
+    }
+
+    /// A recipe as another device kept it (nil: it deleted it), as the Mac's
+    /// Cookbook.adopt takes it: a valid id and a recipe, stored as it came,
+    /// its times untouched, and sync not told again. Returns whether anything changed.
+    @discardableResult
+    func adoptSynced(_ id: String, _ value: JSON?) -> Bool {
+        load()
+        guard LocalFiles.safeID(id) else { return false }
+        guard var record = value?.objectValue else {
+            guard records[id] != nil else { return false }
+            LocalFiles.remove(file(id))
+            records[id] = nil
+            if shopping.recipes.contains(id) { setShopping { $0.recipes.removeAll { $0 == id } } }
+            return true
+        }
+        guard record["id"]?.string == id, record["recipe"]?.objectValue != nil else { return false }
+        let title = (record["title"]?.string ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        record["title"] = .string(String((title.isEmpty ? "Recipe" : title).prefix(300)))
+        let kept = JSON.object(record)
+        guard records[id] != kept, (try? LocalFiles.write(kept, to: file(id))) != nil else { return false }
+        records[id] = kept
+        return true
     }
 
     // MARK: Shopping list

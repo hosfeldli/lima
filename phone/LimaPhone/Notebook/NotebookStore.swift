@@ -24,6 +24,11 @@ final class NotebookStore {
     @ObservationIgnored private var journalQueue: [String: Task<Void, Never>] = [:]
     @ObservationIgnored private var keysValue: NoteKeys?
     @ObservationIgnored var makeKeys: (URL) throws -> NoteKeys = { try DeviceNoteKeys.load(from: $0) }
+    /// Sync (PhoneNotebookSync): told when a note's history moved, in the
+    /// note's own queue, and when a note went to or came back from Recently
+    /// Deleted (0).
+    @ObservationIgnored var onHistory: (@MainActor (String) async -> Void)?
+    @ObservationIgnored var onTrash: (@MainActor (Note, Double) async -> Void)?
 
     init(root: URL) {
         self.root = root
@@ -102,11 +107,15 @@ final class NotebookStore {
         let before = note
         note.trashedAt = LocalFiles.now()
         try? write(note)
+        if let at = note.trashedAt, let onTrash { Task { await onTrash(note, at) } }
         return before
     }
 
+    /// Puts a note back as it was (Undo); one back from Recently Deleted syncs so.
     func restore(_ note: Note) {
+        let wasTrashed = notes[note.id]?.trashedAt != nil
         try? write(note)
+        if wasTrashed, note.trashedAt == nil, let onTrash { Task { await onTrash(note, 0) } }
     }
 
     // MARK: History
@@ -118,7 +127,65 @@ final class NotebookStore {
         journalQueue[note.id] = Task { [weak self] in
             await previous?.value
             await self?.adopt(note)
+            await self?.onHistory?(note.id)
         }
+    }
+
+    /// Runs `work` in note `id`'s queue, after every save already queued.
+    func queued(_ id: String, _ work: @escaping @MainActor () async -> Void) async {
+        let previous = journalQueue[id]
+        let task = Task { @MainActor in
+            await previous?.value
+            await work()
+        }
+        journalQueue[id] = task
+        await task.value
+    }
+
+    func writeJournal(_ id: String, _ journal: NoteJournal) throws {
+        try LocalFiles.write(try JSONEncoder().encode(journal), to: journalFile(id))
+    }
+
+    // MARK: Sync
+
+    /// A note another device made, here under its id, empty until its history is merged.
+    func adoptSynced(id: String, title: String) throws -> Note {
+        load()
+        if let existing = notes[id] { return existing }
+        var note = Note(id: id)
+        note.title = title.isEmpty ? "Untitled" : String(title.prefix(300))
+        try write(note)
+        return note
+    }
+
+    /// Keeps what a merge from another device made: its text (when it
+    /// changed), a title given by hand there, and the journal that reaches
+    /// it, so nothing here records it again or sends it back as new.
+    func applySynced(_ id: String, markdown: String?, title: String?, named: Bool, journal: NoteJournal, now: Double = LocalFiles.now()) throws {
+        guard var note = note(id), !note.isLocked else { return }
+        var journal = journal
+        if markdown != nil || (title != nil && title != note.title) {
+            if let markdown { note.markdown = markdown }
+            if let title {
+                note.title = String(title.prefix(300))
+                if named { note.automaticTitle = false }
+            } else if note.automaticTitle != false {
+                note.title = Note.title(from: note.markdown)
+            }
+            note.modifiedAt = now
+            note.revision += 1
+            try write(note)
+        }
+        journal.revision = note.revision
+        try writeJournal(id, journal)
+    }
+
+    /// Moves a note to or from Recently Deleted because another device did,
+    /// without telling sync again.
+    func setTrashed(_ id: String, at: Double?) {
+        guard var note = note(id), note.trashedAt != at else { return }
+        note.trashedAt = at
+        try? write(note)
     }
 
     private func adopt(_ note: Note) async {

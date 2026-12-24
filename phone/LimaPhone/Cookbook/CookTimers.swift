@@ -83,6 +83,12 @@ final class CookTimers: NSObject {
         self.cookbook = cookbook
         super.init()
         sync.onChange[Self.channel] = { [weak self] in await self?.pull() }
+        // The Cookbook switched off here: the phone's timers leave the relay
+        // (an empty state), as a Mac's do; on, they're read and sent again.
+        sync.onKind.append { [weak self] kind, on in
+            guard kind == "cookbook", let self else { return }
+            if on { await self.pull(); self.publishSoon() } else { try? await self.sync.clear(Self.channel) }
+        }
     }
 
     /// Timers shown for a recipe, wherever they were started.
@@ -207,7 +213,8 @@ final class CookTimers: NSObject {
     /// `mergeTimers`), then puts the merged picture back if it changed.
     func pull() async {
         load()
-        guard sync.paired else { return }
+        // Timers follow the Cookbook's switch, as on the Mac.
+        guard sync.isOn("cookbook") else { return }
         guard let states = try? await sync.states(Self.channel) else { return }
         let mine = sync.handle
         let lists = [picture] + states.filter { $0.device != mine }.map(\.value)
@@ -235,7 +242,7 @@ final class CookTimers: NSObject {
 
     /// Coalesces changes made close together into one publish.
     private func publishSoon() {
-        guard sync.paired else { return }
+        guard sync.isOn("cookbook") else { return }
         publishing?.cancel()
         publishing = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(300))
@@ -247,7 +254,7 @@ final class CookTimers: NSObject {
     /// Puts this phone's picture on the relay (timer-sync `timersState`).
     func publish() async {
         let now = LocalFiles.now()
-        guard sync.paired, let merged = try? await ModuleHost.shared.call("timer-sync.sys.mjs", "mergeTimers", [[picture], .number(now)]),
+        guard sync.isOn("cookbook"), let merged = try? await ModuleHost.shared.call("timer-sync.sys.mjs", "mergeTimers", [[picture], .number(now)]),
               let state = try? await ModuleHost.shared.call("timer-sync.sys.mjs", "timersState", [merged, ["name": .string(PhoneSync.name)], .number(now)])
         else { return }
         do {
