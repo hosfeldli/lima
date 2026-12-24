@@ -40,11 +40,16 @@ other's changes pushed, as two real Macs do:
      same. A page in a call on B is refused, the bar says so, and a click
      in the page tries again; a Mac that doesn't answer is said plainly.
      Before and after numbers print (`--tabs` runs only this part).
-  7. B turns sync off in Settings → Sync: its logs leave the relay, A's
+  7. Cookbook timers: a recipe A saves reaches B; a timer A starts shows
+     running in B's Cook along within two seconds, B pauses it there and A
+     has it paused, A resets it and it leaves B. A short timer rings (a
+     toast) on both; one reset on B before it ends rings on neither. A
+     recipe note's timer stays on A (`--timers` runs only this part).
+  8. B turns sync off in Settings → Sync: its logs leave the relay, A's
      map no longer shows it, and a tab A adds to Bank next doesn't reach B.
      B joins again with A's code, links Money again and gets it.
 
-    python3 browser/tests/sync_live.py build/Lima.app [--tabs]
+    python3 browser/tests/sync_live.py build/Lima.app [--tabs | --timers]
 """
 import functools
 import http.server
@@ -649,6 +654,174 @@ def tabs_in_use(a, b, check, pages, shots=None):
     return timings
 
 
+# ---- Cookbook timers between the two Macs
+
+TIMERS_COMMON = r"""
+const { LimaRecipeTimers } = ChromeUtils.importESModule("resource://lima/LimaRecipeTimers.sys.mjs");
+const { LimaCookbook } = ChromeUtils.importESModule("resource://lima/LimaCookbook.sys.mjs");
+const timerOf = sid => LimaRecipeTimers.list().timers.find(timer => timer.sid === sid) ?? null;
+const toasts = () => [...(win.document.getElementById("lima-toasts")?.children ?? [])].map(node => node.textContent);
+"""
+
+TIMER_RECIPE = r"""
+const { record } = await LimaCookbook.save({ title: "Synced soup", servings: 2, source: { url: "https://recipes.example/synced-soup", site: "recipes.example" },
+  ingredients: [{ quantity: 1, unit: "l", name: "stock" }, { quantity: 2, name: "carrots" }],
+  steps: [{ text: "Simmer the stock for 20 minutes." }, { text: "Add the carrots and cook for 10 minutes." }, { text: "Rest for 5 minutes." }] });
+await LimaSync.syncNow(win);
+return record.id;
+"""
+
+TIMER_HAS_RECIPE = r"""
+await LimaSync.syncNow(win);
+return !!(await until(() => LimaCookbook.get(args.id).catch(() => null), 20000));
+"""
+
+TIMER_START = r"""
+const at = Date.now();
+LimaRecipeTimers.start({ id: `cookbook:${args.id}:${args.step}:0`, recipe: `cookbook:${args.id}`, title: "Synced soup", label: args.label,
+  step: args.step, minutes: args.minutes, cookbook: args.id });
+return at;
+"""
+
+TIMER_SEES = r"""
+const timer = await until(() => { const found = timerOf(args.sid); return (args.state ? found?.state === args.state : !found) ? (found ?? true) : null; }, args.ms ?? 8000);
+return { at: Date.now(), timer, picture: LimaRecipeTimers.syncPicture() };
+"""
+
+TIMER_DO = r"""
+LimaRecipeTimers[args.op]({ id: args.id });
+return Date.now();
+"""
+
+TIMER_RINGS = r"""
+// Rung here: done, and its toast (one waits for Lima to come forward, so it comes forward).
+const timer = await until(() => timerOf(args.sid)?.state === "done" ? timerOf(args.sid) : null, args.ms ?? 10000);
+win.dispatchEvent(new win.Event("activate"));
+await wait(400);
+return { done: !!timer, toasts: toasts() };
+"""
+
+TIMER_NOTE = r"""
+// A recipe note's timer: no Cookbook id, so it stays here.
+LimaRecipeTimers.start({ id: "note-key:0:0", recipe: "note-key", title: "Note soup", label: "Step 1, 3 min", step: 0, minutes: 3, note: "n1" });
+await LimaRecipeTimers.syncSettled();
+await wait(600);
+const picture = LimaRecipeTimers.syncPicture();
+LimaRecipeTimers.reset({ id: "note-key:0:0" });
+return picture.timers.map(timer => timer.sid);
+"""
+
+COOK_ALONG = r"""
+const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+const box = () => document.querySelector(".cookbook-timer");
+for (let i = 0; i < 100 && box()?.dataset.state !== args.state; i++) await wait(100);
+const button = [...(box()?.querySelectorAll(".cookbook-pill") ?? [])].find(node => node.textContent === args.click);
+if (button) button.click();
+return { state: box()?.dataset.state ?? null, label: document.querySelector(".cookbook-label")?.textContent ?? null, clicked: !!button, at: Date.now() };
+"""
+
+
+def recipe_timers(a, b, check):
+    """A Cookbook timer started, paused and reset on either Mac follows on the other, and rings on both."""
+    rid = chrome(a, COMMON + TIMERS_COMMON + TIMER_RECIPE)
+    if not isinstance(rid, str):
+        raise RuntimeError(f"A saves a recipe: {rid}")
+    check(chrome(b, COMMON + TIMERS_COMMON + TIMER_HAS_RECIPE, {"id": rid}), "the recipe A saved reaches B's Cookbook")
+    b.send("Marionette:SetContext", {"value": "content"})
+    b.send("WebDriver:Navigate", {"url": f"about:lima?view=cookbook&recipe={rid}&cook=1"})
+    b.send("Marionette:SetContext", {"value": "chrome"})
+    idle = content(b, COOK_ALONG, {"state": "idle"})
+    check(idle and idle["state"] == "idle", f"B is cooking along on the recipe, its timer idle: {idle}")
+
+    # A starts the first step's timer: running in B's Cook along within 2 s.
+    sid, lid = f"{rid}/0/0", f"cookbook:{rid}:0:0"
+    at = chrome(a, COMMON + TIMERS_COMMON + TIMER_START, {"id": rid, "step": 0, "minutes": 20, "label": "Step 1, 20 min"})
+    seen = chrome(b, COMMON + TIMERS_COMMON + TIMER_SEES, {"sid": sid, "state": "running"})
+    took = (seen["at"] - at) / 1000 if seen and seen["timer"] else None
+    print(f"  a timer A started was running on B in {took} s")
+    check(took is not None and took < 2, f"a timer started on A runs on B within 2 s: {took} {seen}")
+    shown = content(b, COOK_ALONG, {"state": "running", "click": "Pause"})
+    check(shown and shown["state"] == "running" and shown["clicked"], f"B's Cook along shows it running, and B pauses it there: {shown}")
+    left = (seen or {}).get("timer") or {}
+    check(abs((left.get("endsAt") or 0) - (at + 20 * 60000)) < 2000, f"it ends when A's does: {left}")
+
+    # Paused on B: paused on A.
+    paused = chrome(a, COMMON + TIMERS_COMMON + TIMER_SEES, {"sid": sid, "state": "paused"})
+    took = (paused["at"] - shown["at"]) / 1000 if paused and paused["timer"] else None
+    print(f"  B's pause reached A in {took} s")
+    check(took is not None and took < 2, f"paused on B, paused on A within 2 s: {took} {paused}")
+    check(paused and paused["timer"] and 19 * 60000 < paused["timer"]["remainingMs"] <= 20 * 60000, f"with the time B left: {paused}")
+
+    # Reset on A: gone on B, and B's Cook along is idle again.
+    at = chrome(a, COMMON + TIMERS_COMMON + TIMER_DO, {"op": "reset", "id": lid})
+    gone = chrome(b, COMMON + TIMERS_COMMON + TIMER_SEES, {"sid": sid, "state": None})
+    took = (gone["at"] - at) / 1000 if gone and gone["timer"] else None
+    print(f"  A's reset reached B in {took} s")
+    check(took is not None and took < 2, f"reset on A, gone on B within 2 s: {took} {gone}")
+    check(content(b, COOK_ALONG, {"state": "idle"})["state"] == "idle", "B's Cook along shows it idle again")
+    tomb = [timer for timer in (gone or {}).get("picture", {}).get("timers", []) if timer["sid"] == sid]
+    check(tomb and tomb[0]["state"] == "reset", f"the reset stays as a tombstone, so no Mac brings it back: {tomb}")
+
+    # A short timer rings on both Macs.
+    sid = f"{rid}/2/0"
+    chrome(a, COMMON + TIMERS_COMMON + TIMER_START, {"id": rid, "step": 2, "minutes": 3 / 60, "label": "Step 3, rings on both"})
+    check(chrome(b, COMMON + TIMERS_COMMON + TIMER_SEES, {"sid": sid, "state": "running"})["timer"], "B has the short timer running")
+    for name, lima in (("B", b), ("A", a)):
+        rang = chrome(lima, COMMON + TIMERS_COMMON + TIMER_RINGS, {"sid": sid})
+        check(rang and rang["done"] and any("Timer done" in text and "rings on both" in text for text in rang["toasts"]),
+              f"the timer rings on {name}: {rang}")
+
+    # One reset on B before it ends rings on neither.
+    sid, lid = f"{rid}/1/0", f"cookbook:{rid}:1:0"
+    chrome(a, COMMON + TIMERS_COMMON + TIMER_START, {"id": rid, "step": 1, "minutes": 4 / 60, "label": "Step 2, reset in time"})
+    check(chrome(b, COMMON + TIMERS_COMMON + TIMER_SEES, {"sid": sid, "state": "running"})["timer"], "B has the timer it will reset")
+    chrome(b, COMMON + TIMERS_COMMON + TIMER_DO, {"op": "reset", "id": lid})
+    check(chrome(a, COMMON + TIMERS_COMMON + TIMER_SEES, {"sid": sid, "state": None})["timer"], "B's reset reaches A")
+    time.sleep(5)
+    for name, lima in (("A", a), ("B", b)):
+        rang = chrome(lima, COMMON + TIMERS_COMMON + TIMER_RINGS, {"sid": sid, "ms": 500})
+        check(rang and not rang["done"] and not any("reset in time" in text for text in rang["toasts"]), f"a timer reset on B never rings on {name}: {rang}")
+
+    # A recipe note's timer never leaves A.
+    kept = chrome(a, COMMON + TIMERS_COMMON + TIMER_NOTE)
+    check(isinstance(kept, list) and not any(entry.startswith("note-key") for entry in kept), f"a recipe note's timer stays on A: {kept}")
+
+
+def timers_only(app):
+    """Only the Cookbook timers part: two Macs pair and go straight to it."""
+    harness.APP = app
+    problems = []
+
+    def check(ok, message):
+        if not ok:
+            problems.append(message)
+
+    with tempfile.TemporaryDirectory(prefix="lsl-", dir="/tmp") as base:
+        base = Path(base)
+        relay, harness.RELAY_URL = start_relay(base)
+        sync_dir = base / "drive"
+        sync_dir.mkdir()
+        a = b = None
+        try:
+            a = start(base / "mac-a", sync_dir)
+            b = start(base / "mac-b", sync_dir)
+            code = chrome(a, 'const { code } = await call("sync.pair", {}); return code;')
+            check(chrome(b, 'await call("sync.pair", { code: args.code }); return (await call("sync.status")).paired;', {"code": code}), "B pairs")
+            recipe_timers(a, b, check)
+        finally:
+            for lima in (a, b):
+                if lima is not None and getattr(lima, "process", None) is not None:
+                    try:
+                        lima.quit()
+                    except Exception:
+                        lima.shut_down()
+            relay.terminate()
+    if problems:
+        raise SystemExit("sync live (timers):\n  " + "\n  ".join(problems))
+    print("sync live (timers): a Cookbook timer started, paused and reset on either Mac followed on the other within two seconds, "
+          "rang on both, a reset in time rang on neither, and a recipe note's timer stayed put")
+
+
 SHOT_THEME = r"""
 win.document.getElementById("lima-search-input")?.dispatchEvent(new win.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
 Services.prefs.setStringPref("lima.theme", args.dark ? "dark" : "light");
@@ -888,6 +1061,9 @@ def main(app):
             finally:
                 server.shutdown()
 
+            # ---- Cookbook timers follow between the two Macs.
+            recipe_timers(a, b, check)
+
             # ---- B turns sync off in Settings.
             b.send("Marionette:SetContext", {"value": "content"})
             b.send("WebDriver:Navigate", {"url": "about:lima?view=integrations&section=sync"})
@@ -926,7 +1102,9 @@ def main(app):
 
 
 if __name__ == "__main__":
-    if "--tabs" in sys.argv:
+    if "--timers" in sys.argv:
+        timers_only(Path(sys.argv[1]))
+    elif "--tabs" in sys.argv:
         shots = next((arg.split("=", 1)[1] for arg in sys.argv if arg.startswith("--shots=")), None)
         tabs_only(Path(sys.argv[1]), Path(shots) if shots else None)
     else:

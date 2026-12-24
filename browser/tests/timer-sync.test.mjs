@@ -1,6 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { cleanTimer, leftAt, mergeTimers, parseSyncId, stamp, statusAt, timerChanges, timerSyncId, timersState, KEEP_MS } from "../overlay/lima/ui/timer-sync.sys.mjs";
+import { readFileSync } from "node:fs";
+import { cleanTimer, leftAt, mergeTimers, parseSyncId, stamp, statusAt, timerChanges, timerSyncId, timersState, EXTRA_INDEX, KEEP_MS } from "../overlay/lima/ui/timer-sync.sys.mjs";
+import { recordFromNote, recordFromRecipe } from "../overlay/lima/ui/cookbook.sys.mjs";
+import { recipeMarkdown, stepTimers, typicalTimer } from "../overlay/lima/ui/recipe.sys.mjs";
+import { detectRecipe } from "../overlay/lima/ui/recipe-detect.sys.mjs";
+import { parseHTML } from "./mini-dom.mjs";
 
 const NOW = 1_800_000_000_000;
 const running = (sid, rev, by, endsAt = NOW + 60_000) => ({ sid, state: "running", rev, by, durationMs: 60_000, endsAt, label: "Simmer", title: "Soup" });
@@ -67,4 +72,41 @@ test("changes name what to ring, schedule or cancel", () => {
   const state = timersState(after, { name: "Kitchen Mac" }, NOW);
   assert.equal(state.v, 1);
   assert.equal(state.timers.length, 2);
+});
+
+// How the Mac's Cookbook (cookbook.js steps()) and the phone (phone-cookbook.js
+// stepsOf) read a record's steps: the same line in both.
+const stepsOf = record => (record.recipe?.steps ?? []).map(step => typeof step === "string" ? { text: step } : step).filter(step => typeof step?.text === "string")
+  .map(step => ({ ...step, timers: Array.isArray(step.timers) ? step.timers : stepTimers(step.text) }));
+/** Every step timer's sync id, with what it times: own times by place, else a typical one at 0. */
+const sids = (id, steps) => steps.flatMap((step, index) => step.timers.length
+  ? step.timers.map((timer, at) => [timerSyncId(id, index, at), timer.minutes])
+  : (typical => typical ? [[timerSyncId(id, index, 0), typical.minutes]] : [])(typicalTimer(step.text)));
+const page = name => detectRecipe(parseHTML(readFileSync(new URL(`./fixtures/recipes/${name}`, import.meta.url), "utf8")), { url: `https://recipes.example/${name}` });
+
+test("a step timer has one sync id however the recipe is read: the page, the Cookbook record, a moved note, a synced copy", () => {
+  let checked = 0;
+  for (const name of ["microdata-classic.html", "wprm-yoast-graph.html", "food-lab-cdata.html", "sections/headings-per-part.html", "sections/tasty-groups.html"]) {
+    const spec = page(name);
+    assert.ok(spec, name);
+    const id = "r-1";
+    // As the page gives it: spec.steps by index, each step's own times.
+    const fromSpec = sids(id, spec.steps.map(step => typeof step === "string" ? { text: step } : step).filter(step => typeof step?.text === "string")
+      .map(step => ({ ...step, timers: Array.isArray(step.timers) ? step.timers : stepTimers(step.text) })));
+    const record = recordFromRecipe(spec, { id, now: 1 });
+    const fromRecord = sids(id, stepsOf(record));
+    // Through the relay and the store: JSON, as the phone gets it.
+    const fromCopy = sids(id, stepsOf(JSON.parse(JSON.stringify(record))));
+    // A recipe note moved into the Cookbook.
+    const moved = recordFromNote({ id: "n1", title: spec.title, markdown: recipeMarkdown(spec) });
+    const fromNote = sids(id, stepsOf(moved));
+    assert.deepEqual(fromRecord, fromSpec, `${name}: record`);
+    assert.deepEqual(fromCopy, fromSpec, `${name}: synced copy`);
+    assert.deepEqual(fromNote, fromSpec, `${name}: moved note`);
+    assert.equal(stepsOf(record).length, spec.steps.length, `${name}: no step drops out, so later steps keep their numbers`);
+    checked += fromSpec.length;
+  }
+  assert.ok(checked >= 10, `${checked} timers checked`);
+  assert.equal(timerSyncId("r-1", 4, EXTRA_INDEX), "r-1/4/99");
+  assert.deepEqual(parseSyncId("r-1/4/99"), { cookbook: "r-1", step: 4, index: 99 });
 });

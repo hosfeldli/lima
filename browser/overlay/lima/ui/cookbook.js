@@ -17,6 +17,7 @@ import { renderers } from "./rich-content.js";
 import { signal } from "./signal.sys.mjs";
 import { timerClock, timerLeft, timerRequest, timerSnapshot, watchTimers } from "./recipe-view.js";
 import { DRAWINGS, drawing } from "./cookbook-drawings.sys.mjs";
+import { EXTRA_INDEX, timerSyncId } from "./timer-sync.sys.mjs";
 import { CHAPTERS, chapterOf, contents, cookSequence, cookingNow, drawingOf, factsLine, partsLine, runKey, searchRecipes, spreadOf, spreads } from "./cookbook.sys.mjs";
 import { bakingTips, stepHints, weighIngredient } from "./recipe-tips.sys.mjs";
 
@@ -482,6 +483,7 @@ export async function renderCookbook(app) {
   let asking = false;
   let starting = false;
   let shownStep = -1;
+  let shownTimer = "";
   let dial = null;
 
   function startCooking({ ask = false } = {}) {
@@ -531,14 +533,25 @@ export async function renderCookbook(app) {
     if (target < 0) return;
     timerRequest({ op: "run", recipe: runKey(recipe.id), steps: steps().length, step: order[target], title: recipe.title, cookbook: recipe.id }).catch(fail);
   }
-  /** The current step's timer: its own first time, else a typical one. */
+  /** A step's timer number `at`, as every device names it (timer-sync.sys.mjs):
+   * its place in the step's own times, 0 for a typical time, EXTRA_INDEX for
+   * one Add 5 min made. */
+  const timerAt = (index, at) => ({ id: `${runKey(recipe.id)}:${index}:${at}`, sid: timerSyncId(recipe.id, index, at) });
+  /** The current step's timer: one going for it (started here or on another
+   * device), else its own first time, else a typical one. */
   function stepTimer(index) {
     const step = steps()[index];
     if (!step) return null;
+    const going = timerSnapshot().timers.find(entry => entry.cookbook === recipe.id && entry.step === index && entry.state !== "done" && /:\d+$/.test(entry.id));
     const own = step.timers?.[0];
-    if (own) return { id: `${runKey(recipe.id)}:${index}:0`, minutes: own.minutes, label: own.label, typical: false };
+    if (going && going.id !== timerAt(index, 0).id) {
+      const at = Number(going.id.split(":").at(-1));
+      const theirs = step.timers?.[at];
+      return { ...timerAt(index, at), minutes: theirs?.minutes ?? going.durationMs / 60000, label: theirs?.label ?? going.label.replace(/^Step \d+, /, ""), typical: false };
+    }
+    if (own) return { ...timerAt(index, 0), minutes: own.minutes, label: own.label, typical: false };
     const typical = typicalTimer(step.text);
-    return typical ? { id: `${runKey(recipe.id)}:${index}:t`, minutes: typical.minutes, label: typical.label, typical: true } : null;
+    return typical ? { ...timerAt(index, 0), minutes: typical.minutes, label: typical.label, typical: true } : null;
   }
   function drawAsk() {
     const parts = recipeParts(recipeData()).filter(part => part.name);
@@ -581,8 +594,10 @@ export async function renderCookbook(app) {
       list.append(item);
     }
     const timer = stepTimer(index);
+    shownTimer = timer?.id ?? "";
     dial = timer ? timerDial() : null;
-    const timerState = () => timer ? timerSnapshot().timers.find(entry => entry.id === timer.id) : null;
+    // Found by sync id too: a timer another device started is the same one.
+    const timerState = () => timer ? timerSnapshot().timers.find(entry => entry.id === timer.id || (timer.sid && entry.sid === timer.sid)) : null;
     const startPause = el("button", { type: "button", class: "cookbook-pill", onclick: () => {
       const state = timerState();
       if (state?.state === "running") timerRequest({ op: "pause", id: timer.id }).catch(fail);
@@ -591,7 +606,7 @@ export async function renderCookbook(app) {
     const add = el("button", { type: "button", class: "cookbook-pill", onclick: () => {
       const state = timerState();
       if (state) timerRequest({ op: "add", id: timer.id, minutes: 5 }).catch(fail);
-      else timerRequest({ op: "start", id: timer?.id ?? `${runKey(recipe.id)}:${index}:extra`, recipe: runKey(recipe.id), title: recipe.title, label: `Step ${position + 1}, 5 min`, step: index, minutes: 5, cookbook: recipe.id }).catch(fail);
+      else timerRequest({ op: "start", id: timer?.id ?? timerAt(index, EXTRA_INDEX).id, recipe: runKey(recipe.id), title: recipe.title, label: `Step ${position + 1}, 5 min`, step: index, minutes: 5, cookbook: recipe.id }).catch(fail);
     } }, "Add 5 min");
     const next = el("button", { type: "button", class: "cookbook-pill primary", onclick: () => go(1) }, position === order.length - 1 ? "Finished" : "Next step");
     const timerBox = el("div", { class: "cookbook-timer", "data-state": "idle" },
@@ -666,7 +681,8 @@ export async function renderCookbook(app) {
       if (cooking && recipe) {
         const current = run();
         if (!current) { if (!asking && !starting) { cooking = false; draw(); } return; }
-        if (current.step !== shownStep) drawCooking(); else paintLive();
+        // Another step, or a timer for this one started on another device.
+        if (current.step !== shownStep || (stepTimer(current.step)?.id ?? "") !== shownTimer) drawCooking(); else paintLive();
       } else if (view.kind === "contents") {
         const slot = left.querySelector(".cookbook-now-slot");
         slot?.replaceChildren(cookingNote());

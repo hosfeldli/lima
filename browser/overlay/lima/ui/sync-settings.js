@@ -33,7 +33,8 @@ export function syncSettings() {
     codeRow.hidden = !code;
     if (!code) return;
     codeRow.replaceChildren(el("span", { class: "muted", text: "Code for your other Macs: " }), el("code", { text: code }),
-      el("button", { type: "button", class: "ghost", onclick: () => navigator.clipboard.writeText(code).then(() => { status.textContent = "Code copied."; }) }, "Copy"));
+      el("button", { type: "button", class: "ghost", onclick: () => navigator.clipboard.writeText(code).then(() => { status.textContent = "Code copied."; }) }, "Copy"),
+      el("small", { class: "muted sync-phone", text: "Lima on iPhone pairs with the same code, in Settings → Sync." }));
   };
 
   async function paint() {
