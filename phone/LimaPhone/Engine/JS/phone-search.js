@@ -1,0 +1,59 @@
+// Search on the phone: your notes and recipes ranked by Lima's search-ranking,
+// with Teach Search (search-teach) learned on this phone only.
+import { searchRecipes } from "./shared/cookbook.sys.mjs";
+import { rankLocal } from "./shared/search-ranking.sys.mjs";
+import { lessonFor, offerTeach, pinFor, sinkRows, sunkFor, targetKey, targetOf, taughtText, teachable } from "./shared/search-teach.sys.mjs";
+
+const words = text => String(text ?? "").toLowerCase().normalize("NFKD").replace(/[̀-ͯ]/g, "").split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+
+/** A note as Search sees it: the row the Mac's search panel makes. */
+const noteItem = note => ({ key: `note:${note.id}`, kind: "note", title: note.title || "Untitled", url: `about:lima?note=${encodeURIComponent(note.id)}`,
+  noteId: note.id, lastUsed: note.modifiedAt || undefined });
+/** A recipe as Search sees it. Its address is the page it came from, as on the Mac. */
+const recipeItem = record => ({ key: `recipe:${record.id}`, kind: "recipe", title: record.title || "Recipe",
+  url: record.recipe?.source?.url || `about:lima?view=cookbook&recipe=${encodeURIComponent(record.id)}`, recipeId: record.id,
+  lastUsed: record.cookedAt || record.updatedAt || record.savedAt || undefined });
+
+const row = item => ({ key: item.key, kind: item.kind, title: item.title, id: item.noteId ?? item.recipeId, rank: item.rank ?? 0,
+  sunk: !!item.sunk, teachable: teachable(item), target: targetOf(item) });
+
+/** Notes ({ id, title, text, modifiedAt }; a locked note has no text) and Cookbook
+ * records matching `query`, best first in each group, with what you taught. */
+export function rank({ query, notes = [], recipes = [], lessons = [], now = Date.now(), limit = 8 }) {
+  const terms = words(query);
+  // Text inside a note counts like the Mac's index does (its score), below a title match.
+  const noteItems = notes.map(note => {
+    const body = words(note.text).join(" ");
+    const inBody = terms.length && terms.every(term => body.includes(term));
+    return { ...noteItem(note), ...(inBody ? { score: 450 } : {}) };
+  });
+  const hits = new Map(searchRecipes(recipes, query, { limit: 500 }).map(hit => [hit.record.id, hit]));
+  const recipeItems = recipes.map(record => {
+    const hit = hits.get(record.id);
+    return { ...recipeItem(record), ...(hit ? { score: Math.min(900, hit.score * 40) } : {}) };
+  });
+  const pin = pinFor(query, lessons, { exists: lesson => [...noteItems, ...recipeItems].some(item => targetOf(item) && targetKey(targetOf(item)) === targetKey(lesson.target)) });
+  const sunk = sunkFor(query, lessons);
+  const ranked = items => {
+    let out = rankLocal(query, items, now, Infinity);
+    if (pin) {
+      const at = out.findIndex(item => targetKey(targetOf(item)) === targetKey(pin.lesson.target));
+      const taught = at >= 0 ? out[at] : items.find(item => targetKey(targetOf(item) ?? "") === targetKey(pin.lesson.target));
+      if (taught) out = [{ ...taught, taught: true }, ...out.filter((_, index) => index !== at)];
+    }
+    return sinkRows(out, sunk).slice(0, limit).map(item => ({ ...row(item), taught: !!item.taught }));
+  };
+  const notesOut = ranked(noteItems), recipesOut = ranked(recipeItems);
+  return {
+    notes: notesOut, recipes: recipesOut,
+    offerTeach: offerTeach({ text: query, settled: true, hidden: 0, target: pin?.lesson.target ?? null }),
+  };
+}
+
+/** The lesson for teaching `query` to find a note or a recipe first ("first"), or never ("not"). */
+export function teach({ query, note = null, recipe = null, kind = "first", now = Date.now() }) {
+  const item = note ? noteItem(note) : recipe ? recipeItem(recipe) : null;
+  if (!item || !teachable(item)) return null;
+  const lesson = lessonFor(item, query, { kind });
+  return lesson && { ...lesson, id: `${now.toString(36)}-${Math.random().toString(36).slice(2, 8)}`, at: now, said: taughtText(lesson) };
+}
