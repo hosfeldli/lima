@@ -53,7 +53,7 @@ struct RelayCredentials: Sendable, Equatable {
 
     static func hex(_ key: SymmetricKey) -> String { key.withUnsafeBytes { Data($0) }.map { String(format: "%02x", $0) }.joined() }
 
-    /// A channel's opaque id ("notebook", "records", "tabs").
+    /// A channel's opaque id ("notebook", "records", "tabs", "view").
     func channel(_ name: String) -> String { Self.hex(derive("channel:\(name)", 8)) }
 
     /// A Mac's opaque handle on the relay, from its device id.
@@ -485,7 +485,7 @@ actor SyncRelay {
 
     private func listenTask(_ credentials: RelayCredentials, device: String) -> Task<Void, Never> {
         let transport = transport, handle = credentials.handle(device)
-        let names = Dictionary(uniqueKeysWithValues: ["notebook", "records", "tabs"].map { (credentials.channel($0), $0) })
+        let names = Dictionary(uniqueKeysWithValues: ["notebook", "records", "tabs", "view"].map { (credentials.channel($0), $0) })
         let emit = emit
         return Task.detached {
             var delay: UInt64 = 500
@@ -494,7 +494,7 @@ actor SyncRelay {
                 do {
                     try await transport.listen(credentials, device: handle) { event in
                         if event.kind == "open" {
-                            for what in ["records", "notebook", "tabs", "message"] { emit("sync.remote", .object(["what": .string(what), "catchUp": .bool(true)])) }
+                            for what in ["records", "notebook", "tabs", "message", "view"] { emit("sync.remote", .object(["what": .string(what), "catchUp": .bool(true)])) }
                             return
                         }
                         let what = event.kind == "mail" ? "message" : event.kind == "away" || event.kind == "left" ? "tabs" : event.channel.flatMap { names[$0] }
@@ -602,6 +602,27 @@ actor SyncRelay {
         try ChaChaPoly.seal(try JSONEncoder().encode(value), using: credentials.liveKey).combined
     }
 
+    /// A page's live view as it travels, held to sensible sizes: its key and
+    /// address, scroll position, a counter, and at most 200 fields of at most
+    /// 20,000 characters each, by the page's own id for them (`f`), with a
+    /// value (`v`) or a tick (`c`).
+    static func viewState(_ params: JSONValue?, key: String) -> JSONValue {
+        let scroll = params?["scroll"]
+        var fields: [JSONValue] = []
+        for field in (params?["fields"]?.arrayValue ?? []).prefix(1_000) where fields.count < 200 {
+            guard let id = field["f"]?.stringValue, !id.isEmpty, id.count <= 300 else { continue }
+            var out: [String: JSONValue] = ["f": .string(id)]
+            if let value = field["v"]?.stringValue { out["v"] = .string(String(value.prefix(20_000))) }
+            else if let checked = field["c"]?.boolValue { out["c"] = .bool(checked) }
+            else { continue }
+            fields.append(.object(out))
+        }
+        return .object(["key": .string(key), "url": .string(String((params?["url"]?.stringValue ?? "").prefix(2_048))),
+                        "scroll": .object(["x": .number((scroll?["x"]?.doubleValue ?? 0).rounded()), "y": .number((scroll?["y"]?.doubleValue ?? 0).rounded())]),
+                        "fields": .array(fields), "seq": .number(params?["seq"]?.doubleValue ?? 0),
+                        "at": .number((Date().timeIntervalSince1970 * 1000).rounded())])
+    }
+
     static func openLive(_ data: Data, _ credentials: RelayCredentials) -> JSONValue? {
         guard let box = try? ChaChaPoly.SealedBox(combined: data), let plain = try? ChaChaPoly.open(box, using: credentials.liveKey) else { return nil }
         return try? JSONDecoder().decode(JSONValue.self, from: plain)
@@ -650,7 +671,7 @@ extension Runtime {
                 .object(["key": .string(String((tab["key"]?.stringValue ?? "").prefix(2_100))), "url": .string(String((tab["url"]?.stringValue ?? "").prefix(2_048))),
                          "title": .string(String((tab["title"]?.stringValue ?? "").prefix(300))), "selected": .bool(tab["selected"]?.boolValue == true),
                          "used": .number(tab["used"]?.doubleValue ?? 0), "since": .number(tab["since"]?.doubleValue ?? 0),
-                         "took": .number(tab["took"]?.doubleValue ?? 0)])
+                         "took": .number(tab["took"]?.doubleValue ?? 0), "viewing": .bool(tab["viewing"]?.boolValue == true)])
             }
             let value: JSONValue = .object(["name": .string(String((params?["name"]?.stringValue ?? HandoffService.computerName()).prefix(80))),
                                             "tabs": .array(tabs), "at": .number((Date().timeIntervalSince1970 * 1000).rounded()), "active": .bool(params?["active"]?.boolValue == true)])
@@ -674,6 +695,38 @@ extension Runtime {
                 return .object(value)
             }
             return .object(["macs": .array(macs), "me": .string(mine)])
+        }
+        // The page this Mac holds in front, as your other Macs viewing it
+        // follow it live: its scroll position and the form fields you
+        // changed (never passwords, card numbers or one-time codes, never a
+        // private window or the vault: the browser leaves those out, see
+        // ui/tab-elsewhere.sys.mjs). Sealed, one state per Mac on the "view"
+        // channel, the latest only; no key clears it.
+        register("sync.view.publish") { [unowned self] params, context in
+            try userOnly(context)
+            let (credentials, device, relay) = try await paired(self)
+            let key = String((params?["key"]?.stringValue ?? "").prefix(2_100))
+            var data = Data()
+            if !key.isEmpty {
+                let value = SyncRelay.viewState(params, key: key)
+                data = try SyncRelay.sealLive(value, credentials)
+                guard data.count < 300_000 else { throw BridgeError(.badRequest, "That's too much to send at once.") }
+            }
+            try await relayed { try await relay.transport.putState(credentials, channel: credentials.channel("view"), device: credentials.handle(device),
+                                                                   data: data, ttl: 600) }
+            return .object(["sent": .bool(!data.isEmpty), "bytes": .number(Double(data.count))])
+        }
+        register("sync.view.others") { [unowned self] params, context in
+            try userOnly(context)
+            let (credentials, device, relay) = try await paired(self)
+            let mine = credentials.handle(device)
+            let states = try await relayed { try await relay.transport.states(credentials, channel: credentials.channel("view")) }
+            let views: [JSONValue] = states.filter { $0.device != mine }.compactMap { state in
+                guard case .object(var value)? = SyncRelay.openLive(state.data, credentials) else { return nil }
+                value["device"] = .string(state.device)
+                return .object(value)
+            }
+            return .object(["views": .array(views), "me": .string(mine)])
         }
         // A sealed message to one of your Macs (Take Over), and this Mac's.
         register("sync.message.send") { [unowned self] params, context in

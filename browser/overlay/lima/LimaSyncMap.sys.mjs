@@ -2,19 +2,20 @@
  * Settings → Sync, ⌘K and the app menu.
  *
  * Without sync, it walks you through turning it on: Turn On Sync on the
- * first Mac (a code), Join with that code on the next, then pick what syncs
- * (Everything, Just my containers, Just my notes and recipes, or each kind).
+ * first Mac (a code), Join with that code on the next, then pick what syncs:
+ * a switch each for the Notebook, the Cookbook and the live pages in linked
+ * containers. Nothing else syncs, and there's no switch for everything.
  *
  * With sync on, it's the map: a column per Mac with its containers, and a
  * line for each link. Only container to container: drag a container onto a
  * container on another Mac to link them; click a line or a container for
- * what it syncs with, to unlink it, or to let the two share sign-ins.
+ * what it syncs with, or to unlink it.
  * Everything you can drag you can also do from the panel on the right with
  * the keyboard. Turn Off Sync ends it on this Mac. What a link means is in
  * ui/sync-map.sys.mjs; LimaSync stores and applies it. */
 
-import { OFF_BY_DEFAULT, SYNC_KINDS, syncStatusText } from "resource://lima/ui/sync-kinds.sys.mjs";
-import { buildMap, linksText, presetOf, suggestions, SYNC_PRESETS, targetsFor } from "resource://lima/ui/sync-map.sys.mjs";
+import { SYNC_KINDS, syncStatusText } from "resource://lima/ui/sync-kinds.sys.mjs";
+import { buildMap, linksText, suggestions, targetsFor } from "resource://lima/ui/sync-map.sys.mjs";
 
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
@@ -49,7 +50,6 @@ class SyncWindow {
     this.selected = null;
     this.sheet = false;
     this.message = "";
-    this.confirm = null;
     this.confirmOff = false;
     this.busy = false;
   }
@@ -84,8 +84,8 @@ class SyncWindow {
     if (event.key === "Escape") {
       event.preventDefault();
       if (this.drag) return this.endDrag(null);
-      if (this.sheet || this.selected || this.confirm || this.confirmOff) {
-        this.sheet = false; this.selected = null; this.confirm = null; this.confirmOff = false;
+      if (this.sheet || this.selected || this.confirmOff) {
+        this.sheet = false; this.selected = null; this.confirmOff = false;
         return this.render();
       }
       this.win.close();
@@ -181,7 +181,7 @@ class SyncWindow {
     code.addEventListener("keydown", event => { if (event.key === "Enter") join(); });
     return this.h("div", { class: "sync-setup" },
       this.h("h2", { text: "Sync your Macs" }),
-      this.h("p", { class: "muted", text: "Your notes, recipes, settings and the containers you link, on each of your Macs. Your main sidebar stays on each Mac. Sealed on this Mac first: Lima's server can't read it." }),
+      this.h("p", { class: "muted", text: "Your notes, your recipes and the live pages in containers you link, on each of your Macs. Nothing else: your settings, sign-ins and main sidebar stay on each Mac. Sealed on this Mac first: Lima's server can't read it." }),
       this.h("div", { class: "sync-choices" },
         this.h("section", { class: "sync-choice" },
           this.h("h3", { text: "Start here" }),
@@ -196,50 +196,28 @@ class SyncWindow {
           this.h("div", { class: "sync-join-row" }, code, this.h("button", { type: "button", class: "sync-join", onclick: join }, "Join")))));
   }
 
-  /** What syncs: a ready-made choice, or a switch per kind. */
+  /** What syncs: a switch for each of the three things that can. */
   whatSyncs() {
     const on = this.kindsOn();
-    const kinds = SYNC_KINDS.map(kind => kind.id);
-    const preset = presetOf(on, kinds);
-    const presets = this.h("div", { class: "sync-presets", role: "radiogroup", "aria-label": "What syncs" },
-      ...SYNC_PRESETS.map(item => this.h("button", { type: "button", role: "radio", class: "sync-preset", "data-preset": item.id,
-        "aria-checked": item.id === preset ? "true" : "false", onclick: () => this.act(() => this.applyPreset(item), `${item.title}: done.`) },
-      this.h("strong", { text: item.title }), this.h("small", { class: "muted", text: item.detail }))),
-      this.h("span", { class: "sync-preset-custom", hidden: preset !== "custom", text: "Your own choice" }));
     const switches = this.h("div", { class: "sync-kinds" }, ...SYNC_KINDS.map(kind => {
       const input = this.h("input", { type: "checkbox", "data-kind": kind.id, checked: !!on[kind.id] });
-      input.addEventListener("change", () => {
-        if (kind.id === "cookies" && input.checked) { input.checked = false; this.confirm = { kind: "cookies" }; return this.render(); }
-        this.act(() => this.setKind(kind.id, input.checked));
-      });
+      input.addEventListener("change", () => this.act(() => this.setKind(kind.id, input.checked)));
       return this.h("label", { class: "sync-kind" }, input, this.h("span", {}, this.h("strong", { text: kind.title }), this.h("small", { class: "muted", text: kind.detail })));
     }));
     const close = () => { this.sheet = false; this.render(); };
     const scrim = this.h("div", { class: "sync-scrim" },
       this.h("section", { class: "sync-sheet", role: "dialog", "aria-modal": "true", "aria-label": "What syncs" },
-        this.h("h2", { text: "What syncs" }), presets, this.confirmSignIns(), switches,
+        this.h("h2", { text: "What syncs" }),
+        this.h("p", { class: "muted", text: "These three, and nothing else. Your settings, sign-ins and main sidebar stay on each Mac." }), switches,
         this.h("div", { class: "sync-sheet-end" }, this.h("button", { type: "button", class: "primary sync-sheet-done", onclick: close }, "Done"))));
     scrim.addEventListener("click", event => { if (event.target === scrim) close(); });
     return scrim;
   }
 
-  confirmSignIns() {
-    if (!this.confirm) return null;
-    return this.h("div", { class: "sync-confirm", role: "alert" },
-      this.h("p", { text: "Your other Macs will be signed in wherever a linked container shares sign-ins, within seconds. Sealed on your Mac; Lima's server can't read it. The vault and private windows never share." }),
-      this.h("button", { type: "button", class: "primary sync-confirm-cookies", onclick: () => this.act(async () => {
-        const pending = this.confirm;
-        this.confirm = null;
-        await this.setKind("cookies", true);
-        if (pending.edge) await lazy.LimaSync.setSignIns(this.browserWindow(), pending.edge, true);
-      }) }, "Share Sign-ins"),
-      this.h("button", { type: "button", onclick: () => { this.confirm = null; this.render(); } }, "Cancel"));
-  }
-
   kindsOn() {
     const on = {};
     for (const kind of SYNC_KINDS) {
-      on[kind.id] = kind.id === "notebook" ? !!this.notebook.enabled : this.status?.kinds?.[kind.id] ?? !OFF_BY_DEFAULT.includes(kind.id);
+      on[kind.id] = kind.id === "notebook" ? !!this.notebook.enabled : this.status?.kinds?.[kind.id] ?? true;
     }
     return on;
   }
@@ -251,15 +229,6 @@ class SyncWindow {
     }
     await call("sync.setKind", { kind, on });
     if (on) await lazy.LimaSync.syncNow(this.browserWindow());
-  }
-
-  async applyPreset(preset) {
-    const on = this.kindsOn();
-    for (const kind of SYNC_KINDS) {
-      if (kind.id === "cookies") continue;
-      const want = preset.kinds.includes(kind.id);
-      if (!!on[kind.id] !== want) await this.setKind(kind.id, want);
-    }
   }
 
   // MARK: The map
@@ -361,21 +330,13 @@ class SyncWindow {
       const a = this.anchor(edge.a, boxB.left + boxB.width / 2), b = this.anchor(edge.b, boxA.left + boxA.width / 2);
       const d = this.curve(a, b);
       const group = this.doc.createElementNS(SVG, "g");
-      group.setAttribute("class", `sync-line by-${edge.by}${this.selected?.edge === edge.id ? " selected" : ""}${edge.cookies ? " cookies" : ""}`);
+      group.setAttribute("class", `sync-line by-${edge.by}${this.selected?.edge === edge.id ? " selected" : ""}`);
       group.setAttribute("data-edge", edge.id);
       for (const kind of ["hit", "stroke"]) {
         const path = this.doc.createElementNS(SVG, "path");
         path.setAttribute("d", d);
         path.setAttribute("class", kind);
         group.append(path);
-      }
-      if (edge.cookies) {
-        const badge = this.doc.createElementNS(SVG, "circle");
-        badge.setAttribute("cx", String((a.x + b.x) / 2));
-        badge.setAttribute("cy", String((a.y + b.y) / 2));
-        badge.setAttribute("r", "5");
-        badge.setAttribute("class", "badge");
-        group.append(badge);
       }
       group.addEventListener("click", () => { this.selected = { edge: edge.id }; this.render(); });
       this.svg.append(group);
@@ -477,7 +438,7 @@ class SyncWindow {
     return this.h("li", { class: "sync-link" },
       this.h("button", { type: "button", class: "link", onclick: () => { this.selected = { edge: edge.id }; this.render(); } },
         `${other.name} on ${this.macName(other.mac)}`),
-      this.h("small", { class: "muted", text: edge.cookies ? "Linked, with sign-ins" : "Linked" }),
+      this.h("small", { class: "muted", text: "Linked" }),
       this.h("button", { type: "button", class: "sync-disconnect", onclick: () => this.act(() => lazy.LimaSync.disconnect(this.browserWindow(), edge.id), "They no longer sync.") }, "Disconnect"));
   }
 
@@ -506,19 +467,10 @@ class SyncWindow {
 
   edgePanel(edge) {
     const a = this.map.nodes.get(edge.a), b = this.map.nodes.get(edge.b);
-    const cookiesOn = !!this.status?.kinds?.cookies;
-    const signIns = this.h("input", { type: "checkbox", class: "sync-sign-ins", checked: edge.cookies });
-    signIns.addEventListener("change", () => {
-      if (signIns.checked && !cookiesOn) { signIns.checked = false; this.confirm = { kind: "cookies", edge: edge.id }; return this.render(); }
-      this.act(() => lazy.LimaSync.setSignIns(this.browserWindow(), edge.id, signIns.checked), signIns.checked ? "They share sign-ins." : "Sign-ins stay on each Mac.");
-    });
     return [
       this.h("h2", { text: `${a.name} ↔ ${b.name}` }),
       this.h("p", { class: "muted", text: `${this.describe(a)}, with ${b.name} on ${this.macName(b.mac)}.` }),
-      this.h("p", { text: "Their folders and tabs sync, nested and in order, each Mac's in its own container." }),
-      this.h("label", { class: "sync-kind" }, signIns, this.h("span", {}, this.h("strong", { text: "Share sign-ins" }),
-        this.h("small", { class: "muted", text: "Their cookies, sealed, within seconds. Never the vault or private windows." }))),
-      this.confirmSignIns(),
+      this.h("p", { text: "Their folders and tabs sync, nested and in order, each Mac's in its own container. Sign-ins stay on each Mac." }),
       this.h("div", { class: "sync-panel-end" },
         this.h("button", { type: "button", class: "sync-disconnect", onclick: () => this.act(() => lazy.LimaSync.disconnect(this.browserWindow(), edge.id), "They no longer sync.") }, "Disconnect")),
     ];

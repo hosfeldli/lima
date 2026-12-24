@@ -16,7 +16,7 @@
  *  - The account chip (name, colour, optional label) in Lima Search and the
  *    site panel, an optional toolbar tint, ⌃1–⌃5 and "New Tab in Work",
  *    throwaway containers, per-container settings, storage per container
- *    and the setup as a file for sync (exportSetup / importSetup; see
+ *    and the setup as a file (exportSetup / importSetup; see
  *    docs/architecture/containers.md).
  *
  * Everything reacts to a load, a key or a menu; nothing runs in the
@@ -609,7 +609,7 @@ export const LimaContainerRules = {
     return identity(id) ? id : 0;
   },
 
-  // MARK: The setup, for sync
+  // MARK: The setup, as a file
 
   /** The container setup as plain data (container-rules.sys.mjs
    * exportSetup): names, colours, labels, settings and rules. Never

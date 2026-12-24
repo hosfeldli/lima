@@ -139,3 +139,42 @@ final class HeardEvents: @unchecked Sendable {
         #expect(await call(a, method, origin: .mcp).error?.code == .notAuthorized, "\(method)")
     }
 }
+
+@Test(.timeLimit(.minutes(1))) func aPageInUseOnAnotherMacIsFollowedLiveSealedAndHeldToSensibleSizes() async throws {
+    let (a, dirA) = try await openRuntime(), (b, dirB) = try await openRuntime()
+    defer { try? FileManager.default.removeItem(at: dirA); try? FileManager.default.removeItem(at: dirB) }
+    let folder = dirA.appendingPathComponent("no-icloud")
+    for runtime in [a, b] {
+        runtime.notebookSync = NotebookSync(store: runtime.store, folder: folder, relay: TestRelays.relay(for: folder))
+    }
+    #expect(await call(a, "sync.view.publish", ["key": .string("https://docs.example/plan")]).error != nil, "needs pairing")
+    let code = try await a.notebookSync.pair(code: nil)
+    _ = try await b.notebookSync.pair(code: code)
+    // A tab B is viewing says so in A's list of open tabs.
+    let tabs: JSONValue = .array([.object(["key": .string("https://docs.example/plan"), "url": .string("https://docs.example/plan"), "selected": .bool(true), "viewing": .bool(true)])])
+    #expect(await call(b, "sync.tabs.publish", ["tabs": tabs]).ok)
+    #expect(await call(a, "sync.tabs.others").result?["macs"]?.arrayValue?.first?["tabs"]?.arrayValue?.first?["viewing"] == .bool(true))
+
+    let fields: JSONValue = .array([.object(["f": .string("#notes"), "v": .string("Draft from Studio " + String(repeating: "x", count: 30_000))]),
+                                    .object(["f": .string("#agree"), "c": .bool(true)]), .object(["f": .string(""), "v": .string("no id")]),
+                                    .object(["f": .string("#nothing")])] + (0..<300).map { .object(["f": .string("#f\($0)"), "v": .string("\($0)")]) })
+    #expect(await call(a, "sync.view.publish", ["key": .string("https://docs.example/plan"), "url": .string("https://docs.example/plan#part"),
+                                               "scroll": .object(["x": .number(0), "y": .number(1200.4)]), "fields": fields, "seq": .number(3)]).ok)
+    let views = try #require(await call(b, "sync.view.others").result?["views"]?.arrayValue)
+    let view = try #require(views.first)
+    #expect(views.count == 1 && view["key"]?.stringValue == "https://docs.example/plan" && view["seq"] == .number(3))
+    #expect(view["scroll"]?["y"] == .number(1200))
+    let sent = view["fields"]?.arrayValue ?? []
+    #expect(sent.count == 200, "at most 200 fields, each with an id and a value or a tick")
+    #expect(sent.first?["v"]?.stringValue?.count == 20_000 && sent[1]["c"] == .bool(true))
+    #expect(await call(a, "sync.view.others").result?["views"]?.arrayValue?.isEmpty == true, "a Mac doesn't follow itself")
+    #expect(TestRelays.memory(for: folder).everything.range(of: Data("Draft from Studio".utf8)) == nil, "the relay sees sealed bytes only")
+
+    // No key: this Mac holds nothing in front any more, and the state goes.
+    #expect(await call(a, "sync.view.publish").ok)
+    #expect(await call(b, "sync.view.others").result?["views"]?.arrayValue?.isEmpty == true)
+    for method in ["sync.view.publish", "sync.view.others"] {
+        #expect(await call(a, method, origin: .mcp).error?.code == .notAuthorized, "\(method)")
+    }
+}
+

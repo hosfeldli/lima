@@ -1,12 +1,13 @@
-/* Sync between your Macs, for everything but the Notebook (which has its
- * own path, LimaNotebookSync): Lima settings, learned habits, the container
- * setup, the Cookbook (whose recipes, like learned habits, the runtime
- * gathers and applies itself), and the containers you link in the Sync window.
+/* Sync between your Macs, for the Cookbook (whose recipes the runtime
+ * gathers and applies itself) and the containers you link in the Sync
+ * window; the Notebook has its own path (LimaNotebookSync). That's all that
+ * syncs: settings, learned habits, the container setup and sign-ins stay on
+ * each Mac, and what an older Lima sends of them is dropped, never applied
+ * (RecordSync.retiredKinds).
  *
  * Tabs go only container to container. The main Space (its pinned tabs,
  * folders, Shelf and folder rules) stays on each Mac: it never syncs, and
- * what Lima 6.5.4 and earlier sent of it is dropped, never applied
- * (RecordSync.retiredKinds).
+ * what Lima 6.5.4 and earlier sent of it is dropped too.
  *
  * Same pairing, transport and sealing as Notebook sync (one code, Lima's
  * sealed relay, a key only your Macs know; never the Keychain). The runtime keeps
@@ -27,24 +28,20 @@
  *
  * What never syncs: the main Space and Zen's other Spaces, the folders
  * Lima 5's AI workspaces became, the Notebook's own sidebar folder, live
- * folders (they fill themselves), containers you haven't linked, the vault,
- * private windows.
+ * folders (they fill themselves), containers you haven't linked, cookies
+ * and sign-ins, the vault, private windows.
  *
  * Containers link only container to container, on two Macs (the Sync
- * window, ui/sync-map.sys.mjs). A linked container may also share its
- * sign-ins (cookies, its own opt-in, off by default, never the vault or
- * private windows): a change goes half a second later, and Lima's relay
- * tells your other Macs at once (sync.remote).
+ * window, ui/sync-map.sys.mjs).
  *
  * When: each time the push connection to the relay opens (startup, and
  * after any break), when a Lima window comes to the front (at most every two
- * minutes), a quarter of a second after you change a linked container,
- * the container setup or a synced setting, and when the relay says another Mac changed
- * something. No polling timers; nothing runs while Lima is closed. Turn Off
- * Sync (turnOff) ends it on this Mac. */
-import { CONTAINER_SYNC_PREF, containerChannel, containerRecords, containersForChannel, containerTabRecords, cookieRecords,
-  isFolderItem, isSyncablePref, syncableURL, normalizeContainerChoice, parseCookieID, pathKey, planTree, prefRecord, RECORD_KINDS,
-  kindsOn, RUNTIME_KINDS, segment, segmentLabel, SYNC_PREFS, treeItems } from "resource://lima/ui/sync-kinds.sys.mjs";
+ * minutes), a quarter of a second after you change a linked container, and
+ * when the relay says another Mac changed something. No polling timers;
+ * nothing runs while Lima is closed. Turn Off Sync (turnOff) ends it on this
+ * Mac. */
+import { CONTAINER_SYNC_PREF, containerChannel, containersForChannel, containerTabRecords, isFolderItem, syncableURL,
+  normalizeContainerChoice, pathKey, planTree, RECORD_KINDS, kindsOn, RUNTIME_KINDS, segment, segmentLabel, treeItems } from "resource://lima/ui/sync-kinds.sys.mjs";
 import { buildMap, containerPlan, linkRecord, linksText, macRecord, planConnect, planDisconnect } from "resource://lima/ui/sync-map.sys.mjs";
 
 const lazy = {};
@@ -64,7 +61,6 @@ ChromeUtils.defineESModuleGetters(lazy, {
 
 const log = message => Services.console.logStringMessage(`[lima] sync: ${message}`);
 const call = (method, params) => lazy.LimaBridge.request(method, params);
-const CONTAINERS_PREF = "lima.containers";
 /** Prefs Lima 6.5 kept for Space links and links to a main Space; gone. */
 const RETIRED_PREFS = ["lima.sync.spaceKeys", "lima.sync.spaceAliases", "lima.sync.mainLinked"];
 const PULL_EVERY_MS = 2 * 60_000;
@@ -72,7 +68,6 @@ const PULL_EVERY_MS = 2 * 60_000;
 const PUBLISH_AFTER_MS = 250;
 /** …and never later than this after the first, however busy you are. */
 const PUBLISH_WITHIN_MS = 1000;
-const COOKIES_AFTER_MS = 500;
 /** A push from the relay: changes a Mac sends together arrive together. */
 const REMOTE_AFTER_MS = 30;
 /** Pushed changes that each sent something back, within a minute, before
@@ -329,40 +324,12 @@ async function describe(win, status) {
 // MARK: What this Mac has
 
 const collect = {
-  settings() {
-    const out = [];
-    for (const name of SYNC_PREFS) {
-      if (!isSyncablePref(name) || !Services.prefs.prefHasUserValue(name)) continue;
-      const type = { [Services.prefs.PREF_BOOL]: "bool", [Services.prefs.PREF_INT]: "int", [Services.prefs.PREF_STRING]: "string" }[Services.prefs.getPrefType(name)];
-      const value = type === "bool" ? Services.prefs.getBoolPref(name) : type === "int" ? Services.prefs.getIntPref(name) : Services.prefs.getStringPref(name);
-      const record = prefRecord(type, value);
-      if (record) out.push({ i: name, v: record });
-    }
-    return out;
-  },
-  containers(win) {
-    return containerRecords(LimaSync.containerSetup.export(win));
-  },
   containerTabs(win) {
     return containerTabRecords(linkedContainers(win));
   },
   /** This Mac on the Sync Map: its name and containers. Never tabs. */
   async macs(win, status) {
     return status?.mac ? [macRecord(status.mac, await describe(win, status))] : [];
-  },
-  cookies(win) {
-    const { exportCookies } = ChromeUtils.importESModule("resource://lima/LimaVault.sys.mjs");
-    const seen = new Set(), out = [];
-    for (const container of containersHere(win)) {
-      const channel = containerChannel(container.name, container.choice);
-      if (!container.choice.cookies || !channel) continue;
-      for (const record of cookieRecords(channel, exportCookies(container.id))) {
-        if (seen.has(record.i)) continue;
-        seen.add(record.i);
-        out.push(record);
-      }
-    }
-    return out;
   },
 };
 
@@ -371,14 +338,13 @@ const collect = {
  * nothing elsewhere. */
 function scopeOf(kind, win, status) {
   if (kind === "macs") return status?.mac ? [status.mac] : [];
-  if (kind !== "containerTabs" && kind !== "cookies") return undefined;
+  if (kind !== "containerTabs") return undefined;
   const channels = new Set();
   for (const container of containersHere(win)) {
     const channel = containerChannel(container.name, container.choice);
-    if (channel && (kind === "containerTabs" || container.choice.cookies)) channels.add(channel);
+    if (channel) channels.add(channel);
   }
-  // Container tabs: the channel id exactly; cookies: the channel and its separator.
-  return [...channels].map(channel => kind === "cookies" ? `${channel}\u0001` : channel);
+  return [...channels];
 }
 
 // MARK: Applying what other Macs changed
@@ -413,24 +379,6 @@ function openUnloaded(win, item, spaceId = null, userContextId = null) {
 }
 
 const apply = {
-  settings(_win, changes) {
-    for (const change of changes) {
-      if (!isSyncablePref(change.i)) continue;
-      if (!change.v) { Services.prefs.clearUserPref(change.i); continue; }
-      const record = prefRecord(change.v.type, change.v.value);
-      if (!record) continue;
-      const current = Services.prefs.getPrefType(change.i);
-      // A setting this Lima has with another type isn't the same setting.
-      const expected = { bool: Services.prefs.PREF_BOOL, int: Services.prefs.PREF_INT, string: Services.prefs.PREF_STRING }[record.type];
-      if (current !== Services.prefs.PREF_INVALID && current !== expected) continue;
-      if (record.type === "bool") Services.prefs.setBoolPref(change.i, record.value);
-      else if (record.type === "int") Services.prefs.setIntPref(change.i, record.value);
-      else Services.prefs.setStringPref(change.i, record.value);
-    }
-  },
-  containers(win, changes) {
-    LimaSync.containerSetup.import(win, changes.filter(change => change.v).map(change => change.v));
-  },
   /** A linked container's tree from another Mac: this Mac's container on
    * that channel takes it in, folders and order included. */
   async containerTabs(win, changes) {
@@ -438,23 +386,6 @@ const apply = {
     for (const change of changes) {
       if (!change.v) continue;
       for (const target of containersForChannel(here, change.i)) await applyTree(containerRoot(win, target), change.v);
-    }
-  },
-  /** Sign-ins from another Mac, into the container here that shares them
-   * on that channel. Never the vault (it never links), never private windows. */
-  cookies(win, changes) {
-    const { importCookies } = ChromeUtils.importESModule("resource://lima/LimaVault.sys.mjs");
-    const shared = containersHere(win).filter(container => container.choice.cookies);
-    for (const change of changes) {
-      const { channel, host, path, name, partition } = parseCookieID(change.i);
-      for (const target of containersForChannel(shared, channel)) {
-        if (change.v) {
-          importCookies(target.id, [{ ...change.v, expiry: change.v.session ? 0 : change.v.expiry,
-            originAttributes: partition ? { partitionKey: partition } : {} }]);
-        } else {
-          try { Services.cookies.remove(host, name, path, { userContextId: target.id, ...(partition ? { partitionKey: partition } : {}) }); } catch {}
-        }
-      }
     }
   },
 };
@@ -466,64 +397,6 @@ function neverOpened(win, tab) {
   return openedBySync.has(tab) && tab !== win.gBrowser.selectedTab && (tab.hasAttribute("pending") || !tab.linkedPanel);
 }
 
-// MARK: Container setup: S10's export and import when they're there, else this
-
-/** S10's container rules module, when it's there. */
-function containerRules() {
-  try {
-    const { LimaContainerRules } = ChromeUtils.importESModule("resource://lima/LimaContainerRules.sys.mjs");
-    return typeof LimaContainerRules?.exportSetup === "function" ? LimaContainerRules : null;
-  } catch { return null; }
-}
-
-/** The interface sync needs from containers: LimaContainerRules'
- * exportSetup()/importSetup() (names, colours, settings, site rules and app
- * routes, per container), or, without it, names and colours only. Never
- * cookies, site data or sign-ins. */
-const defaultContainerSetup = {
-  export(win) {
-    const rules = containerRules();
-    if (rules) {
-      // One record per container, carrying its key, settings, site rules and
-      // app routes. The vault is never synced.
-      const setup = rules.exportSetup();
-      return (setup?.containers ?? []).filter(container => !container.vault).map(container => ({
-        name: container.name, color: container.color, icon: "",
-        setup: { key: container.key, settings: container.settings ?? {},
-                 rules: (setup.rules ?? []).filter(rule => rule.container === container.key),
-                 apps: (setup.apps ?? []).filter(app => app.container === container.key) },
-      }));
-    }
-    const ids = new Set(Object.values(jsonPref(CONTAINERS_PREF, {})).map(value => Number(value?.id ?? value)).filter(Boolean));
-    return lazy.ContextualIdentityService.getPublicIdentities().filter(identity => ids.has(identity.userContextId))
-      .map(identity => ({ name: identity.name, color: identity.color, icon: identity.icon }));
-  },
-  import(win, list) {
-    const rules = containerRules();
-    if (rules) {
-      const containers = list.filter(item => item?.name && !item.setup?.vault)
-        .map(item => ({ key: item.setup?.key ?? item.name, name: item.name, color: item.color, vault: false, settings: item.setup?.settings ?? {} }));
-      if (!containers.length) return true;
-      rules.importSetup(win, { format: "lima-container-setup", version: 1, containers,
-        rules: list.flatMap(item => item.setup?.rules ?? []), apps: list.flatMap(item => item.setup?.apps ?? []) });
-      return true;
-    }
-    const LimaContainers = containersModule();
-    const have = new Map(this.export(win).map(container => [container.name, container]));
-    for (const container of list) {
-      if (!container?.name) continue;
-      try {
-        const found = have.get(container.name);
-        if (!found) {
-          const made = LimaContainers.create(win, { label: container.name, rename: false });
-          if (made && container.color) LimaContainers.recolor(made, container.color);
-        }
-      } catch (error) { log(`container ${container.name}: ${error}`); }
-    }
-    return true;
-  },
-};
-
 // MARK: When
 
 let started = false;
@@ -532,7 +405,6 @@ let publishTimer = null;
 let publishFirst = 0;
 /** A push came while a sync ran: one more runs right after it. */
 let syncAgain = false;
-let cookieTimer = null;
 let remoteTimer = null;
 let lastPull = 0;
 let running = null;
@@ -562,28 +434,26 @@ function serially(task) {
 }
 
 export const LimaSync = {
-  containerSetup: defaultContainerSetup,
   collect,
 
   start(win) {
     if (started) return;
     started = true;
     for (const name of RETIRED_PREFS) if (Services.prefs.prefHasUserValue(name)) Services.prefs.clearUserPref(name);
-    // Choices made before links (the same container, another one, the main Space) are off until you link the container.
+    // Choices made before links (the same container, another one, the main
+    // Space) are off until you link the container; sign-ins older Lima shared
+    // on a link don't any more.
     const choices = containerChoices(), kept = {};
-    for (const [id, choice] of Object.entries(choices)) if (normalizeContainerChoice(choice).mode === "map") kept[id] = choice;
-    if (Object.keys(kept).length !== Object.keys(choices).length) Services.prefs.setStringPref(CONTAINER_SYNC_PREF, JSON.stringify(kept));
+    for (const [id, choice] of Object.entries(choices)) if (normalizeContainerChoice(choice).mode === "map") kept[id] = normalizeContainerChoice(choice);
+    if (JSON.stringify(kept) !== JSON.stringify(choices)) Services.prefs.setStringPref(CONTAINER_SYNC_PREF, JSON.stringify(kept));
     // Pulls nobody asked for (startup, a window coming forward) wait for an
     // idle Mac on power (LimaBackground); Sync Now, publishing a change you
     // just made, and a change the relay says another Mac made go at once.
     lazy.LimaBackground.register("record-sync", async signal => { if (!signal.aborted) await this.syncNow(); });
     lazy.LimaBackground.request("record-sync");
-    const later = () => this.publishSoon();
-    for (const name of [...SYNC_PREFS, CONTAINERS_PREF]) Services.prefs.addObserver(name, later);
     // A container you link takes in what your other Macs have first.
     Services.prefs.addObserver(CONTAINER_SYNC_PREF, () => this.containersChanged().catch(error => log(`containers: ${error}`)));
     Services.obs.addObserver(subject => this.watch(subject), "browser-delayed-startup-finished");
-    Services.obs.addObserver(subject => this.cookieChanged(subject), "cookie-changed");
     lazy.LimaBridge.onEvent(({ event, data }) => {
       if (event !== "sync.remote" || data?.what !== "records" || stopping) return;
       lazy.clearTimeout(remoteTimer);
@@ -637,19 +507,6 @@ export const LimaSync = {
     }, wait);
   },
 
-  /** A cookie changed: if its container shares sign-ins, send soon. Never
-   * private windows (their cookies carry privateBrowsingId). */
-  cookieChanged(subject) {
-    if (applying || stopping || Date.now() - appliedAt < 1000) return;
-    let attrs = null;
-    try { attrs = subject?.QueryInterface?.(Ci.nsICookieNotification)?.cookie?.originAttributes ?? null; } catch {}
-    if (!attrs?.userContextId || attrs.privateBrowsingId) return;
-    const choice = normalizeContainerChoice(containerChoices()[attrs.userContextId]);
-    if (!choice.cookies || attrs.userContextId === vaultId()) return;
-    lazy.clearTimeout(cookieTimer);
-    cookieTimer = lazy.setTimeout(() => { this.publish(mainWindow(), ["cookies"]).catch(error => log(`cookies: ${error}`)); }, COOKIES_AFTER_MS);
-  },
-
   /** A container's link changed: take in what your other Macs already
    * have on its channel, then send. One at a time. */
   containersChanged(win = mainWindow()) {
@@ -663,10 +520,9 @@ export const LimaSync = {
     await serially(async () => {
       applying = true;
       try {
-        for (const kind of ["containerTabs", "cookies"]) {
-          if (!status.kinds?.[kind]) continue;
-          const { records } = await call("sync.records", { kind });
-          if (records?.length) await apply[kind](win, records);
+        if (status.kinds?.containerTabs) {
+          const { records } = await call("sync.records", { kind: "containerTabs" });
+          if (records?.length) await apply.containerTabs(win, records);
         }
       } finally {
         applying = false;
@@ -675,8 +531,7 @@ export const LimaSync = {
     });
     // Send what this Mac adds to the channel (the runtime sends only what differs).
     lastSeen.delete("containerTabs");
-    lastSeen.delete("cookies");
-    await this.publish(win, ["containerTabs", "cookies"]);
+    await this.publish(win, ["containerTabs"]);
   },
 
   async status() {
@@ -726,9 +581,10 @@ export const LimaSync = {
   async editLinks(win, plan) {
     if (!plan.put.length && !plan.remove.length) return this.refreshMap(win);
     const { records } = await call("sync.records", { kind: "links" });
-    // Only links between two containers; ones older Lima drew to Spaces go.
+    // Only links between two containers; ones older Lima drew to Spaces go,
+    // and so does the sign-ins flag older Lima put on a link.
     const containerLink = value => [value?.a, value?.b].every(id => String(id ?? "").split("\u0001")[1] === "container") && value.on !== false;
-    const byId = new Map((records ?? []).filter(record => containerLink(record.v)).map(record => [record.i, record.v]));
+    const byId = new Map((records ?? []).filter(record => containerLink(record.v)).map(record => [record.i, { a: record.v.a, b: record.v.b, on: true }]));
     for (const id of plan.remove) byId.delete(id);
     for (const record of plan.put) byId.set(record.i, record.v);
     await call("sync.publish", { kind: "links", items: [...byId].map(([i, v]) => ({ i, v })) });
@@ -757,21 +613,13 @@ export const LimaSync = {
   },
 
   /** Links two containers on different Macs. */
-  async connect(win = mainWindow(), a, b, { cookies = false } = {}) {
-    return this.editLinks(win, planConnect(await this.currentMap(win), a, b, { cookies }));
+  async connect(win = mainWindow(), a, b) {
+    return this.editLinks(win, planConnect(await this.currentMap(win), a, b));
   },
 
   /** Unlinks them. */
   async disconnect(win = mainWindow(), edgeId) {
     return this.editLinks(win, planDisconnect(await this.currentMap(win), edgeId));
-  },
-
-  /** Whether two linked containers share sign-ins (the Sign-ins kind must be on). */
-  async setSignIns(win = mainWindow(), edgeId, on) {
-    const map = await this.currentMap(win);
-    const edge = map.edges.find(item => item.id === edgeId);
-    if (!edge) throw new Error("Those containers aren't linked any more.");
-    return this.editLinks(win, { put: [linkRecord(edge.a, edge.b, { cookies: !!on })], remove: [] });
   },
 
   /** Takes a Mac you no longer use off the map, with its links. Not this one. */
@@ -793,7 +641,6 @@ export const LimaSync = {
     publishFirst = 0;
     try {
       lazy.clearTimeout(publishTimer);
-      lazy.clearTimeout(cookieTimer);
       lazy.clearTimeout(remoteTimer);
       try {
         const { LimaNotebookSync } = ChromeUtils.importESModule("resource://lima/LimaNotebookSync.sys.mjs");
@@ -809,7 +656,6 @@ export const LimaSync = {
       return status;
     } finally {
       lazy.clearTimeout(publishTimer);
-      lazy.clearTimeout(cookieTimer);
       lazy.clearTimeout(remoteTimer);
       stopping = false;
     }
@@ -874,7 +720,7 @@ export const LimaSync = {
     const status = await call("sync.status", { quick: true });
     if (!status.paired || !win) return { paired: !!status.paired, applied: 0, sent: 0 };
     lastPull = Date.now();
-    let applied = 0, learned = 0;
+    let applied = 0;
     // Pull, apply and acknowledge as one step: nothing this Mac sends lands
     // between reading the other Macs' records and keeping them.
     await serially(async () => {
@@ -889,9 +735,8 @@ export const LimaSync = {
       try {
         // The map first, with what just came, so containers know their channels.
         try { await this.refreshMap(win, changes.filter(change => change.k === "macs" || change.k === "links")); } catch (error) { log(`map: ${error.message ?? error}`); }
-        // The container setup before the trees that use it. The main Space
-        // never syncs: tabs go only container to container.
-        for (const kind of ["containers", "settings", "containerTabs", "cookies"]) {
+        // The main Space never syncs: tabs go only container to container.
+        for (const kind of ["containerTabs"]) {
           const list = byKind.get(kind) ?? [];
           if (!list.length) continue;
           try {
@@ -908,9 +753,9 @@ export const LimaSync = {
         applying = false;
         appliedAt = Date.now();
       }
-      ({ learned } = await call("sync.ack", { token }));
+      await call("sync.ack", { token });
     });
     const sent = await this.publish(win);
-    return { paired: true, applied, learned, sent };
+    return { paired: true, applied, sent };
   },
 };

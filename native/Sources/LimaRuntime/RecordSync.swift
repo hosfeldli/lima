@@ -1,15 +1,15 @@
 import CryptoKit
 import Foundation
-import LimaLearning
 import LimaProtocol
 import LimaStorage
 
-// MARK: Sync between Macs for everything but the Notebook
+// MARK: Sync between Macs, beside the Notebook
 //
-// The sidebar's pinned tabs and folders (one tree), Essentials, folder
-// rules, Lima settings, learned habits, the container setup, Cookbook
-// recipes, the containers you linked (a tree each) and (only if you turn it
-// on) their sign-ins, each a kind of record.
+// Exactly two kinds of record sync, each with a switch: Cookbook recipes
+// and the live pages in the containers you linked (a tree each), plus the
+// Sync Map's own records (each Mac and the links you draw). Nothing else:
+// settings, learned habits, the container setup and sign-ins stay on each
+// Mac, and records of those kinds an older Lima sends are dropped.
 // Same transport, same pairing and same sealing as Notebook sync
 // (NotebookSync.swift): Lima's relay (SyncRelay.swift), one append-only log
 // per Mac, a key derived from the code only your Macs know, so the relay
@@ -30,9 +30,8 @@ import LimaStorage
 // The table of every record this Mac knows (`syncRecords` in the encrypted
 // store) is what publishing compares with: only what changed is appended.
 // Pulling merges the other Macs' logs and returns what changed; nothing is
-// recorded until the browser applied it and acknowledged. Learned habits
-// and Cookbook recipes never leave the runtime: it publishes and applies
-// them itself.
+// recorded until the browser applied it and acknowledged. Cookbook recipes
+// never leave the runtime: it publishes and applies them itself.
 // docs/architecture/sync.md has the format.
 
 struct SyncItem: Codable, Equatable, Sendable {
@@ -73,22 +72,19 @@ struct RecordSyncSettings: Codable, Equatable, Sendable {
 }
 
 actor RecordSync {
-    static let kinds = ["settings", "learning", "containers", "cookbook", "containerTabs", "cookies", "macs", "links"]
+    static let kinds = ["cookbook", "containerTabs", "macs", "links"]
     /// Kinds earlier Limas sent and Lima no longer takes in: one Space's
-    /// pinned tabs or folders (6.5 and earlier), and the main Space's sidebar,
-    /// Shelf and folder rules (until 6.5.5). Tabs sync only container to
-    /// container now. Never taken in, never sent, and dropped from the table.
-    static let retiredKinds: Set<String> = ["folders", "pinned", "sidebar", "essentials", "folderRules"]
+    /// pinned tabs or folders (6.5 and earlier), the main Space's sidebar,
+    /// Shelf and folder rules (until 6.5.5), and Lima settings, learned
+    /// habits, the container setup and sign-ins (until 6.5.11). Only the
+    /// Notebook, the Cookbook and linked containers' live pages sync now.
+    /// Never taken in, never sent, and dropped from the table.
+    static let retiredKinds: Set<String> = ["folders", "pinned", "sidebar", "essentials", "folderRules", "settings", "learning", "containers", "cookies"]
     /// The Sync Map's own kinds: each Mac's Spaces and containers, and the
     /// links you draw between them. Always on while your Macs are paired:
     /// they decide what the other kinds connect, and hold no browsing.
     static let mapKinds: Set<String> = ["macs", "links"]
-    /// Kinds that stay off until you turn them on: sign-ins are the most
-    /// sensitive thing Lima moves.
-    static let offByDefault: Set<String> = ["cookies"]
     static let collection = "syncRecords"
-    /// How many Cookbook recipes the last acknowledge changed here.
-    private(set) var cookbookAdopted = 0
     static let settingsID = "recordSync"
     static let magic = Data("LIMAREC1".utf8)
     static let logSuffix = ".limarecords"
@@ -142,15 +138,14 @@ actor RecordSync {
         try await save(settings)
     }
 
-    /// Kinds are on by default once your Macs are paired (sign-ins aren't); each has a switch.
+    /// Kinds are on by default once your Macs are paired; each has a switch.
     func isOn(_ kind: String) async throws -> Bool {
         Self.on(kind, try await settings())
     }
 
     static func on(_ kind: String, _ settings: RecordSyncSettings) -> Bool {
         if mapKinds.contains(kind) { return true }
-        if let set = settings.kinds[kind] { return set }
-        return !offByDefault.contains(kind)
+        return settings.kinds[kind] ?? true
     }
 
     private func active() async throws -> (device: String, key: SymmetricKey, credentials: RelayCredentials) {
@@ -401,9 +396,10 @@ actor RecordSync {
     }
 
     /// The browser applied what `pull` returned: keep it, and move each
-    /// log's cursor on. Learned habits are applied here.
-    func acknowledge(_ token: String, learning: LearningEngine?, cookbook: Cookbook? = nil) async throws -> Int {
-        cookbookAdopted = 0
+    /// log's cursor on. Cookbook recipes are applied here; returns how many
+    /// changed.
+    @discardableResult
+    func acknowledge(_ token: String, cookbook: Cookbook? = nil) async throws -> Int {
         guard let (items, cursors) = pending.removeValue(forKey: token) else { return 0 }
         // Merged again with the table as it is now: a record this Mac sent
         // since the pull is never put back to what it was before.
@@ -413,12 +409,8 @@ actor RecordSync {
             if merged != now[item.key] { try await store.put(merged, collection: Self.collection, id: item.key) }
         }
         var adopted = 0
-        if let learning, try await isOn("learning") {
-            for item in items where item.k == "learning" { adopted += Self.adoptLearning(item, into: learning) }
-        }
-        // Cookbook recipes, like learned habits, are applied here.
         if let cookbook, try await isOn("cookbook") {
-            cookbookAdopted = try await cookbook.adopt(items)
+            adopted = try await cookbook.adopt(items)
         }
         var settings = try await settings()
         for (device, cursor) in cursors { settings.cursors[device] = cursor }
@@ -498,50 +490,6 @@ actor RecordSync {
         }
         return out
     }
-
-    // MARK: Learned habits
-
-    /// Each model as one list record: an item per association, with its
-    /// time, so the newer copy of each wins. A folder placement names its
-    /// folder ("@Name"), since folder ids differ between Macs.
-    static func learningRecords(_ state: LearningState) -> [(id: String, value: JSONValue, list: Bool)] {
-        LearningModel.allCases.compactMap { model in
-            guard let table = state.tables[model.rawValue], !table.isEmpty else { return nil }
-            var items: [JSONValue] = []
-            for (context, labels) in table.sorted(by: { $0.key < $1.key }) {
-                for (label, association) in labels.sorted(by: { $0.key < $1.key }) {
-                    var portable = label
-                    if model == .placement {
-                        guard !label.hasPrefix("@") else { items.append(item(context, label, association)); continue }
-                        guard let name = state.names["placement:\(label)"], !name.isEmpty else { continue }
-                        portable = "@" + name.lowercased()
-                    }
-                    items.append(item(context, portable, association, name: model == .placement ? nil : state.names["\(model.rawValue):\(label)"]))
-                }
-            }
-            return (model.rawValue, .object(["items": .array(items)]), true)
-        }
-    }
-
-    private static func item(_ context: String, _ label: String, _ association: Association, name: String? = nil) -> JSONValue {
-        var object: [String: JSONValue] = ["key": .string("\(context)\u{1F}\(label)"), "w": .number(association.weight),
-                                           "u": .number(association.updated), "c": .number(Double(association.count))]
-        if let name { object["n"] = .string(name) }
-        return .object(object)
-    }
-
-    static func adoptLearning(_ record: SyncItem, into engine: LearningEngine) -> Int {
-        guard let model = LearningModel(rawValue: record.i) else { return 0 }
-        var adopted = 0
-        for item in items(record.v) {
-            guard let key = itemKey(item), let weight = item["w"]?.doubleValue, let updated = item["u"]?.doubleValue else { continue }
-            let parts = key.components(separatedBy: "\u{1F}")
-            guard parts.count == 2 else { continue }
-            let association = Association(weight: weight, updated: updated, count: item["c"]?.intValue ?? 1)
-            if engine.adoptSynced(model, context: parts[0], label: parts[1], association: association, name: item["n"]?.stringValue) { adopted += 1 }
-        }
-        return adopted
-    }
 }
 
 extension Runtime {
@@ -576,12 +524,8 @@ extension Runtime {
             try userOnly(context)
             let kind = try params.string("kind")
             var given: [(id: String, value: JSONValue, list: Bool)] = []
-            if kind == "learning" {
-                // Learned habits come from the runtime itself, and only while learning is on.
-                guard self.learning.enabled else { return .object(["sent": .number(0)]) }
-                given = RecordSync.learningRecords(self.learning.current)
-            } else if kind == "cookbook" {
-                // So do Cookbook recipes, from its encrypted store.
+            if kind == "cookbook" {
+                // Cookbook recipes come from the runtime itself, from its encrypted store.
                 given = try await self.cookbook.syncRecords()
             } else {
                 for item in (params?["items"]?.arrayValue ?? []).prefix(5_000) {
@@ -602,18 +546,16 @@ extension Runtime {
         }
         register("sync.ack") { [unowned self] params, context in
             try userOnly(context)
-            let adopted = try await sync.acknowledge(try params.string("token"), learning: self.learning, cookbook: self.cookbook)
-            if adopted > 0 { try? await self.saveLearning() }
-            let recipes = await sync.cookbookAdopted
+            let recipes = try await sync.acknowledge(try params.string("token"), cookbook: self.cookbook)
             if recipes > 0 { self.broadcast("cookbook.changed", .object(["synced": .number(Double(recipes))])) }
-            return .object(["learned": .number(Double(adopted)), "recipes": .number(Double(recipes))])
+            return .object(["recipes": .number(Double(recipes))])
         }
         // What this Mac knows of a kind (ids starting with `prefix`): a
         // container you just started sharing takes in what's there.
         register("sync.records") { params, context in
             try userOnly(context)
             let kind = try params.string("kind"), prefix = params.optionalString("prefix") ?? ""
-            guard ["containerTabs", "cookies", "macs", "links"].contains(kind) else { throw BridgeError(.badRequest, "Lima doesn't list that.") }
+            guard ["containerTabs", "macs", "links"].contains(kind) else { throw BridgeError(.badRequest, "Lima doesn't list that.") }
             var items = try await sync.table(kind: kind).values.filter { $0.i.hasPrefix(prefix) && $0.v != nil }.sorted { $0.i < $1.i }
             guard kind == "macs" else { return .object(["records": encode(items)]) }
             items = await sync.liveMacs(items)

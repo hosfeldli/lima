@@ -1,64 +1,29 @@
-// Sync between Macs: what each kind holds, which settings may travel, and
-// how a Mac makes its sidebar or a linked container match another Mac's.
+// Sync between Macs: the three things that sync, and how a Mac makes a
+// linked container match another Mac's.
 import assert from "node:assert/strict";
 import test from "node:test";
-import { containerChannel, containerRecords, containersForChannel, containerTabRecords, cookieID, cookieRecords, folderID, MAX_TREE, isFolderItem, isSyncablePref,
-  NEVER_SYNC, OFF_BY_DEFAULT, parseCookieID, parseFolderID, pathKey, planList, planTree, prefRecord, RECORD_KINDS, sameTree, segment,
-  segmentLabel, SYNC_KINDS, SYNC_PREFS, syncableURL, syncStatusText, tabItems, tabKey, treeItems } from "../overlay/lima/ui/sync-kinds.sys.mjs";
+import * as kinds from "../overlay/lima/ui/sync-kinds.sys.mjs";
+import { containerChannel, containersForChannel, containerTabRecords, MAX_TREE, isFolderItem, pathKey, planTree, RECORD_KINDS, sameTree, segment,
+  segmentLabel, SYNC_KINDS, syncableURL, syncStatusText, tabKey, treeItems } from "../overlay/lima/ui/sync-kinds.sys.mjs";
 
-test("every kind has a switch, and the record kinds are the runtime's", () => {
-  assert.deepEqual(SYNC_KINDS.map(kind => kind.id), ["notebook", "settings", "learning", "containers", "cookbook", "containerTabs", "cookies"]);
+test("exactly three things sync, each with a switch, and the record kinds are the runtime's", () => {
+  assert.deepEqual(SYNC_KINDS.map(kind => kind.id), ["notebook", "cookbook", "containerTabs"]);
+  assert.equal(SYNC_KINDS.find(kind => kind.id === "containerTabs").title, "Live pages in linked containers");
   // The same list as RecordSync.kinds in native/Sources/LimaRuntime/RecordSync.swift.
-  assert.deepEqual(RECORD_KINDS, ["settings", "learning", "containers", "cookbook", "containerTabs", "cookies", "macs", "links"]);
-  assert.deepEqual(OFF_BY_DEFAULT, ["cookies"]);
+  assert.deepEqual(RECORD_KINDS, ["cookbook", "containerTabs", "macs", "links"]);
   for (const kind of SYNC_KINDS) assert.ok(kind.title && kind.detail, kind.id);
-  assert.match(SYNC_KINDS.find(kind => kind.id === "containers").detail, /never their cookies/i);
   assert.ok(!SYNC_KINDS.some(kind => /space/i.test(`${kind.title} ${kind.detail}`)), "no kind is about Spaces any more");
+  for (const gone of ["SYNC_PREFS", "NEVER_SYNC", "isSyncablePref", "prefRecord", "containerRecords", "cookieRecords", "cookieID", "parseCookieID", "OFF_BY_DEFAULT"]) {
+    assert.equal(kinds[gone], undefined, `${gone} is gone with the kinds that used it`);
+  }
 });
 
-test("only listed settings sync, and never a security or privacy one", () => {
-  for (const name of SYNC_PREFS) {
-    assert.ok(name.startsWith("lima."), name);
-    assert.ok(!NEVER_SYNC.test(name), `${name} is on the list but looks security-sensitive`);
-    assert.ok(isSyncablePref(name), name);
-  }
-  for (const name of ["lima.lock.enabled", "lima.censor.on", "lima.vault.lockMinutes", "lima.blockedSites", "lima.adblock.allow", "lima.adblock.enabled",
-    "lima.google.clientSecret", "lima.privacy.forgetOnClose", "lima.learning.enabled", "lima.handoff.enabled", "lima.containers", "lima.folders.rules",
-    "lima.search.sources.files", "lima.mini.restoreFocus", "browser.startup.page", "network.cookie.cookieBehavior", "signon.rememberSignons",
-    "lima.sync.containers", "lima.migration.workspaceFolderMap"]) {
-    assert.equal(isSyncablePref(name), false, name);
-  }
-  assert.deepEqual(prefRecord("bool", true), { type: "bool", value: true });
-  assert.deepEqual(prefRecord("int", 28), { type: "int", value: 28 });
-  assert.equal(prefRecord("int", 2.5), null);
-  assert.equal(prefRecord("bool", "yes"), null);
-  assert.equal(prefRecord("string", "x".repeat(5000)), null);
-  assert.equal(prefRecord("complex", {}), null);
-});
-
-test("only web pages travel as tabs or Essentials", () => {
+test("only web pages travel as tabs", () => {
   assert.ok(syncableURL("https://mail.example.com/inbox"));
   for (const url of ["file:///Users/ana/plan.txt", "javascript:alert(1)", "about:lima", "https://ana:pw@example.com/", "data:text/html,x", "", null]) {
     assert.equal(syncableURL(url), false, String(url));
   }
-  const items = tabItems([
-    { url: "https://mail.example.com/", title: "Mail" },
-    { url: "https://mail.example.com/", title: "Mail again" },
-    { url: "https://mail.example.com/", title: "Work mail", container: "Work" },
-    { url: "file:///etc/hosts", title: "Hosts" },
-  ]);
-  assert.deepEqual(items.map(item => item.key), [tabKey("https://mail.example.com/"), tabKey("https://mail.example.com/", "Work")]);
-  assert.equal(items[1].container, "Work");
-});
-
-test("applying a synced Shelf adds what's missing and removes only what it says was removed", () => {
-  const local = tabItems([{ url: "https://a.example/" }, { url: "https://b.example/" }, { url: "https://mine.example/" }]);
-  const synced = { items: tabItems([{ url: "https://b.example/" }, { url: "https://c.example/" }]),
-    removed: [tabKey("https://a.example/"), tabKey("https://gone.example/")] };
-  const plan = planList(local, synced);
-  assert.deepEqual(plan.add.map(item => item.url), ["https://c.example/"]);
-  assert.deepEqual(plan.remove, [tabKey("https://a.example/")], "a tab added here meanwhile (mine) stays");
-  assert.deepEqual(planList(local, null), { add: [], remove: [], move: [] });
+  assert.equal(tabKey("https://mail.example.com/", "Work"), "https://mail.example.com/\u0001Work");
 });
 
 // MARK: Trees
@@ -239,17 +204,6 @@ test("linked containers travel as trees, without the container's name, one conta
   assert.deepEqual(containersForChannel([{ name: "A", choice: { mode: "map", channel: "c:w" } }, { name: "B", choice: { mode: "map", channel: "c:w" } }], "c:w").map(c => c.name), ["A"]);
 });
 
-test("folder rules are named by the sidebar and the folder's path", () => {
-  const id = folderID("\u0002sidebar", ["Work", "Clients"]);
-  assert.deepEqual(parseFolderID(id), { space: "\u0002sidebar", path: ["Work", "Clients"] });
-});
-
-test("containers travel as names, colours and icons only", () => {
-  const records = containerRecords([{ name: " Work ", color: "blue", icon: "fingerprint", userContextId: 7, cookies: "secret" }, { name: "" }]);
-  assert.deepEqual(records, [{ i: "Work", v: { name: "Work", color: "blue", icon: "fingerprint" } }]);
-  assert.ok(!JSON.stringify(records).includes("secret"));
-});
-
 test("Settings → Sync says where things stand", () => {
   assert.match(syncStatusText({ available: false }), /isn.t available/);
   assert.match(syncStatusText({ paired: true, reachable: false }), /sync server/);
@@ -257,30 +211,6 @@ test("Settings → Sync says where things stand", () => {
   assert.match(syncStatusText({ paired: false }), /off/);
   assert.match(syncStatusText({ paired: true, otherMacs: 1 }), /1 other Mac\./);
   assert.match(syncStatusText({ paired: true, otherMacs: 2, lastPull: 1000 }, 1000 + 5 * 60_000), /2 other Macs\. Last checked 5 min ago/);
-});
-
-test("sign-ins travel only for a linked container, and never expired or private cookies", () => {
-  const now = 1_700_000_000_000;
-  const cookies = [
-    { host: ".example.com", path: "/", name: "sid", value: "s", secure: true, httpOnly: true, session: false, expiry: now + 60_000, sameSite: 1, schemeMap: 2, originAttributes: { userContextId: 3 } },
-    { host: ".old.example", path: "/", name: "gone", value: "x", session: false, expiry: (now - 1000) / 1000 },
-    { host: ".private.example", path: "/", name: "p", value: "x", session: true, originAttributes: { privateBrowsingId: 1 } },
-    { host: ".part.example", path: "/", name: "q", value: "x", session: true, partitioned: true, originAttributes: { partitionKey: "(https,top.example)" } },
-  ];
-  assert.deepEqual(cookieRecords("main", cookies, { now }), [], "only a container channel shares sign-ins");
-  const records = cookieRecords("c:work", cookies, { now });
-  assert.deepEqual(records.map(record => record.v.name), ["sid", "q"]);
-  assert.equal(records[0].v.expiry, now + 60_000);
-  assert.deepEqual(parseCookieID(records[1].i), { channel: "c:work", host: ".part.example", path: "/", name: "q", partition: "(https,top.example)" });
-  assert.equal(cookieRecords("c:work", cookies, { now, limit: 1 }).length, 1);
-});
-
-test("a sign-in's id keeps a channel named by a node, which holds the separator", () => {
-  const channel = "c:\u0002mac-a\u0001container\u0001Work";
-  const id = cookieID(channel, ".example.org", "/", "sid", "");
-  assert.deepEqual(parseCookieID(id), { channel, host: ".example.org", path: "/", name: "sid", partition: "" });
-  assert.deepEqual(parseCookieID(cookieID("c:bank", "a.org", "/x", "n", "(https,a.org)")),
-    { channel: "c:bank", host: "a.org", path: "/x", name: "n", partition: "(https,a.org)" });
 });
 
 test("a tree from another Mac is held to what this Mac's own can be", () => {
@@ -310,14 +240,18 @@ test("a folder's own name can't hold the separators", () => {
 
 test("each Mac says what it syncs, its Lima and when it last changed something", async () => {
   const { kindsOn, macSummary } = await import("../overlay/lima/ui/sync-kinds.sys.mjs");
-  assert.deepEqual(kindsOn({ cookbook: false, cookies: false }, true), ["notebook", "settings", "learning", "containers", "containerTabs"]);
-  assert.deepEqual(kindsOn({}, false).includes("cookies"), false);
+  assert.deepEqual(kindsOn({ cookbook: false }, true), ["notebook", "containerTabs"]);
+  assert.deepEqual(kindsOn({ settings: true, cookies: true, learning: true, containers: true, everything: true }, false), ["cookbook", "containerTabs"],
+    "a switch for anything else does nothing");
   const now = Date.UTC(2026, 11, 23, 12);
   const studio = { name: "Studio", me: false, kinds: ["notebook", "cookbook"], version: "6.5.10", containers: ["Work"] };
   assert.deepEqual(macSummary(studio, { connected: true }, now), { name: "Studio", state: "Lima open now", detail: "Lima 6.5.10 · Syncs Notebook and Cookbook · 1 container" });
   assert.equal(macSummary(studio, { last: now - 3 * 3600_000 }, now).state, "Last change 3 h ago");
   assert.equal(macSummary({ ...studio, me: true }, {}, now).name, "Studio (this Mac)");
   assert.match(macSummary({ name: "Old", kinds: null, containers: [] }, {}, now).detail, /Update Lima there/);
+  // An older Mac that still says it syncs settings or sign-ins: only what syncs now is named.
+  assert.equal(macSummary({ name: "Old", kinds: ["settings", "cookies", "learning", "containers", "containerTabs"], containers: [] }, {}, now).detail,
+    "Syncs Live pages in linked containers");
 });
 
 test("a kind's switch says which of your other Macs it syncs with", async () => {

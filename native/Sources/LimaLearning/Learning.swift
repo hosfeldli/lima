@@ -167,20 +167,6 @@ public final class LearningEngine: @unchecked Sendable {
 
     public var current: LearningState { lock.withLock { state } }
 
-    /// Sync between Macs (RecordSync.swift): an association another Mac
-    /// learned replaces this Mac's when it changed more recently. No journal
-    /// entry: it's not an action taken here. Returns whether anything changed.
-    @discardableResult
-    public func adoptSynced(_ model: LearningModel, context: String, label: String, association: Association, name: String? = nil) -> Bool {
-        lock.withLock {
-            guard state.enabled, !context.isEmpty, !label.isEmpty, association.weight.isFinite else { return false }
-            if let name, !name.isEmpty { state.names["\(model.rawValue):\(label)"] = String(name.prefix(120)) }
-            let existing = state.tables[model.rawValue]?[context]?[label]
-            guard existing == nil || association.updated > existing!.updated else { return false }
-            state.tables[model.rawValue, default: [:]][context, default: [:]][label] = association
-            return true
-        }
-    }
     public var enabled: Bool { lock.withLock { state.enabled } }
 
     public func setEnabled(_ on: Bool) { lock.withLock { state.enabled = on } }
