@@ -1,27 +1,99 @@
 import SwiftUI
 import WebKit
 
-/// A WKWebView that shows one page. Shared by Search and browse, YouTube and Pages.
-struct WebView: UIViewRepresentable {
-    let url: URL
-    var configure: (WKWebViewConfiguration) -> Void = { _ in }
+/// Lima's web views: every one gets `PageFeatures.all` (ad blocking, recipes, ...)
+/// before it loads anything, plus any features of its own (YouTube's).
+@MainActor
+enum WebViews {
+    /// Safari's own words at the end of the user agent, so sites (Google sign-in
+    /// among them) treat Lima as the mobile Safari it is underneath.
+    static let applicationName = "Version/18.0 Mobile/15E148 Safari/604.1"
 
-    func makeUIView(context: Context) -> WKWebView {
+    static func configuration(dataStore: WKWebsiteDataStore? = nil) -> WKWebViewConfiguration {
         let config = WKWebViewConfiguration()
         config.allowsInlineMediaPlayback = true
         config.allowsPictureInPictureMediaPlayback = true
+        config.allowsAirPlayForMediaPlayback = true
         config.mediaTypesRequiringUserActionForPlayback = []
-        configure(config)
-        let view = WKWebView(frame: .zero, configuration: config)
-        view.allowsBackForwardNavigationGestures = true
-        Task { @MainActor in
-            for feature in PageFeatures.all { await feature.install(into: view.configuration) }
-            view.load(URLRequest(url: url))
-        }
-        return view
+        config.applicationNameForUserAgent = applicationName
+        config.defaultWebpagePreferences.preferredContentMode = .mobile
+        if let dataStore { config.websiteDataStore = dataStore }
+        return config
     }
 
-    func updateUIView(_ view: WKWebView, context: Context) {
-        if view.url != url, !view.isLoading, view.url == nil { view.load(URLRequest(url: url)) }
+    /// A new web view with every page feature installed.
+    static func make(features: [any PageFeature] = [], dataStore: WKWebsiteDataStore? = nil,
+                     configure: (WKWebViewConfiguration) -> Void = { _ in }) async -> WKWebView {
+        let config = configuration(dataStore: dataStore)
+        configure(config)
+        for feature in PageFeatures.all + features { await feature.install(into: config) }
+        return prepare(WKWebView(frame: .zero, configuration: config))
+    }
+
+    /// A web view WebKit asked for (a link that opens a new page), from its opener's
+    /// configuration: the features are already in it.
+    static func child(of config: WKWebViewConfiguration) -> WKWebView {
+        prepare(WKWebView(frame: .zero, configuration: config))
+    }
+
+    @discardableResult
+    static func prepare(_ view: WKWebView) -> WKWebView {
+        view.allowsBackForwardNavigationGestures = true
+        view.allowsLinkPreview = true
+        view.isFindInteractionEnabled = true
+        view.scrollView.keyboardDismissMode = .interactive
+        #if DEBUG
+        view.isInspectable = true
+        #endif
+        return view
+    }
+}
+
+/// Shows a web view that already exists, so SwiftUI redrawing never reloads a page.
+struct WebViewHost: UIViewRepresentable {
+    let view: WKWebView
+
+    func makeUIView(context: Context) -> HostView { HostView() }
+
+    func updateUIView(_ host: HostView, context: Context) { host.show(view) }
+
+    final class HostView: UIView {
+        func show(_ child: UIView) {
+            guard child.superview !== self else { return }
+            subviews.forEach { $0.removeFromSuperview() }
+            child.frame = bounds
+            child.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            addSubview(child)
+        }
+    }
+}
+
+/// A web view that shows one page. Used by Pages and anything else that needs
+/// only a page and no browser around it.
+struct WebView: View {
+    let url: URL
+    var features: [any PageFeature] = []
+    var dataStore: WKWebsiteDataStore? = nil
+    var configure: (WKWebViewConfiguration) -> Void = { _ in }
+    /// Called once with the web view, before it loads `url`.
+    var onCreate: (WKWebView) -> Void = { _ in }
+
+    @State private var view: WKWebView?
+
+    var body: some View {
+        Group {
+            if let view {
+                WebViewHost(view: view)
+            } else {
+                Color(uiColor: .systemBackground)
+            }
+        }
+        .task {
+            guard view == nil else { return }
+            let made = await WebViews.make(features: features, dataStore: dataStore, configure: configure)
+            onCreate(made)
+            made.load(URLRequest(url: url))
+            view = made
+        }
     }
 }
