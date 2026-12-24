@@ -348,7 +348,7 @@ private func exchange(_ mac: Mac) async throws -> [SyncItem] {
     _ = try await pairing.pair(code: code)
     for _ in 0..<40 where !heard.events.contains("records (catching up)") { try await Task.sleep(for: .milliseconds(50)) }
     // The connection opening reads what came while it was down…
-    #expect(Set(heard.events).isSuperset(of: ["records (catching up)", "notebook (catching up)", "tabs (catching up)", "message (catching up)"]))
+    #expect(Set(heard.events).isSuperset(of: ["records (catching up)", "notebook (catching up)", "tabs (catching up)", "message (catching up)", "view (catching up)"]))
     try await a.sync.publish(kind: "macs", items: [("mac-a", named("Studio"), false)])
     for _ in 0..<40 where !heard.events.contains("records") { try await Task.sleep(for: .milliseconds(50)) }
     // …and a change is heard as it's made.
