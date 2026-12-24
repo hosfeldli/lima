@@ -44,6 +44,10 @@ struct NoteEditorView: View {
         .navigationTitle(showingText ? (note?.title ?? "") : "Locked Note")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { menu }
+        .toolbar(.hidden, for: .tabBar)
+        .alert("The note wasn't locked", isPresented: Binding(get: { lockError != nil && !locked }, set: { if !$0 { lockError = nil } })) {
+            Button("OK") { lockError = nil }
+        } message: { Text(lockError ?? "") }
         .onAppear {
             guard !loaded, let note else { return }
             loaded = true

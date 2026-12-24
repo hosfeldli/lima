@@ -77,7 +77,7 @@ final class DeviceNoteKeys: NoteKeys, @unchecked Sendable {
     static func load(from file: URL) throws -> DeviceNoteKeys {
         if let handle = try? Data(contentsOf: file) { return DeviceNoteKeys(handle: handle) }
         let handle: Data
-        if SecureEnclave.isAvailable {
+        if hasEnclave {
             var error: Unmanaged<CFError>?
             guard let access = SecAccessControlCreateWithFlags(nil, kSecAttrAccessibleWhenUnlockedThisDeviceOnly,
                                                                [.privateKeyUsage, .userPresence], &error) else {
@@ -89,6 +89,15 @@ final class DeviceNoteKeys: NoteKeys, @unchecked Sendable {
         }
         try LocalFiles.write(handle, to: file)
         return DeviceNoteKeys(handle: handle)
+    }
+
+    /// The Simulator says it has an enclave but can't make keys in it.
+    static var hasEnclave: Bool {
+        #if targetEnvironment(simulator)
+        false
+        #else
+        SecureEnclave.isAvailable
+        #endif
     }
 
     init(handle: Data) {

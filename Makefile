@@ -200,7 +200,7 @@ phone:
 
 # The phone's Swift Testing tests (stores, the module bridge, recipe scaling), in the visible Simulator.
 phone-test:
-	open -a Simulator
+	open -a Simulator 2>/dev/null || open -a DeviceHub
 	xcodebuild -project phone/LimaPhone.xcodeproj -scheme LimaPhone -sdk iphonesimulator \
 	  -destination 'platform=iOS Simulator,name=$(PHONE_SIM)' -derivedDataPath $(PHONE_DD) \
 	  CODE_SIGNING_ALLOWED=NO test

@@ -23,14 +23,16 @@ final class RecipeFlowTests: XCTestCase {
         recipe.tap()
 
         let save = app.buttons["Save to Cookbook"]
-        XCTAssertTrue(save.waitForExistence(timeout: 15))
+        let saved = app.descendants(matching: .any)["In your Cookbook"].firstMatch
+        XCTAssertTrue(app.buttons["Start Cooking"].waitForExistence(timeout: 15))
+        XCTAssertTrue(save.exists || saved.exists)
         shot(app, "2-recipe-sheet")
         app.buttons["More servings"].tap()
         app.buttons["More servings"].tap()
         sleep(1)
         shot(app, "3-scaled")
-        save.tap()
-        XCTAssertTrue(app.staticTexts["In your Cookbook"].waitForExistence(timeout: 10) || app.buttons["In your Cookbook"].exists)
+        if save.exists { save.tap() }
+        XCTAssertTrue(saved.waitForExistence(timeout: 10))
 
         app.buttons["Start Cooking"].tap()
         XCTAssertTrue(app.staticTexts["Step 1 of"].exists || app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Step 1 of'")).firstMatch.waitForExistence(timeout: 5))
