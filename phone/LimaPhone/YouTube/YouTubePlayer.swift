@@ -131,7 +131,7 @@ final class YouTubePlayer: NSObject {
         let session = AVAudioSession.sharedInstance()
         do {
             if session.category != .playback || session.mode != .moviePlayback {
-                try session.setCategory(.playback, mode: .moviePlayback, policy: .longFormVideo)
+                try session.setCategory(.playback, mode: .moviePlayback)
             }
             try session.setActive(true)
             audioReady = true
