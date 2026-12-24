@@ -38,6 +38,12 @@ struct BrowseView: View {
         }
         .animation(reduceMotion ? .easeInOut(duration: 0.2) : .snappy(duration: 0.25), value: editing)
         .animation(.easeInOut(duration: 0.2), value: tab.id)
+        #if DEBUG
+        // For checking by hand without tapping: -LimaShowYouTube YES [-LimaYouTubeOpen <address>]
+        .fullScreenCover(isPresented: .constant(UserDefaults.standard.bool(forKey: "LimaShowYouTube"))) {
+            YouTubeView()
+        }
+        #endif
         .sheet(isPresented: $showingTabs) {
             TabSwitcher(browser: browser) { showingTabs = false }
         }

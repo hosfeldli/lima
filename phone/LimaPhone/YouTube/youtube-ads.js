@@ -76,6 +76,10 @@
     "panel-ad-header-image-lockup-view-model",
     "yt-mealbar-promo-renderer",
     "ytm-upsell-dialog-renderer",
+    // "Open App" and other ways out to YouTube's own app.
+    "ytm-button-renderer:has(> a[href^='vnd.youtube:'])",
+    "a[href^='vnd.youtube:']",
+    "ytm-open-app-promo-renderer",
   ];
   const style = document.createElement("style");
   style.id = "lima-no-ads";

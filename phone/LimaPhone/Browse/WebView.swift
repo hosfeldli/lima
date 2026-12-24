@@ -26,7 +26,13 @@ enum WebViews {
                      configure: (WKWebViewConfiguration) -> Void = { _ in }) async -> WKWebView {
         let config = configuration(dataStore: dataStore)
         configure(config)
-        for feature in PageFeatures.all + features { await feature.install(into: config) }
+        var installing = PageFeatures.all + features
+        #if DEBUG
+        // -LimaSkipFeatures <TypeName,...>: leave page features out, to tell their effects apart.
+        let skip = Set((UserDefaults.standard.string(forKey: "LimaSkipFeatures") ?? "").split(separator: ",").map(String.init))
+        installing.removeAll { skip.contains(String(describing: type(of: $0))) }
+        #endif
+        for feature in installing { await feature.install(into: config) }
         return prepare(WKWebView(frame: .zero, configuration: config))
     }
 

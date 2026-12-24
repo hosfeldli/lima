@@ -48,7 +48,27 @@ final class YouTubePlayer: NSObject {
             MainActor.assumeIsolated { self?.canGoBack = view.canGoBack }
         }
         webView = view
-        view.load(URLRequest(url: YouTubeLinks.home))
+        var first = YouTubeLinks.home
+        #if DEBUG
+        if let text = UserDefaults.standard.string(forKey: "LimaYouTubeOpen"), let url = URL(string: text) { first = url }
+        #endif
+        view.load(URLRequest(url: first))
+        #if DEBUG
+        // -LimaShowNote <text>: shows Lima's note for checking its look by hand.
+        if let text = UserDefaults.standard.string(forKey: "LimaShowNote") {
+            Task { try? await Task.sleep(for: .seconds(6)); show(note: text) }
+        }
+        // -LimaProbe <script>: logs what the script returns every 5 s, for checking by hand.
+        if let probe = UserDefaults.standard.string(forKey: "LimaProbe") {
+            Task { [weak view] in
+                while let view {
+                    try? await Task.sleep(for: .seconds(5))
+                    let result = try? await view.evaluateJavaScript(probe)
+                    Self.log.notice("probe: \(String(describing: result), privacy: .public)")
+                }
+            }
+        }
+        #endif
         watchAppState()
     }
 
@@ -146,11 +166,16 @@ final class YouTubePlayer: NSObject {
         Task { [weak self] in
             guard let (data, _) = try? await URLSession.shared.data(from: url),
                   let image = UIImage(data: data) else { return }
-            let art = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
+            let art = Self.artwork(image)
             guard let self, self.artworkFor == url else { return }
             self.artwork = art
             MPNowPlayingInfoCenter.default().nowPlayingInfo?[MPMediaItemPropertyArtwork] = art
         }
+    }
+
+    /// MediaPlayer asks for the picture on its own queue, so the closure mustn't be the main actor's.
+    nonisolated private static func artwork(_ image: UIImage) -> MPMediaItemArtwork {
+        MPMediaItemArtwork(boundsSize: image.size) { @Sendable _ in image }
     }
 
     private func setUpCommands() {
@@ -178,6 +203,7 @@ final class YouTubePlayer: NSObject {
 extension YouTubePlayer: WKScriptMessageHandlerWithReply {
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) async -> (Any?, String?) {
         guard let body = message.body as? [String: Any], let type = body["type"] as? String else { return (nil, nil) }
+        Self.log.notice("page: \(type, privacy: .public) \(String(describing: body["id"] ?? body["category"] ?? ""), privacy: .public)")
         switch type {
         case "segments":
             guard let id = body["id"] as? String, !id.isEmpty else { return ([], nil) }
