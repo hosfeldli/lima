@@ -1,0 +1,37 @@
+import WebKit
+
+/// The scripts that bottle YouTube, each in its own file so it's easy to update
+/// when YouTube changes: youtube-shorts.js, youtube-ads.js and youtube-player.js.
+/// Installed only in the YouTube web view, on top of `PageFeatures.all`.
+struct YouTubeFeature: PageFeature {
+    static let scripts = ["youtube-shorts", "youtube-ads", "youtube-player"]
+    static let handlerName = "limaYouTube"
+
+    /// Hears from the page (Now Playing, sponsor segments, skips).
+    let handler: any WKScriptMessageHandlerWithReply
+
+    func install(into config: WKWebViewConfiguration) async {
+        let controller = config.userContentController
+        for name in Self.scripts {
+            guard let url = Bundle.main.url(forResource: name, withExtension: "js"),
+                  let source = try? String(contentsOf: url, encoding: .utf8) else { continue }
+            // Main frame only: YouTube's own page, not the frames inside it.
+            controller.addUserScript(WKUserScript(source: source, injectionTime: .atDocumentStart,
+                                                  forMainFrameOnly: true, in: .page))
+        }
+        controller.addScriptMessageHandler(WeakReplyHandler(handler), contentWorld: .page, name: Self.handlerName)
+    }
+}
+
+/// WKUserContentController keeps its handlers alive; this keeps only a weak hold.
+final class WeakReplyHandler: NSObject, WKScriptMessageHandlerWithReply {
+    weak var target: (any WKScriptMessageHandlerWithReply)?
+
+    init(_ target: any WKScriptMessageHandlerWithReply) { self.target = target }
+
+    @MainActor
+    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) async -> (Any?, String?) {
+        guard let target else { return (nil, nil) }
+        return await target.userContentController(controller, didReceive: message)
+    }
+}
