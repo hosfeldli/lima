@@ -7,7 +7,7 @@ import sys
 import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-from source_smoke import marionette, run_script  # noqa: E402
+from source_smoke import headless_args, headless_env, marionette, run_script  # noqa: E402
 
 class Lima:
     def __init__(self, app, root):
@@ -23,6 +23,7 @@ class Lima:
                                 LIMA_LOG_DIR=str(root / "logs"),
                                 # Google's gws reads and signs in only in the test's own folder, never your account.
                                 GOOGLE_WORKSPACE_CLI_CONFIG_DIR=str(root / "gws-config"), GOOGLE_WORKSPACE_CLI_KEYRING_BACKEND="file")
+        headless_env(self.environment)
 
     def start(self):
         with socket.socket() as listener:
@@ -30,7 +31,7 @@ class Lima:
             port = listener.getsockname()[1]
         (self.profile / "user.js").write_text(f'user_pref("marionette.port", {port});\n')
         self.log = (self.root / "browser.log").open("ab")
-        self.process = subprocess.Popen([self.app / "Contents/MacOS/lima", "-profile", self.profile, "-no-remote", "-headless", "--marionette"],
+        self.process = subprocess.Popen([self.app / "Contents/MacOS/lima", "-profile", self.profile, "-no-remote", *headless_args(), "--marionette"],
                                         env=self.environment, stdout=self.log, stderr=self.log)
         for _ in range(160):
             try:

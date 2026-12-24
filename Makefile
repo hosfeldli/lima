@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help bootstrap native test browser browser-source source-prepare run lint release-check release-rehearsal visual visual-update ui-test recipe-sites mini-fullscreen clean
+.PHONY: help bootstrap native test browser browser-source source-prepare run lint release-check release-rehearsal visual visual-update ui-test recipe-sites mini-fullscreen phone phone-run clean
 
 help:
 	@echo "make bootstrap  init submodules (Zen pinned in browser/lima.lock.json)"
@@ -14,6 +14,7 @@ help:
 	@echo "make recipe-sites  fetch 100 real recipe pages (once, into browser/.cache) and test Lima reads them"
 	@echo "make visual     compare Lima's screens (light and dark) with the saved images; visual-update saves new ones"
 	@echo "make release-rehearsal  signed local release build + updater integration tests (no upload)"
+	@echo "make phone      build Lima for iPhone for the simulator; phone-run opens it in Simulator"
 	@echo "Releases: browser/scripts/release/release.sh help, docs/RELEASING.md"
 
 bootstrap:
@@ -188,6 +189,22 @@ release-rehearsal: browser
 	LIMA_TEST_CANDIDATE_APP="$(CURDIR)/build/rehearsal-candidate/Lima.app" \
 	LIMA_TEST_ADHOC_APP="$(CURDIR)/build/Lima.app" \
 	swift test --package-path native --filter "[Uu]pdate|adHoc|installer"
+
+PHONE_SIM ?= iPhone 18 Pro
+PHONE_DD ?= build/phone
+
+phone:
+	xcodebuild -project phone/LimaPhone.xcodeproj -scheme LimaPhone -sdk iphonesimulator \
+	  -destination 'platform=iOS Simulator,name=$(PHONE_SIM)' -derivedDataPath $(PHONE_DD) \
+	  CODE_SIGNING_ALLOWED=NO build
+
+# Opens the Simulator app on screen, so you can watch and use it.
+phone-run: phone
+	open -a Simulator
+	xcrun simctl boot '$(PHONE_SIM)' 2>/dev/null || true
+	xcrun simctl bootstatus '$(PHONE_SIM)' -b
+	xcrun simctl install '$(PHONE_SIM)' $(PHONE_DD)/Build/Products/Debug-iphonesimulator/Lima.app
+	xcrun simctl launch '$(PHONE_SIM)' dev.lima.phone
 
 clean:
 	rm -rf build dist native/.build

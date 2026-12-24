@@ -30,6 +30,7 @@ import tempfile
 import time
 
 from lima_fixture import Lima, run_script
+from source_smoke import headless_args  # noqa: E402
 
 STATUS = r"""
 const done = arguments[arguments.length - 1];
@@ -172,7 +173,7 @@ def kill_before_startup_finished(lima):
     before = record.read_text() if record.exists() else ""
     lima.log = (lima.root / "browser.log").open("ab")
     import subprocess
-    process = subprocess.Popen([lima.app / "Contents/MacOS/lima", "-profile", lima.profile, "-no-remote", "-headless"],
+    process = subprocess.Popen([lima.app / "Contents/MacOS/lima", "-profile", lima.profile, "-no-remote", *headless_args()],
                                env=lima.environment, stdout=lima.log, stderr=lima.log)
     deadline = time.time() + 60
     while time.time() < deadline:
