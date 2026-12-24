@@ -1,0 +1,202 @@
+import SwiftUI
+import WebKit
+
+/// One open page in Search and browse: its web view and what the bars show about it.
+@MainActor
+@Observable
+final class BrowserTab: NSObject, Identifiable {
+    let id = UUID()
+    private(set) var webView: WKWebView?
+    /// Where the page is, or will be once its web view exists (a restored page
+    /// loads only when you open it).
+    private(set) var url: URL?
+    private(set) var title = ""
+    private(set) var progress = 0.0
+    private(set) var isLoading = false
+    private(set) var canGoBack = false
+    private(set) var canGoForward = false
+    private(set) var blocked = 0
+    var snapshot: UIImage?
+
+    /// Opens a link in a new page; set by `Browser`.
+    @ObservationIgnored var openInNewTab: ((URLRequest?, WKWebViewConfiguration?) -> WKWebView?)?
+    @ObservationIgnored var onClose: (() -> Void)?
+    @ObservationIgnored var onChange: (() -> Void)?
+    @ObservationIgnored private var observations: [NSKeyValueObservation] = []
+    @ObservationIgnored private var creating = false
+
+    init(url: URL?) {
+        self.url = url
+        super.init()
+    }
+
+    /// A page WebKit opened for a link (target=_blank, window.open).
+    init(child view: WKWebView) {
+        super.init()
+        attach(view)
+    }
+
+    var hasPage: Bool { url != nil || webView?.url != nil }
+    var displayTitle: String { title.isEmpty ? AddressInput.displayHost(url) : title }
+
+    /// Makes the web view (with Lima's page features) and loads the page.
+    func start() async {
+        guard webView == nil, !creating else { return }
+        creating = true
+        let view = await WebViews.make()
+        attach(view)
+        if let url { view.load(URLRequest(url: url)) }
+        creating = false
+    }
+
+    func load(_ destination: URL) {
+        url = destination
+        if let webView {
+            webView.load(URLRequest(url: destination))
+        } else {
+            Task { await start() }
+        }
+        onChange?()
+    }
+
+    func reloadOrStop() {
+        guard let webView else { return }
+        if webView.isLoading { webView.stopLoading() } else { webView.reload() }
+    }
+
+    func findInPage() {
+        webView?.findInteraction?.presentFindNavigator(showingReplace: false)
+    }
+
+    func takeSnapshot() async {
+        guard let webView, webView.window != nil else { return }
+        let config = WKSnapshotConfiguration()
+        config.snapshotWidth = 300
+        snapshot = try? await webView.takeSnapshot(configuration: config)
+    }
+
+    private func attach(_ view: WKWebView) {
+        webView = view
+        view.navigationDelegate = self
+        view.uiDelegate = self
+        let refresh = UIRefreshControl()
+        refresh.addAction(UIAction { [weak view] _ in view?.reload() }, for: .valueChanged)
+        view.scrollView.refreshControl = refresh
+        BlockedCounter.shared.observe(view) { [weak self] count in self?.blocked = count }
+        observations = [
+            view.observe(\.title, options: [.initial, .new]) { [weak self] view, _ in
+                MainActor.assumeIsolated { self?.title = view.title ?? "" }
+            },
+            view.observe(\.url, options: [.initial, .new]) { [weak self] view, _ in
+                MainActor.assumeIsolated {
+                    guard let self, let url = view.url else { return }
+                    self.url = url
+                    self.onChange?()
+                }
+            },
+            view.observe(\.estimatedProgress, options: [.initial, .new]) { [weak self] view, _ in
+                MainActor.assumeIsolated { self?.progress = view.estimatedProgress }
+            },
+            view.observe(\.isLoading, options: [.initial, .new]) { [weak self] view, _ in
+                MainActor.assumeIsolated {
+                    self?.isLoading = view.isLoading
+                    if !view.isLoading { view.scrollView.refreshControl?.endRefreshing() }
+                }
+            },
+            view.observe(\.canGoBack, options: [.initial, .new]) { [weak self] view, _ in
+                MainActor.assumeIsolated { self?.canGoBack = view.canGoBack }
+            },
+            view.observe(\.canGoForward, options: [.initial, .new]) { [weak self] view, _ in
+                MainActor.assumeIsolated { self?.canGoForward = view.canGoForward }
+            },
+        ]
+    }
+}
+
+extension BrowserTab: WKNavigationDelegate {
+    func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
+        guard let url = action.request.url, let scheme = url.scheme?.lowercased() else { return .allow }
+        if ["http", "https", "about", "blob", "data", "file"].contains(scheme) { return .allow }
+        // mailto:, tel:, maps and other apps' links leave Lima, as in Safari.
+        if action.targetFrame?.isMainFrame != false || action.navigationType == .linkActivated {
+            await UIApplication.shared.open(url)
+        }
+        return .cancel
+    }
+
+    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        BlockedCounter.shared.reset(webView)
+    }
+
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        webView.reload()
+    }
+}
+
+extension BrowserTab: WKUIDelegate {
+    func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
+                 for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
+        openInNewTab?(action.request, configuration)
+    }
+
+    func webViewDidClose(_ webView: WKWebView) {
+        onClose?()
+    }
+
+    func webView(_ webView: WKWebView, contextMenuConfigurationFor elementInfo: WKContextMenuElementInfo) async -> UIContextMenuConfiguration? {
+        guard let link = elementInfo.linkURL else { return nil }
+        return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { [weak self, weak webView] _ in
+            UIMenu(children: [
+                UIAction(title: "Open", image: UIImage(systemName: "safari")) { _ in
+                    webView?.load(URLRequest(url: link))
+                },
+                UIAction(title: "Open in New Page", image: UIImage(systemName: "plus.square.on.square")) { _ in
+                    _ = self?.openInNewTab?(URLRequest(url: link), nil)
+                },
+                UIAction(title: "Copy Link", image: UIImage(systemName: "doc.on.doc")) { _ in
+                    UIPasteboard.general.url = link
+                },
+                UIAction(title: "Share…", image: UIImage(systemName: "square.and.arrow.up")) { _ in
+                    Self.share(link, from: webView)
+                },
+            ])
+        }
+    }
+
+    func webView(_ webView: WKWebView, contextMenuForElement elementInfo: WKContextMenuElementInfo,
+                 willCommitWithAnimator animator: any UIContextMenuInteractionCommitAnimating) {
+        guard let link = elementInfo.linkURL else { return }
+        animator.addCompletion { webView.load(URLRequest(url: link)) }
+    }
+
+    func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String,
+                 initiatedByFrame frame: WKFrameInfo) async {
+        _ = await Self.present(title: frame.request.url?.host(), message: message, from: webView, cancel: false)
+    }
+
+    func webView(_ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String,
+                 initiatedByFrame frame: WKFrameInfo) async -> Bool {
+        await Self.present(title: frame.request.url?.host(), message: message, from: webView, cancel: true)
+    }
+
+    private static func present(title: String?, message: String, from view: WKWebView, cancel: Bool) async -> Bool {
+        guard let presenter = view.window?.rootViewController?.topmost else { return false }
+        return await withCheckedContinuation { done in
+            let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
+            if cancel { alert.addAction(UIAlertAction(title: "Cancel", style: .cancel) { _ in done.resume(returning: false) }) }
+            alert.addAction(UIAlertAction(title: "OK", style: .default) { _ in done.resume(returning: true) })
+            presenter.present(alert, animated: true)
+        }
+    }
+
+    static func share(_ url: URL, from view: UIView?) {
+        guard let presenter = view?.window?.rootViewController?.topmost else { return }
+        let sheet = UIActivityViewController(activityItems: [url], applicationActivities: nil)
+        sheet.popoverPresentationController?.sourceView = view
+        presenter.present(sheet, animated: true)
+    }
+}
+
+extension UIViewController {
+    var topmost: UIViewController { presentedViewController?.topmost ?? self }
+}

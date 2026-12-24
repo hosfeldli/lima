@@ -1,43 +1,365 @@
 import SwiftUI
+import WebKit
 
-/// One box for the web and your own things. Web results come from Google, as on the Mac.
+/// Search and browse: one box for the web and your own things, and the pages you
+/// open from it. Web results come from Google, as on the Mac. The bars follow
+/// Safari on the iPhone: the address at the top, back, forward, share and pages below.
 struct BrowseView: View {
-    @State private var query = ""
-    @State private var page: URL?
+    @State private var browser = Browser()
+    @State private var text = ""
+    @State private var selection: TextSelection?
+    @State private var showingTabs = false
+    @FocusState private var editing: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var tab: BrowserTab { browser.selected }
 
     var body: some View {
-        NavigationStack {
-            Group {
-                if let page {
-                    WebView(url: page)
-                        .ignoresSafeArea(edges: .bottom)
-                } else {
-                    SearchResults(query: query) { page = $0 }
+        VStack(spacing: 0) {
+            AddressBar(tab: tab, text: $text, selection: $selection, editing: $editing, submit: submit)
+            ZStack {
+                if tab.hasPage {
+                    PageView(tab: tab)
+                        .id(tab.id)
+                        .transition(.opacity)
+                }
+                if !tab.hasPage || editing {
+                    SearchResults(query: editing ? text : "") { open($0) }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background(Color(uiColor: .systemBackground))
+                        .transition(.opacity)
                 }
             }
-            .navigationTitle(page == nil ? "Lima" : "")
-            .navigationBarTitleDisplayMode(page == nil ? .large : .inline)
-            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search or enter address")
-            .onSubmit(of: .search) { page = Self.destination(for: query) }
-            .toolbar {
-                if page != nil {
-                    Button("Close Page", systemImage: "xmark") { page = nil }
-                }
+            .frame(maxHeight: .infinity)
+            if !editing {
+                BrowseToolbar(tab: tab, pages: browser.tabs.count, showTabs: showTabs, newPage: newPage)
+                    .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .animation(reduceMotion ? .easeInOut(duration: 0.2) : .snappy(duration: 0.25), value: editing)
+        .animation(.easeInOut(duration: 0.2), value: tab.id)
+        #if DEBUG
+        // For checking by hand without tapping: -LimaShowYouTube YES [-LimaYouTubeOpen <address>]
+        .fullScreenCover(isPresented: .constant(UserDefaults.standard.bool(forKey: "LimaShowYouTube"))) {
+            YouTubeView()
+        }
+        #endif
+        .sheet(isPresented: $showingTabs) {
+            TabSwitcher(browser: browser) { showingTabs = false }
+        }
+        .onChange(of: editing) { _, isEditing in
+            if isEditing {
+                text = tab.url?.absoluteString ?? ""
+                selection = TextSelection(range: text.startIndex..<text.endIndex)
             }
         }
     }
 
-    /// An address opens directly; anything else searches Google.
-    static func destination(for text: String) -> URL? {
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return nil }
-        if !trimmed.contains(" "), trimmed.contains("."),
-           let url = URL(string: trimmed.hasPrefix("http") ? trimmed : "https://\(trimmed)"),
-           url.host != nil {
-            return url
+    private func submit() {
+        guard let url = AddressInput.destination(for: text) else { return }
+        open(url)
+    }
+
+    private func open(_ url: URL) {
+        editing = false
+        tab.load(url)
+    }
+
+    private func newPage() {
+        browser.newTab()
+        text = ""
+        editing = true
+    }
+
+    private func showTabs() {
+        Task {
+            await tab.takeSnapshot()
+            showingTabs = true
         }
-        var parts = URLComponents(string: "https://www.google.com/search")!
-        parts.queryItems = [URLQueryItem(name: "q", value: trimmed)]
-        return parts.url
+    }
+
+    /// An address opens directly; anything else searches Google.
+    static func destination(for text: String) -> URL? { AddressInput.destination(for: text) }
+}
+
+/// The page itself, made the first time it's shown.
+private struct PageView: View {
+    let tab: BrowserTab
+
+    var body: some View {
+        Group {
+            if let view = tab.webView {
+                WebViewHost(view: view)
+            } else {
+                Color(uiColor: .systemBackground)
+            }
+        }
+        .task { await tab.start() }
+    }
+}
+
+/// The address and search box. Shows the page's title and host until you tap it.
+private struct AddressBar: View {
+    let tab: BrowserTab
+    @Binding var text: String
+    @Binding var selection: TextSelection?
+    var editing: FocusState<Bool>.Binding
+    var submit: () -> Void
+
+    var body: some View {
+        HStack(spacing: 10) {
+            ZStack {
+                field
+                    .opacity(showsField ? 1 : 0)
+                if !showsField {
+                    summary
+                        .contentShape(Rectangle())
+                        .onTapGesture { editing.wrappedValue = true }
+                }
+            }
+            .frame(height: 44)
+            .background(Color(uiColor: .secondarySystemBackground), in: .rect(cornerRadius: 14))
+            .overlay(alignment: .bottom) { progress }
+            if editing.wrappedValue {
+                Button("Cancel") { editing.wrappedValue = false }
+                    .transition(.move(edge: .trailing).combined(with: .opacity))
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.top, 6)
+        .padding(.bottom, 8)
+    }
+
+    private var showsField: Bool { editing.wrappedValue || !tab.hasPage }
+
+    private var field: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass")
+                .foregroundStyle(.secondary)
+            TextField("Search or enter address", text: $text, selection: $selection)
+                .focused(editing)
+                .keyboardType(.webSearch)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .submitLabel(.go)
+                .onSubmit(submit)
+            if editing.wrappedValue, !text.isEmpty {
+                Button("Clear", systemImage: "xmark.circle.fill") { text = "" }
+                    .labelStyle(.iconOnly)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(.horizontal, 12)
+    }
+
+    private var summary: some View {
+        HStack(spacing: 8) {
+            BlockedBadge(count: tab.blocked)
+                .frame(width: 44, alignment: .leading)
+            VStack(spacing: 1) {
+                Text(tab.displayTitle)
+                    .font(.subheadline.weight(.semibold))
+                HStack(spacing: 3) {
+                    if tab.url?.scheme == "https" {
+                        Image(systemName: "lock.fill").imageScale(.small)
+                    }
+                    Text(AddressInput.displayHost(tab.url))
+                }
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+            }
+            .lineLimit(1)
+            .frame(maxWidth: .infinity)
+            Button(tab.isLoading ? "Stop" : "Reload", systemImage: tab.isLoading ? "xmark" : "arrow.clockwise") {
+                tab.reloadOrStop()
+            }
+            .labelStyle(.iconOnly)
+            .font(.subheadline.weight(.medium))
+            .frame(width: 44, height: 44)
+        }
+        .padding(.leading, 12)
+        .accessibilityElement(children: .contain)
+        .accessibilityAction(named: "Edit Address") { editing.wrappedValue = true }
+    }
+
+    private var progress: some View {
+        GeometryReader { geometry in
+            Capsule()
+                .fill(Theme.accent)
+                .frame(width: geometry.size.width * max(0.05, tab.progress), height: 2)
+                .animation(.easeOut(duration: 0.2), value: tab.progress)
+        }
+        .frame(height: 2)
+        .padding(.horizontal, 10)
+        .opacity(tab.isLoading && !editing.wrappedValue ? 1 : 0)
+        .animation(.easeInOut(duration: 0.3), value: tab.isLoading)
+        .accessibilityHidden(true)
+    }
+}
+
+/// How many ads and trackers Lima stopped on this page. Quiet: a small lime shield.
+private struct BlockedBadge: View {
+    let count: Int
+
+    var body: some View {
+        if count > 0 {
+            HStack(spacing: 2) {
+                Image(systemName: "shield.lefthalf.filled")
+                Text(count, format: .number)
+                    .contentTransition(.numericText())
+            }
+            .font(.caption2.weight(.semibold))
+            .foregroundStyle(Theme.signal)
+            .animation(.default, value: count)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("\(count) ads and trackers blocked")
+        }
+    }
+}
+
+/// Back, forward, share, pages and the page menu.
+private struct BrowseToolbar: View {
+    let tab: BrowserTab
+    let pages: Int
+    var showTabs: () -> Void
+    var newPage: () -> Void
+
+    var body: some View {
+        HStack {
+            Button("Back", systemImage: "chevron.backward") { tab.webView?.goBack() }
+                .disabled(!tab.canGoBack)
+            Spacer()
+            Button("Forward", systemImage: "chevron.forward") { tab.webView?.goForward() }
+                .disabled(!tab.canGoForward)
+            Spacer()
+            if let url = tab.url {
+                ShareLink(item: url, subject: Text(tab.displayTitle)) {
+                    Label("Share", systemImage: "square.and.arrow.up")
+                }
+            } else {
+                Label("Share", systemImage: "square.and.arrow.up").foregroundStyle(.tertiary)
+            }
+            Spacer()
+            Button(action: showTabs) {
+                Label("Pages", systemImage: "square.on.square")
+                    .overlay {
+                        if pages > 1 {
+                            Text(pages < 100 ? "\(pages)" : "∞")
+                                .font(.system(size: 9, weight: .bold))
+                                .offset(x: 2.5, y: 2.5)
+                        }
+                    }
+            }
+            .accessibilityValue("\(pages) open")
+            Spacer()
+            Menu {
+                Button("New Page", systemImage: "plus", action: newPage)
+                if tab.hasPage {
+                    Button("Find in Page", systemImage: "doc.text.magnifyingglass") { tab.findInPage() }
+                    if let url = tab.url {
+                        Button("Copy Link", systemImage: "link") { UIPasteboard.general.url = url }
+                    }
+                    Button(tab.isLoading ? "Stop" : "Reload", systemImage: tab.isLoading ? "xmark" : "arrow.clockwise") {
+                        tab.reloadOrStop()
+                    }
+                }
+                if tab.blocked > 0 {
+                    Divider()
+                    Text("\(tab.blocked) ads and trackers blocked")
+                }
+            } label: {
+                Label("More", systemImage: "ellipsis.circle")
+            }
+        }
+        .labelStyle(.iconOnly)
+        .font(.title3)
+        .padding(.horizontal, 22)
+        .frame(height: 46)
+        .background(.bar)
+    }
+}
+
+/// The open pages, as cards. Tap one to show it, the cross to close it.
+private struct TabSwitcher: View {
+    let browser: Browser
+    var done: () -> Void
+
+    private let columns = [GridItem(.flexible(), spacing: 14), GridItem(.flexible(), spacing: 14)]
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                LazyVGrid(columns: columns, spacing: 16) {
+                    ForEach(browser.tabs) { tab in
+                        card(tab)
+                    }
+                }
+                .padding(16)
+            }
+            .background(Color(uiColor: .systemGroupedBackground))
+            .navigationTitle(browser.tabs.count == 1 ? "1 Page" : "\(browser.tabs.count) Pages")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Menu("Close All") {
+                        Button("Close All Pages", role: .destructive) { browser.closeAll(); done() }
+                    }
+                    .disabled(browser.tabs.count < 2 && !browser.selected.hasPage)
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Done", action: done).fontWeight(.semibold)
+                }
+                ToolbarItem(placement: .bottomBar) {
+                    Button("New Page", systemImage: "plus") { browser.newTab(); done() }
+                }
+            }
+        }
+        .presentationDragIndicator(.visible)
+    }
+
+    private func card(_ tab: BrowserTab) -> some View {
+        let isSelected = tab.id == browser.selectedID
+        return Button {
+            browser.select(tab)
+            done()
+        } label: {
+            VStack(alignment: .leading, spacing: 6) {
+                ZStack {
+                    Color(uiColor: .secondarySystemBackground)
+                    if let snapshot = tab.snapshot {
+                        Image(uiImage: snapshot)
+                            .resizable()
+                            .scaledToFill()
+                            .frame(maxHeight: .infinity, alignment: .top)
+                    } else {
+                        Image(systemName: tab.hasPage ? "globe" : "magnifyingglass")
+                            .font(.largeTitle)
+                            .foregroundStyle(.tertiary)
+                    }
+                }
+                .frame(height: 220)
+                .clipShape(.rect(cornerRadius: 14))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 14)
+                        .strokeBorder(isSelected ? Theme.accent : Color(uiColor: .separator), lineWidth: isSelected ? 2.5 : 0.5)
+                }
+                .overlay(alignment: .topTrailing) {
+                    Button("Close", systemImage: "xmark") { browser.close(tab) }
+                        .labelStyle(.iconOnly)
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(.primary)
+                        .frame(width: 26, height: 26)
+                        .background(.regularMaterial, in: .circle)
+                        .padding(8)
+                }
+                Text(tab.hasPage ? tab.displayTitle : "Search")
+                    .font(.footnote.weight(.medium))
+                    .lineLimit(1)
+                    .foregroundStyle(.primary)
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(tab.hasPage ? tab.displayTitle : "Search")
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
