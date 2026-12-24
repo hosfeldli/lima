@@ -33,6 +33,43 @@ def headless_args():
     return [] if VISIBLE else ["-headless"]
 
 
+# A visible test window often sits behind other windows, and Gecko throttles an
+# occluded window like a background tab: one frame a second and budgeted timers.
+# Headless windows are never occluded, so visible runs lift those throttles to match.
+VISIBLE_PREFS = {
+    "layout.throttled_frame_rate": 60,
+    "dom.timeout.enable_budget_timer_throttling": False,
+    "dom.min_background_timeout_value": 4,
+    "dom.min_background_timeout_value_without_budget_throttling": 4,
+    "dom.suspend_inactive.enabled": False,
+}
+
+
+# Keyboard input and focus need the test browser in front, so a visible run brings
+# it forward once it starts (it stays there unless you click another app).
+BRING_FORWARD = """
+const done = arguments[arguments.length - 1];
+try {
+  Cc["@mozilla.org/widget/macdocksupport;1"].getService(Ci.nsIMacDockSupport).activateApplication(true);
+} catch {}
+const bring = () => Services.wm.getMostRecentWindow("navigator:browser")?.focus();
+bring();
+setTimeout(() => { bring(); done(true); }, 500);
+"""
+
+
+def bring_forward(send):
+    """In a visible run, make the test browser the front app."""
+    if VISIBLE:
+        run_script(send, "chrome", BRING_FORWARD)
+
+
+def test_prefs(port):
+    """The test profile's user.js: Marionette's port, plus VISIBLE_PREFS when visible."""
+    prefs = {"marionette.port": port, **(VISIBLE_PREFS if VISIBLE else {})}
+    return "".join(f"user_pref({json.dumps(k)}, {json.dumps(v)});\n" for k, v in prefs.items())
+
+
 def read_packet(stream):
     prefix = bytearray()
     while byte := stream.read(1):
@@ -1377,6 +1414,7 @@ def verify_browser(connection, compiled):
     # The first look waits for the runtime's first start, which a build
     # machine takes far longer over than a Mac.
     send("WebDriver:SetTimeouts", {"script": 120000})
+    bring_forward(send)
     started = time.monotonic()
     checks = run_script(send, "chrome", CHECK.replace("COMPILED", "true" if compiled else "false"))
     print(f"browser checks took {time.monotonic() - started:.1f} s", file=sys.stderr)
@@ -1471,7 +1509,7 @@ def main(app, verify=verify_browser):
         with socket.socket() as listener:
             listener.bind(("127.0.0.1", 0))
             port = listener.getsockname()[1]
-        (profile / "user.js").write_text(f'user_pref("marionette.port", {port});\n')
+        (profile / "user.js").write_text(test_prefs(port))
         environment = dict(os.environ, MOZ_HEADLESS="1", MOZ_REMOTE_ALLOW_SYSTEM_ACCESS="1",
                            LIMA_DATA_DIR=str(root / "runtime"), LIMA_KEY_FILE=str(key),
                            LIMA_WORKSPACES_ROOT=str(root / "workspaces"), LIMA_TRACE_EXIT="1")

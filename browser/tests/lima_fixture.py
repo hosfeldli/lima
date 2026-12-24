@@ -7,7 +7,7 @@ import sys
 import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-from source_smoke import headless_args, headless_env, marionette, run_script  # noqa: E402
+from source_smoke import bring_forward, headless_args, headless_env, marionette, run_script, test_prefs  # noqa: E402
 
 class Lima:
     def __init__(self, app, root):
@@ -29,7 +29,7 @@ class Lima:
         with socket.socket() as listener:
             listener.bind(("127.0.0.1", 0))
             port = listener.getsockname()[1]
-        (self.profile / "user.js").write_text(f'user_pref("marionette.port", {port});\n')
+        (self.profile / "user.js").write_text(test_prefs(port))
         self.log = (self.root / "browser.log").open("ab")
         self.process = subprocess.Popen([self.app / "Contents/MacOS/lima", "-profile", self.profile, "-no-remote", *headless_args(), "--marionette"],
                                         env=self.environment, stdout=self.log, stderr=self.log)
@@ -44,6 +44,7 @@ class Lima:
         self.connection.settimeout(150)
         self.send = marionette(self.connection)
         self.send("WebDriver:SetTimeouts", {"script": 120000})
+        bring_forward(self.send)
 
     def run(self, script):
         return run_script(self.send, "chrome", script)
