@@ -27,6 +27,7 @@ enum SettingsRoute: Hashable { case settings, sync }
 /// Pair with your Mac by the code in Lima's Sync window, or turn sync off.
 struct SyncView: View {
     private let sync = PhoneSync.shared
+    private let tabs = PhoneTabs.shared
     @State private var typed = ""
     @State private var working = false
     @State private var failure: String?
@@ -41,6 +42,7 @@ struct SyncView: View {
                 pairing
             }
             SwiftUI.Section {
+                Text("With “Show iPhone tabs on your Mac” on, your Macs show the pages open in Search in an iPhone container, and a page opened there opens here. A page in front here follows on your Mac, view only; a click there takes it over. YouTube stays on this iPhone.")
                 Text("Recipe timers in your Cookbook follow your Macs: start, pause or add time on either. Everything is sealed on the device with your code; Lima's server sees only encrypted data.")
                 Text("iOS doesn't keep Lima listening while it's closed, so a timer started on your Mac arrives the next time Lima is open here.")
             }
@@ -53,7 +55,7 @@ struct SyncView: View {
         .confirmationDialog("Turn off sync on this iPhone?", isPresented: $confirmOff, titleVisibility: .visible) {
             Button("Turn Off", role: .destructive) { Task { await sync.turnOff() } }
         } message: {
-            Text("This iPhone forgets the code and its timers leave Lima's server. Your Macs keep theirs. To sync again, enter the code.")
+            Text("This iPhone forgets the code, and its timers and tabs leave Lima's server: your Macs' iPhone containers go. Your Macs keep their own. To sync again, enter the code.")
         }
     }
 
@@ -115,6 +117,8 @@ struct SyncView: View {
                     .font(.subheadline).foregroundStyle(.secondary)
             }
             .padding(.vertical, 6)
+            Toggle("Show iPhone tabs on your Mac", isOn: Binding(get: { tabs.on }, set: { value in Task { await tabs.setOn(value) } }))
+                .accessibilityIdentifier("sync-show-tabs")
             LabeledContent("Code", value: code).font(.subheadline.monospaced())
             Button("Turn Off", role: .destructive) { confirmOff = true }
         }

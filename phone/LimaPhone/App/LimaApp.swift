@@ -20,6 +20,9 @@ struct LimaApp: App {
                 timers.load()
                 Task { await timers.pull() }
                 PhoneSync.shared.startListening()
+                // Search and browse's pages as your Macs' iPhone container (PhoneTabs).
+                let tabs = PhoneTabs.shared
+                if tabs.browser == nil { tabs.attach(Browser.shared) } else { Task { await tabs.everything() } }
             case .background:
                 PhoneSync.shared.stopListening()
             default:

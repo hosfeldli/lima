@@ -18,7 +18,11 @@
  *
  * What travels where: containers linked together, across all your Macs,
  * share one channel: c:name when they all have one name and no other group
- * does, else c:␂ and the group's first node id. */
+ * does, else c:␂ and the group's first node id.
+ *
+ * An iPhone's container (phone-tabs.sys.mjs) is on its Mac's record with
+ * `phone: true`: it follows the phone, on the phone's own channel, so it's
+ * drawn with the phone's mark and never links (nor is it offered as Link Them). */
 
 const SEP = "\u0001";
 const LINK_SEP = "\u0003";
@@ -51,7 +55,7 @@ export function macRecord(id, { name = "Mac", containers = [], kinds = null, ver
     if (!key || seen.has(key)) return false;
     seen.add(key);
     return true;
-  }).map(item => ({ name: clean(item.name), ...(item.color ? { color: String(item.color).slice(0, 20) } : {}) }));
+  }).map(item => ({ name: clean(item.name), ...(item.color ? { color: String(item.color).slice(0, 20) } : {}), ...(item.phone === true ? { phone: true } : {}) }));
   return { i: String(id), v: { name: clean(name) || "Mac", containers: container,
     ...(Array.isArray(kinds) ? { kinds: cleanKinds(kinds) } : {}), ...(cleanVersion(version) ? { version: cleanVersion(version) } : {}) } };
 }
@@ -88,7 +92,7 @@ export function buildMap(macs, links, me, mine = null) {
       seen.add(key);
       return true;
     }).map(container => ({ id: nodeID(id, "container", container.name), mac: id, type: "container",
-      name: clean(container.name), color: container.color ?? "" }));
+      name: clean(container.name), color: container.color ?? "", phone: container.phone === true }));
     // `kinds` is null for a Mac on a Lima that didn't say (6.5.9 and earlier).
     return { id, name: clean(value.name) || "Mac", me: id === me, containers,
       kinds: Array.isArray(value.kinds) ? cleanKinds(value.kinds) : null, version: cleanVersion(value.version) };
@@ -113,6 +117,7 @@ export function buildMap(macs, links, me, mine = null) {
 export function connectProblem(a, b) {
   if (!a || !b) return "That isn't on the map any more.";
   if (a.type !== "container" || b.type !== "container") return "Only a container links, to a container on another Mac.";
+  if (a.phone || b.phone) return "An iPhone's container follows the iPhone. It doesn't link to another container.";
   if (a.mac === b.mac) return "Link it to a container on another Mac.";
   return null;
 }
@@ -185,6 +190,7 @@ export function containerPlan(map) {
 
 /** Plain words for a node's links: "Work on Studio, Job on Air". */
 export function linksText(map, nodeId) {
+  if (map.nodes.get(nodeId)?.phone) return "Follows your iPhone";
   const names = map.edges.filter(edge => edge.a === nodeId || edge.b === nodeId).map(edge => {
     const other = map.nodes.get(edge.a === nodeId ? edge.b : edge.a);
     const mac = map.macs.find(item => item.id === other.mac);
@@ -201,9 +207,10 @@ export function suggestions(map) {
   if (!mine) return out;
   const linked = new Set(map.edges.map(edge => edge.id));
   for (const container of mine.containers) {
+    if (container.phone) continue;
     for (const mac of map.macs) {
       if (mac.me) continue;
-      const twin = mac.containers.find(other => fold(other.name) === fold(container.name));
+      const twin = mac.containers.find(other => !other.phone && fold(other.name) === fold(container.name));
       if (twin && !linked.has(linkID(container.id, twin.id))) out.push({ a: container.id, b: twin.id, name: container.name, mac: mac.name });
     }
   }

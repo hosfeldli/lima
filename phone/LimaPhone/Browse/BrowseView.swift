@@ -5,7 +5,8 @@ import WebKit
 /// open from it. Web results come from Google, as on the Mac. The bars follow
 /// Safari on the iPhone: the address at the top, back, forward, share and pages below.
 struct BrowseView: View {
-    @State private var browser = Browser()
+    @State private var browser = Browser.shared
+    @Environment(\.scenePhase) private var phase
     @State private var text = ""
     @State private var selection: TextSelection?
     @State private var showingTabs = false
@@ -22,6 +23,7 @@ struct BrowseView: View {
                     PageView(tab: tab)
                         .id(tab.id)
                         .transition(.opacity)
+                        .overlay(alignment: .top) { HeldBar(tab: tab) }
                 }
                 if !tab.hasPage || editing {
                     SearchResults(query: editing ? text : "") { open($0) }
@@ -47,6 +49,13 @@ struct BrowseView: View {
         .sheet(isPresented: $showingTabs) {
             TabSwitcher(browser: browser) { showingTabs = false }
         }
+        // Your Macs see the page in front only while Search and browse is on screen.
+        .onAppear {
+            PhoneTabs.shared.attach(browser)
+            PhoneTabs.shared.setVisible(phase == .active)
+        }
+        .onDisappear { PhoneTabs.shared.setVisible(false) }
+        .onChange(of: phase) { _, now in PhoneTabs.shared.setVisible(now == .active) }
         .onChange(of: editing) { _, isEditing in
             if isEditing {
                 text = tab.url?.absoluteString ?? ""
@@ -95,6 +104,47 @@ private struct PageView: View {
             }
         }
         .task { await tab.start() }
+    }
+}
+
+/// A page one of your Macs has in front: it follows that Mac here, view only,
+/// and the first tap (or the button) takes it over. Shown only then.
+private struct HeldBar: View {
+    let tab: BrowserTab
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private var tabs: PhoneTabs { .shared }
+
+    var body: some View {
+        let held = PhoneTabs.pageKey(tab.url).flatMap { tabs.held[$0] }
+        ZStack {
+            if let held {
+                HStack(spacing: 10) {
+                    Image(systemName: "lock.fill").imageScale(.small).foregroundStyle(.secondary)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(held.title).font(.footnote.weight(.semibold))
+                        Text(held.detail).font(.caption2).foregroundStyle(.secondary)
+                    }
+                    .lineLimit(1)
+                    Spacer(minLength: 0)
+                    if held.busy {
+                        ProgressView().tint(Theme.signal)
+                    } else if !held.action.isEmpty {
+                        Button(held.action) { Task { await tabs.takeOver(tab) } }
+                            .font(.footnote.weight(.semibold))
+                            .accessibilityIdentifier("held-action")
+                    }
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 9)
+                .background(.regularMaterial, in: .rect(cornerRadius: 14))
+                .padding(.horizontal, 10)
+                .padding(.top, 6)
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("held-bar")
+                .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
+            }
+        }
+        .animation(reduceMotion ? .easeInOut(duration: 0.2) : .snappy(duration: 0.25), value: held)
     }
 }
 
@@ -252,6 +302,7 @@ private struct BrowseToolbar: View {
                     }
             }
             .accessibilityValue("\(pages) open")
+            .accessibilityIdentifier("show-pages")
             Spacer()
             Menu {
                 Button("New Page", systemImage: "plus", action: newPage)

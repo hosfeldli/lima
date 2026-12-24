@@ -2,19 +2,32 @@ import SwiftUI
 import WebKit
 
 /// The open pages in Search and browse, and which one is showing. The pages'
-/// addresses are kept between launches; each one loads when you open it.
+/// addresses are kept between launches; each one loads when you open it. Once
+/// paired, they're also the phone's container on your Macs (Sync/PhoneTabs.swift).
 @MainActor
 @Observable
 final class Browser {
+    /// Search and browse's pages, which PhoneTabs shows on your Macs.
+    static let shared = Browser()
+
     private(set) var tabs: [BrowserTab] = []
     var selectedID: BrowserTab.ID?
+    /// Pages opened, closed, moved or given a new address or title (`true`:
+    /// another page came to front).
+    @ObservationIgnored var onTabsChanged: ((Bool) -> Void)?
+    @ObservationIgnored private let persists: Bool
 
     private static let savedKey = "browse.pages"
+    private static let titlesKey = "browse.titles"
     private static let selectedKey = "browse.selected"
 
     init(restore: Bool = true) {
+        persists = restore
         let saved = restore ? (UserDefaults.standard.stringArray(forKey: Self.savedKey) ?? []) : []
-        tabs = saved.compactMap { URL(string: $0) }.map { wire(BrowserTab(url: $0)) }
+        let titles = restore ? (UserDefaults.standard.stringArray(forKey: Self.titlesKey) ?? []) : []
+        tabs = saved.enumerated().compactMap { index, text in
+            URL(string: text).map { wire(BrowserTab(url: $0, title: titles.indices.contains(index) ? titles[index] : "")) }
+        }
         if tabs.isEmpty { tabs = [wire(BrowserTab(url: nil))] }
         let index = UserDefaults.standard.integer(forKey: Self.selectedKey)
         selectedID = tabs[min(max(index, 0), tabs.count - 1)].id
@@ -46,26 +59,59 @@ final class Browser {
         tab.webView?.stopLoading()
         tabs.remove(at: index)
         if tabs.isEmpty { tabs = [wire(BrowserTab(url: nil))] }
-        if selectedID == tab.id { selectedID = tabs[min(index, tabs.count - 1)].id }
-        save()
+        let wasFront = selectedID == tab.id
+        if wasFront { selectedID = tabs[min(index, tabs.count - 1)].id }
+        save(front: wasFront)
     }
 
     func closeAll() {
         tabs = [wire(BrowserTab(url: nil))]
         selectedID = tabs[0].id
-        save()
+        save(front: true)
     }
 
     func select(_ tab: BrowserTab) {
         selectedID = tab.id
-        save()
+        save(front: true)
+    }
+
+    // MARK: Your Macs' changes to the phone's container (PhoneTabs)
+
+    /// A page a Mac opened in its iPhone container: at the end, unloaded, behind.
+    @discardableResult
+    func syncOpen(_ url: URL, title: String) -> BrowserTab {
+        let tab = wire(BrowserTab(url: url, title: title))
+        // The empty search page you'd see first stays first only when it's alone.
+        tabs.append(tab)
+        save(notify: false)
+        return tab
+    }
+
+    /// A page a Mac closed there.
+    func syncClose(_ tab: BrowserTab) {
+        guard let index = tabs.firstIndex(where: { $0.id == tab.id }) else { return }
+        tab.webView?.stopLoading()
+        tabs.remove(at: index)
+        if tabs.isEmpty { tabs = [wire(BrowserTab(url: nil))] }
+        if selectedID == tab.id { selectedID = tabs[min(index, tabs.count - 1)].id }
+        save(notify: false)
+    }
+
+    /// The synced pages in the container's order (`ids`); the rest after them, as they were.
+    func syncOrder(_ ids: [BrowserTab.ID]) {
+        let wanted = ids.compactMap { id in tabs.first { $0.id == id } }
+        let rest = tabs.filter { tab in !ids.contains(tab.id) }
+        let next = wanted + rest
+        guard next.map(\.id) != tabs.map(\.id) else { return }
+        tabs = next
+        save(notify: false)
     }
 
     private func insert(_ tab: BrowserTab, select: Bool) {
         let after = tabs.firstIndex { $0.id == selectedID }.map { $0 + 1 } ?? tabs.count
         tabs.insert(tab, at: min(after, tabs.count))
         if select { selectedID = tab.id }
-        save()
+        save(front: select)
     }
 
     private func wire(_ tab: BrowserTab) -> BrowserTab {
@@ -87,14 +133,19 @@ final class Browser {
             guard let self, let tab else { return }
             self.close(tab)
         }
-        tab.onChange = { [weak self] in self?.save() }
+        tab.onChange = { [weak self, weak tab] in self?.save(front: tab?.id == self?.selectedID) }
         return tab
     }
 
-    private func save() {
-        let urls = tabs.compactMap { $0.url?.absoluteString }
-        UserDefaults.standard.set(urls, forKey: Self.savedKey)
-        let selectedWithURL = tabs.filter { $0.url != nil }.firstIndex { $0.id == selectedID } ?? 0
-        UserDefaults.standard.set(selectedWithURL, forKey: Self.selectedKey)
+    private func save(front: Bool = false, notify: Bool = true) {
+        if persists {
+            let kept = tabs.filter { $0.url != nil }
+            UserDefaults.standard.set(kept.compactMap { $0.url?.absoluteString }, forKey: Self.savedKey)
+            UserDefaults.standard.set(kept.map(\.syncTitle), forKey: Self.titlesKey)
+            let selectedWithURL = kept.firstIndex { $0.id == selectedID } ?? 0
+            UserDefaults.standard.set(selectedWithURL, forKey: Self.selectedKey)
+        }
+        if front { selected.used() }
+        if notify { onTabsChanged?(front) }
     }
 }

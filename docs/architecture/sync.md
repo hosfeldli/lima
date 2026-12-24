@@ -82,6 +82,8 @@ python3 browser/tests/sync_map.py build/Lima.app             # the Sync window: 
 python3 browser/tests/sync_live.py build/Lima.app            # two Macs at once: a linked container's structure, the main Space staying put, quiet, removals pushed, timing, the relay restarting, Turn Off
 python3 browser/tests/sync_live.py build/Lima.app --tabs     # tabs in use: followed live, first-click takeover, never a password or card number
 python3 browser/tests/sync_live.py build/Lima.app --timers   # Cookbook timers: started, paused and reset on either Mac, rung on both
+node --test browser/tests/phone-tabs.test.mjs                # the phone's channel, choice, when the iPhone container is made, deleted and retargeted
+make phone-tabs-test                                         # the iPhone container against the phone app in the Simulator (browser/tests/phone_tabs.py)
 ```
 
 **Needs a person:** two physical Macs pairing through the deployed relay (`sync-relay.md`).
@@ -93,6 +95,10 @@ With "Show tabs in use on your other Macs" on, each Mac publishes its open pages
 **Never followed** (`liveFieldAllowed`, checked when reading on one Mac and again when writing on the other): password, hidden, file and button inputs; `autocomplete` with `cc-*`, `one-time-code`, `current-password`, `new-password` or `webauthn`; names or ids that say password, PIN, OTP, CVC/CVV, card number, IBAN or SSN. Private windows and the vault are never watched or applied. The runtime caps a state at 200 fields, 20,000 characters a value, an address of 2,048 and 300 KB in all.
 
 **First-click takeover.** In a view-only page the first press of the main button, touch or a typing key (`viewOnlyActivates`; not scrolling, ⌘ shortcuts, modifiers or repeats) asks the Mac holding it to hand it over (`takeover-request`, as the bar's Take Over); the rest of that gesture (up, click, the typed character) is kept from the page for up to 1.5 s, so the click never follows a link or submits. The holder answers `takeover-state` with its session item and, when it was followed, its live view as it is now (`live: { scroll, fields }`). A Mac that was following the page at the same address keeps its page as is and applies `live`; otherwise it restores the item. The holder's copy turns view only ("Taken over by …"), reports `viewing`, and follows the new holder. A click in a refused page asks again; one in a page already asking does nothing more.
+
+## Lima for iPhone: the iPhone container
+
+A paired iPhone is one more linked container, in the same formats (`phone.md`, The iPhone container): a `containerTabs` record on the phone's own channel `c:␂phone␁<its relay handle>` (`phoneChannel`; Sync Map channels are `c:<name>` or `c:␂<mac>␁container␁<name>`, so they never meet), in a log of its own under the handle for `<device>.tabs`; a `tabs` state with `phone: true`; `view` states and Take Over messages as between Macs. Each Mac makes an iPhone container the first time it hears the phone (`LimaPhoneTabs.sys.mjs`), links it with `{ mode: "phone", channel, phone }` in `lima.sync.containers`, and syncs it like a map link (`containerRoot` carries `phone: true`; the Sync Map shows it as following the iPhone and refuses a link to it). Because the phone reloads a page whose address the Mac changed, a tab the phone replaces (a new address in the same place) is retargeted on the Mac instead of closed and reopened (`phone-tabs` `retargets`). A tombstone for the phone's channel closes the container (`LimaPhoneTabs.stopped`); deleting the container here stops it on this Mac only (`lima.sync.phones` `{ off: true }`). The phone's extra log handle counts on the relay's device list, so "other Macs" counts include the phone twice while it's paired.
 
 ## Cookbook timers between your devices
 

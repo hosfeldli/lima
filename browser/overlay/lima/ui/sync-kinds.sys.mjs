@@ -181,14 +181,39 @@ export { pathKey };
  * containerPlan). This Mac's own; it never syncs. */
 export const CONTAINER_SYNC_PREF = "lima.sync.containers";
 
+/** The channel of a paired iPhone's container: its relay handle after
+ * "c:␂phone␁", so it never meets a channel the Sync Map makes (those are
+ * "c:<name>" or "c:␂<mac id>␁container␁<name>"). Every Mac's iPhone
+ * container for one phone shares it, and so does the phone. */
+export const PHONE_CHANNEL_PREFIX = "c:\u0002phone\u0001";
+const PHONE_HANDLE = /^[0-9a-f]{20}$/;
+
+export function phoneChannel(handle) {
+  return PHONE_HANDLE.test(String(handle ?? "")) ? `${PHONE_CHANNEL_PREFIX}${handle}` : null;
+}
+
+/** The phone's handle a channel belongs to, or null for any other channel. */
+export function phoneOfChannel(channel) {
+  const text = String(channel ?? "");
+  if (!text.startsWith(PHONE_CHANNEL_PREFIX)) return null;
+  const handle = text.slice(PHONE_CHANNEL_PREFIX.length);
+  return PHONE_HANDLE.test(handle) ? handle : null;
+}
+
 /** A container's link, or off. Only container to container: a channel is
  * always "c:…". Choices older Lima made without the map (the same
- * container, another one, the main Space) are off until you link it. */
+ * container, another one, the main Space) are off until you link it. An
+ * iPhone's container (`mode: "phone"`) follows that phone and is never
+ * drawn on the map. */
 export function normalizeContainerChoice(choice) {
   if (choice?.mode === "map") {
     const channel = String(choice.channel ?? "").slice(0, 400);
-    if (!channel.startsWith("c:") || channel.length < 3) return { mode: "off", channel: "" };
+    if (!channel.startsWith("c:") || channel.length < 3 || phoneOfChannel(channel)) return { mode: "off", channel: "" };
     return { mode: "map", channel };
+  }
+  if (choice?.mode === "phone") {
+    const channel = phoneChannel(choice.phone);
+    return channel ? { mode: "phone", channel, phone: String(choice.phone) } : { mode: "off", channel: "" };
   }
   return { mode: "off", channel: "" };
 }
@@ -196,7 +221,7 @@ export function normalizeContainerChoice(choice) {
 /** The channel a linked container's tree travels on, or null. */
 export function containerChannel(_name, choice) {
   const { mode, channel } = normalizeContainerChoice(choice);
-  return mode === "map" ? channel : null;
+  return mode === "map" || mode === "phone" ? channel : null;
 }
 
 /** Records for the linked containers: one tree per channel. `containers`

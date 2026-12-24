@@ -290,9 +290,11 @@ class SyncWindow {
     const selected = this.selected?.node === node.id;
     const dot = this.h("span", { class: "sync-dot", "data-color": COLORS.has(node.color) ? node.color : "grey" });
     const button = this.h("button", { type: "button", class: "sync-node", "data-node": node.id, "data-type": node.type,
-      "aria-pressed": selected ? "true" : "false", "data-linked": linked ? "true" : "false",
+      "aria-pressed": selected ? "true" : "false", "data-linked": linked || node.phone ? "true" : "false", ...(node.phone ? { "data-phone": "true" } : {}),
       "aria-label": `Container ${node.name}: ${linksText(this.map, node.id)}` },
-    dot, this.h("span", { class: "sync-name", text: node.name }));
+    dot, this.h("span", { class: "sync-name", text: node.name }),
+    // An iPhone's container follows the phone: its mark, and no line to draw.
+    node.phone ? this.h("small", { class: "sync-node-phone muted", text: "iPhone" }) : null);
     button.addEventListener("pointerdown", event => this.pointerDown(event, node));
     button.addEventListener("click", event => {
       if (this.dragged) { this.dragged = false; event.preventDefault(); return; }
@@ -354,7 +356,8 @@ class SyncWindow {
   }
 
   pointerDown(event, node) {
-    if (event.button !== 0) return;
+    // An iPhone's container doesn't link: nothing to drag.
+    if (event.button !== 0 || node.phone) return;
     this.drag = { node, x: event.clientX, y: event.clientY, moving: false, pointer: event.pointerId, target: event.currentTarget };
     const move = moved => this.pointerMove(moved);
     const up = released => {
@@ -444,6 +447,15 @@ class SyncWindow {
   }
 
   nodePanel(node) {
+    if (node.phone) {
+      return [
+        this.h("h2", { text: node.name }),
+        this.h("p", { class: "muted", text: this.describe(node) }),
+        this.h("h3", { text: "Follows your iPhone" }),
+        this.h("p", { class: "muted", text: "Its tabs are the ones open in Lima on your iPhone, both ways and live. A page the phone has in front follows it here, view only, and your first click takes it over." }),
+        this.h("p", { class: "muted", text: "Delete the container to stop showing the phone's tabs on this Mac. On the phone, “Show iPhone tabs on your Mac” in Settings → Sync stops it everywhere." }),
+      ];
+    }
     const edges = this.map.edges.filter(edge => edge.a === node.id || edge.b === node.id);
     const targets = targetsFor(this.map, node.id).filter(target => !target.linked);
     const byMac = new Map();
