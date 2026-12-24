@@ -9,12 +9,16 @@ import pathlib, re, shutil, sys
 ROOTS = [
     "recipe-detect.sys.mjs",   # finding a recipe in a page
     "recipe.sys.mjs",          # the recipe model: scaling, timers, shopping list
+    "recipe-tips.sys.mjs",     # grams for cups, and Cook along's step hints
     "cookbook.sys.mjs",        # the Cookbook's chapters and records
     "note-format.sys.mjs",     # the note format
     "note-crdt.sys.mjs",       # merging note edits from several devices
     "search-ranking.sys.mjs",  # ranking results the same way as the Mac
     "search-teach.sys.mjs",    # Teach Search
 ]
+# Classic scripts the modules are given rather than import: the vendored
+# ProseMirror bundle carries Yjs and y-prosemirror, which note-crdt needs.
+VENDOR = ["vendor/prosemirror.js"]
 FIREFOX = re.compile(r"\b(ChromeUtils|Services\.|IOUtils|Cu\.import|Components\.)")
 IMPORT = re.compile(r"""(?:from|import)\s*["'](\./[^"']+)["']""")
 
@@ -36,7 +40,10 @@ def main(src: str, dest: str) -> None:
     dest_dir.mkdir(parents=True)
     for name in sorted(seen):
         shutil.copy2(src_dir / name, dest_dir / name)
-    print(f"shared_js: copied {len(seen)} modules: {', '.join(sorted(seen))}")
+    for name in VENDOR:
+        (dest_dir / name).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(src_dir / name, dest_dir / name)
+    print(f"shared_js: copied {len(seen)} modules and {len(VENDOR)} vendored script: {', '.join(sorted(seen) + VENDOR)}")
 
 
 if __name__ == "__main__":

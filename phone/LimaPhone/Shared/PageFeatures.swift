@@ -12,5 +12,8 @@ protocol PageFeature {
 @MainActor
 enum PageFeatures {
     /// Every feature, in the order they install.
-    static var all: [any PageFeature] = [AdBlocking()]
+    static var all: [any PageFeature] = [
+        AdBlocking(),              // Blocking/: Lima's lists as WebKit content rules
+        RecipePageFeature.shared,  // Cookbook/RecipePageFeature.swift: recipes in pages
+    ]
 }

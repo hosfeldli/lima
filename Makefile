@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help bootstrap native test browser browser-source source-prepare run lint release-check release-rehearsal visual visual-update ui-test recipe-sites mini-fullscreen phone phone-run clean
+.PHONY: help bootstrap native test browser browser-source source-prepare run lint release-check release-rehearsal visual visual-update ui-test recipe-sites mini-fullscreen phone phone-run phone-test clean
 
 help:
 	@echo "make bootstrap  init submodules (Zen pinned in browser/lima.lock.json)"
@@ -198,9 +198,22 @@ phone:
 	  -destination 'platform=iOS Simulator,name=$(PHONE_SIM)' -derivedDataPath $(PHONE_DD) \
 	  CODE_SIGNING_ALLOWED=NO build
 
+# The phone's Swift Testing tests (stores, the module bridge, recipe scaling), in the visible Simulator.
+phone-test:
+	open -a Simulator 2>/dev/null || open -a DeviceHub
+	xcrun simctl boot '$(PHONE_SIM)' 2>/dev/null || true
+	xcrun simctl bootstatus '$(PHONE_SIM)' -b
+	# Face ID is enrolled and its prompts answered while the UI flows run.
+	phone/scripts/sim_face_id.sh '$(PHONE_SIM)' 600 >/dev/null 2>&1 &
+	sleep 5
+	xcodebuild -project phone/LimaPhone.xcodeproj -scheme LimaPhone -sdk iphonesimulator \
+	  -destination 'platform=iOS Simulator,name=$(PHONE_SIM)' -derivedDataPath $(PHONE_DD) \
+	  CODE_SIGNING_ALLOWED=NO test
+	node phone/scripts/recipe_bundle_check.mjs
+
 # Opens the Simulator app on screen, so you can watch and use it.
 phone-run: phone
-	open -a Simulator
+	open -a Simulator 2>/dev/null || open -a DeviceHub
 	xcrun simctl boot '$(PHONE_SIM)' 2>/dev/null || true
 	xcrun simctl bootstatus '$(PHONE_SIM)' -b
 	xcrun simctl install '$(PHONE_SIM)' $(PHONE_DD)/Build/Products/Debug-iphonesimulator/Lima.app

@@ -137,6 +137,7 @@ private struct AddressBar: View {
             Image(systemName: "magnifyingglass")
                 .foregroundStyle(.secondary)
             TextField("Search or enter address", text: $text, selection: $selection)
+                .accessibilityIdentifier("address")
                 .focused(editing)
                 .keyboardType(.webSearch)
                 .textInputAutocapitalization(.never)
