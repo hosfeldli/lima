@@ -250,7 +250,7 @@ def main(app):
             if not b or "error" in b:
                 raise RuntimeError(f"Mac B: {b}")
             check(b["columns"] == 2, f"B's map shows both Macs: {b['columns']}")
-            check(b["linkedOnTheirOwn"] == 0 and "same name" in b["tip"], f"nothing links on its own; same names are a suggestion: {b['linkedOnTheirOwn']} {b['tip']!r}")
+            check(b["linkedOnTheirOwn"] == 0 and ("same name" in b["tip"] or "is a container here and on" in b["tip"]) and "Link Them" in b["tip"], f"nothing links on its own; same names are a suggestion: {b['linkedOnTheirOwn']} {b['tip']!r}")
             check(b["spaces"] == 0, "no Spaces on B's map either")
             check(not b["own"] and b["offered"] == ["Bank", "Work"], f"a container is offered only the other Mac's containers: {b['offered']}")
             check(b["lineWhileDragging"] and b["dropOK"] == "ok" and b["dropOwn"] is None,
