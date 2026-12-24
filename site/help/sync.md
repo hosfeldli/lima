@@ -1,14 +1,14 @@
 ---
 title: Sync between your Macs
-summary: Your notes, settings, learned habits, recipes, linked containers and tabs in use on every Mac, end-to-end encrypted. Your main sidebar stays on each Mac.
+summary: Your notes, your recipes and the live pages in containers you link, on every Mac, end-to-end encrypted. Everything else stays on each Mac.
 ---
-Sync keeps what you set up in Lima the same on each Mac you use. It goes through Lima's own sync server, sealed on your Mac with a code only your Macs know, so the server sees only encrypted data. It can't read your notes, tabs or sign-ins, and it can't tell whose they are.
+Sync keeps three things the same on each Mac you use: the Notebook, the Cookbook and the pages in containers you link. It goes through Lima's own sync server, sealed on your Mac with a code only your Macs know, so the server sees only encrypted data. It can't read your notes, recipes or tabs, and it can't tell whose they are.
 
 A Mac joins with the code alone, so keep it to yourself: anyone with it could join your Macs. You don't need iCloud, and Lima never asks for your Apple Account.
 
 Sync is off until you turn it on. Press ⌘K and choose **Sync…** (or click **Open Sync…** in Settings → Sync) to open the Sync window:
 1. On your first Mac, click **Turn On Sync**. Lima shows a code.
-2. Pick what syncs: **Everything**, **Just my containers**, **Just my notes and recipes**, or a switch for each kind.
+2. Pick what syncs with its three switches.
 3. On your other Mac, open Sync the same way, type the code under **Join** and click **Join**.
 
 Your other Mac then appears in the Sync window beside this one. The Notebook uses the same code, so if your Notebook already syncs, your Macs are already paired.
@@ -16,14 +16,12 @@ Your other Mac then appears in the Sync window beside this one. The Notebook use
 If your Macs synced through iCloud Drive before, they move to Lima's sync server on their own, with the same code. A Mac that hasn't updated yet catches up when it does.
 
 ## What syncs
-Each kind has its own switch in Settings → Sync:
+Three things sync, and nothing else. Each has its own switch in Settings → Sync:
 - **Notebook**: your notes and their history. Locked notes stay on each Mac. See [the Notebook](/help/notebook).
-- **Lima settings**: appearance, tab, search and sidebar choices.
-- **Learned habits**: what on-device learning learned, when learning is on on both Macs.
-- **Cookbook**: your saved recipes, their chapters, drawings, notes and photos.
-- **Container setup**: containers' names and colours.
-- **Linked containers**: the folders and tabs in the containers you link (below), exactly as you have them: folders inside folders, which tab is in which folder, their order, and whether each folder is open or closed.
-- **Sign-ins in linked containers**: off until you turn it on (see below).
+- **Cookbook**: your saved recipes, their chapters, drawings, notes and photos. See [the Cookbook](/help/cookbook).
+- **Live pages in linked containers**: the folders and tabs in the containers you link (below), exactly as you have them: folders inside folders, which tab is in which folder, their order, and whether each folder is open or closed.
+
+Your settings, what on-device learning learned, your containers' setup and your sign-ins stay on each Mac. There's no switch for them, and a Mac on an earlier version of Lima that still sends them is ignored.
 
 Each Mac chooses for itself. A kind you switch off stops syncing to and from this Mac, and stays as it is on your other Macs. With three Macs, say, the Cookbook can sync between your kitchen iMac and your MacBook while your work Mac keeps it off. Under each switch Settings → Sync says which of your other Macs have it on.
 
@@ -39,7 +37,7 @@ The Sync window shows each of your Macs as a column, with its containers, and a 
 - **Containers stay on each Mac until you link them.** Drag one onto a container on another Mac, and they sync: the folders and tabs inside, nested and in order, each Mac's in its own container. They don't need the same name: Bank here can sync with Money on your laptop.
 - **Only a container links, and only to a container on another Mac.** Nothing else is on the map, so nothing outside a container you chose moves between them.
 - When two Macs have a container with the same name, Lima offers **Link Them**. Nothing links on its own.
-- **Click a line** to let the two containers share sign-ins, or **Disconnect** them.
+- **Click a line** to **Disconnect** the two containers.
 - **Click a container** for everything it syncs with, and to link it without dragging. Everything works from the keyboard too.
 - **Remove** takes a Mac you no longer use off the map.
 
@@ -50,14 +48,14 @@ A tab another Mac added opens here without loading. A tab closed there closes he
 ## Turning sync off
 Click **Turn Off Sync…** in Settings → Sync or in the Sync window, then **Turn Off Sync**. This Mac stops syncing straight away: its copy leaves Lima's sync server and the code leaves this Mac. Everything here stays as it is: your tabs, folders, notes and recipes. Your other Macs keep theirs, keep syncing with each other, and this Mac leaves their map. To sync again, turn it on and enter the code another Mac shows.
 
-## Sign-ins
-Two linked containers can also share their sign-ins, so you're signed in to the same sites on each Mac within seconds. It's the most sensitive thing Lima moves, so it takes two steps: click the line between two linked containers in the Sync window, tick **Share sign-ins** and confirm. The first time, this also turns on **Sign-ins in linked containers**. Sign-ins from outside a container, the vault and private windows never sync. Turning it off on one Mac doesn't sign your other Macs out.
-
 ## Tabs in use on your other Macs
-With your Macs paired, a tab you have in front on another Mac shows a small lock here. Open it and Lima offers **Take Over**: the page comes here where you left off, scroll position and anything you typed included, and the other Mac's copy rests until you come back to it, when you can take it back the same way. A tab in a call is never taken. You can also press ⌘K and choose **Take Over Tab from Another Mac** for a page you don't have open here. Turn off **Show tabs in use on your other Macs** to keep a Mac's open tabs to itself.
+With your Macs paired, a tab you have in front on another Mac shows a small lock here. Open it and it's view only: a bar says which Mac has it, and the page follows that Mac live. Scroll there, or type in a field, and it shows here a moment later. Passwords, card numbers and one-time codes never leave the Mac they're typed on, and nothing from private windows or the vault is followed. You can still scroll it here.
+
+Click or type anywhere in the page to take it over (or click **Take Over** in the bar). That click only takes it over: it doesn't follow a link or press a button. The page stays as it is, already where your other Mac left off, and is yours to use. The other Mac's copy turns view only, says who took it and follows this Mac, until you click in it to take it back. A tab in a call is never taken. You can also press ⌘K and choose **Take Over Tab from Another Mac** for a page you don't have open here. Turn off **Show tabs in use on your other Macs** to keep a Mac's open tabs to itself.
 
 ## What never syncs
-- Site data and passwords; cookies and sign-ins except from linked containers you chose to share them from.
+- Lima's settings, what on-device learning learned, and your containers' names, colours and rules.
+- Site data, passwords, cookies and sign-ins.
 - Security and privacy settings: the Lock, the vault, blocked sites, ad blocking's allow list, Google sign-in, connected apps and permissions.
 - Your main sidebar: its pinned tabs, folders, Shelf and folder rules.
 - Your history, tabs that aren't in a linked container, containers you haven't linked, and anything from private windows.

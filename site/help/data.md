@@ -25,4 +25,4 @@ Once a day, while you're away from your Mac, Lima removes things it no longer ne
 It never removes tabs, notes, bookmarks, history, sign-ins, saved sessions or backups. Settings → Data & Backup → **Free Up Space** shows how much space it last reclaimed and the total so far. Click **Free Up Space Now** to run it at once, or turn off **Free up space automatically**.
 
 ## Sync
-To have your Notebook, folders, the Shelf, pinned tabs and settings on your other Macs, see [Sync between your Macs](/help/sync).
+To have your Notebook, your Cookbook and the pages in containers you link on your other Macs, see [Sync between your Macs](/help/sync).

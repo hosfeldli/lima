@@ -41,7 +41,7 @@ All under `https://sync.lima.liamhosfeld.com/v1/g/<group>`, with `Authorization:
 | `GET /pairing` | The sealed pairing record |
 | `POST /s/<channel>/<mac>?generation=G` | Appends a batch of framed records to that Mac's log. A new generation replaces the log (compaction) |
 | `GET /s/<channel>?after=mac:gen:next,…` | Every Mac's batches after the reader's cursors (from the start when the generation changed), up to 24 MB, `more` to read on |
-| `PUT /state/<channel>/<mac>?ttl=N` | One small sealed blob per Mac (open tabs). Empty deletes. Fades 90 s after the Mac's push connection closes |
+| `PUT /state/<channel>/<mac>?ttl=N` | One small sealed blob per Mac (`tabs`: open tabs; `view`: the live view of the page it holds while another Mac follows it). Empty deletes. Fades 90 s after the Mac's push connection closes |
 | `GET /state/<channel>` | Every Mac's live blob |
 | `POST /m/<mac>` · `GET /m/<mac>` · `DELETE /m/<mac>/<id>` | A Mac's mailbox (Take Over): send, read, acknowledge |
 | `GET /devices` | Handles with logs or live state, and which are connected |
@@ -88,13 +88,13 @@ While a Lima window is open and the Macs are paired, the runtime holds one `GET 
 
 **Tabs in use (item 36)** tell your other Macs which pages are open and which is in front, sealed. The setting "Show tabs in use on your other Macs" turns it off on a Mac, which then sends an empty list.
 
-## Tabs in use: view only and Take Over
+## Tabs in use: view only, followed live, and Take Over
 
 The rules are in `ui/tab-elsewhere.sys.mjs` (node-tested), the browser side in `LimaTabHandoff.sys.mjs`, the page side in `actors/LimaViewOnlyChild.sys.mjs`, the look in `view-only.css`.
 
 - **Who holds a page.** A Mac claims a page (address without its fragment) while it's the tab in front of its front window, and says since when (`since`) and, if it took the page over, when (`took`). Of two claims, the later Take Over wins, else the earlier `since`. So opening a page another Mac is using never takes it; only Take Over does. A Mac that handed a page off stops claiming it until it comes to front there again. Lima 6.5.9 and earlier don't send `since`; their last use counts instead.
-- **View only.** A tab here that another Mac holds shows the small lock in the sidebar and, loaded, is view only: three rings of blurring strips and a soft shade at the page's edges (its middle stays sharp; strips because a masked backdrop filter doesn't draw over a page), and a bar across the top: "In use on Studio · View only here" with **Take Over**. You can read and scroll it (wheel, trackpad, arrow, page and space keys) and use the browser's shortcuts; clicks, typing, Enter, forms, pasting and drops are kept out at the page's root, before the page's own listeners, and focus leaves its fields. A kept-out click nudges the bar. Nothing in the page changes, and it keeps running. Never in a private window, never a tab in a call here, and nothing listens to pages while no page is view only (the actor is registered only then).
-- **Take Over.** The bar shows "Taking over from Studio…" with a lime line (Lima acting; it breathes in place under Reduce Motion), the other Mac flushes the page's state (what you just typed included) and sends it, and the bar and edge fade out as the page comes back live where that Mac left off. That Mac's copy turns view only at once: "Taken over by Air · View only here" with **Take Back**, which is the same Take Over the other way. A refusal ("Studio kept it · It's in a call there.") or no answer within 8 s ("Studio didn't answer · It may be asleep or offline") stays in the bar with **Try Again**. The 20-second sidebar notice is gone; a sidebar notice is left only where there's no bar (a tab taken over from ⌘K, a background tab handed off).
+- **View only.** A tab here that another Mac holds shows the small lock in the sidebar and, loaded, is view only: three rings of blurring strips and a soft shade at the page's edges (its middle stays sharp; strips because a masked backdrop filter doesn't draw over a page), and a bar across the top: "In use on Studio · Following it live. Click or type to take over" with **Take Over**. It follows Studio live: Studio's scroll position and changed fields arrive on the `view` state channel at most every 300 ms (never passwords, card details or one-time codes; docs/architecture/sync.md). You can read and scroll it (wheel, trackpad, arrow, page and space keys) and use the browser's shortcuts; clicks, typing, Enter, forms, pasting and drops are kept out at the page's root, before the page's own listeners, and focus leaves its fields. The first click or typing key takes the page over, and the rest of that click or key never reaches the page. Nothing in the page changes, and it keeps running. Never in a private window, never a tab in a call here, and nothing listens to pages while no page is view only (the actor is registered only then).
+- **Take Over** (the first click in the page, or the bar's button). The bar shows "Taking over from Studio…" with a lime line (Lima acting; it breathes in place under Reduce Motion), the other Mac flushes the page's state (what you just typed included) and sends it, and the bar and edge fade out as the page comes back live where that Mac left off; a page that was following it stays as it is (no reload) and takes the last moment's view. That Mac's copy turns view only at once: "Taken over by Air · Following it live. Click or type to take it back" with **Take Back**, and follows this Mac. A refusal ("Studio kept it · It's in a call there.") or no answer within 8 s ("Studio didn't answer · It may be asleep or offline") stays in the bar with **Try Again**. The 20-second sidebar notice is gone; a sidebar notice is left only where there's no bar (a tab taken over from ⌘K, a background tab handed off).
 
 ### Speed (Dec 23)
 
@@ -116,7 +116,7 @@ python3 -m unittest services/sync-relay/test_relay.py
 swift test --package-path native --filter "SyncRelay|RecordSync|NotebookSync|tabsOpenOnAnotherMac|theHTTPSClient"   # incl. the real relay.py over HTTP and SSE
 node --test browser/tests/sync-kinds.test.mjs browser/tests/tab-elsewhere.test.mjs
 python3 browser/tests/sync_everything.py build/Lima.app    # two profiles through a local relay.py
-python3 browser/tests/sync_live.py build/Lima.app --tabs   # tabs in use: view only, Take Over, Take Back, refusal, no answer, timings
+python3 browser/tests/sync_live.py build/Lima.app --tabs   # tabs in use: view only, followed live, first-click Take Over and Take Back, refusal, no answer, timings
 ```
 
 **Needs a person:** two physical Macs pairing through the deployed relay (sync.lima.liamhosfeld.com, deployed Dec 20).
