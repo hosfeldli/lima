@@ -15,7 +15,12 @@
  * SyncRelay.swift), which can't read it. When the Notebook opens, or the
  * relay says another Mac changed a note, the other Macs' logs are read and
  * merged by Yjs, and each note that changed is saved. Nothing runs on a timer and nothing runs
- * while Lima is closed. Locked notes never sync. */
+ * while Lima is closed. Locked notes never sync.
+ *
+ * Recently Deleted syncs too: a note moved there, or back, sends a record
+ * with only that (`x`: when it went, or 0 when it came back) and an update
+ * that changes nothing, so a Lima that doesn't know `x` merges it harmlessly.
+ * Another device's newest move wins unless the note changed here since. */
 import { parseNote, SCHEMA_SPEC, serializeNote } from "resource://lima/ui/note-format.sys.mjs";
 import { adoptStored, changes, COMPACT_AFTER, fromBase64, keepUntouched, NoteCRDT, toBase64 } from "resource://lima/ui/note-crdt.sys.mjs";
 
@@ -123,6 +128,42 @@ async function compactLog(signal = null) {
   await call("notes.sync.compact", { records });
 }
 
+/** Merges one note's updates from other devices and saves it if it changed.
+ * Returns whether it did. */
+async function mergeContent(id, note, list, fresh) {
+  const updates = list.map(record => record.u);
+  let crdt;
+  if (fresh) {
+    crdt = new NoteCRDT(PM, schema);
+  } else {
+    const adopted = await adoptNow(id, note);
+    if (!adopted) return false;
+    crdt = adopted.crdt;
+  }
+  crdt.apply(updates);
+  for (const update of updates) await call("notes.crdt.append", { id, update });
+  const merged = crdt.toDoc();
+  const opened = documentOf(note.markdown ?? "");
+  const edits = [];
+  if (!merged.eq(opened.doc)) edits.push({ setMarkdown: { _0: serializeNote(keepUntouched(merged, opened.nodes), opened.parsed, opened.nodes) } });
+  // The newest rename, unless this Mac renamed it later (or hasn't sent its own yet).
+  const named = list.filter(record => record.s && record.t).sort((a, b) => (a.a ?? 0) - (b.a ?? 0)).at(-1);
+  const known = titlesSent.get(id);
+  const renamedHere = !!known && !note.automaticTitle && (known.title !== note.title || known.at > (named?.a ?? 0));
+  let took = null;
+  if (named && named.t !== note.title && !renamedHere) {
+    edits.push({ setTitle: { _0: named.t } });
+    took = { title: named.t, at: named.a ?? 0 };
+  } else if (!note.markdown && list.at(-1).t && note.title !== list.at(-1).t) {
+    edits.push({ setTitle: { _0: list.at(-1).t } });
+  }
+  if (!edits.length) return false;
+  const saved = await call("notes.apply", { id, edits, baseRevision: note.revision, author: "user" });
+  if (took) titlesSent.set(id, took);
+  await call("notes.crdt.commit", { id, updates: [], revision: saved.revision });
+  return true;
+}
+
 /** Merges records (from other Macs' logs or an import) into the notes they
  * belong to, and saves each note that changed. Returns how many changed. */
 async function mergeRecords(records) {
@@ -137,44 +178,63 @@ async function mergeRecords(records) {
     await queued(id, async () => {
       let note = await call("notes.get", { id }).catch(() => null);
       if (note?.secured) return;
-      const updates = list.map(record => record.u);
-      let crdt;
+      // The newest move to or from Recently Deleted, and the edits.
+      const moved = list.filter(record => record.x != null).sort((a, b) => (a.a ?? 0) - (b.a ?? 0)).at(-1);
+      const content = list.filter(record => record.x == null);
+      let fresh = false;
       if (!note) {
+        // Deleted elsewhere before this Mac ever had it: nothing to make.
+        if (!content.length) return;
         // A note another Mac made: here under its id, its history exactly
         // as that Mac sent it (no starting state of this Mac's own).
-        note = await call("notes.sync.adopt", { id, title: list.at(-1).t ?? "", markdown: "" });
-        crdt = new NoteCRDT(PM, schema);
-      } else {
-        const adopted = await adoptNow(id, note);
-        if (!adopted) return;
-        crdt = adopted.crdt;
+        note = await call("notes.sync.adopt", { id, title: content.at(-1).t ?? "", markdown: "" });
+        fresh = true;
       }
-      crdt.apply(updates);
-      for (const update of updates) await call("notes.crdt.append", { id, update });
-      const merged = crdt.toDoc();
-      const opened = documentOf(note.markdown ?? "");
-      const edits = [];
-      if (!merged.eq(opened.doc)) edits.push({ setMarkdown: { _0: serializeNote(keepUntouched(merged, opened.nodes), opened.parsed, opened.nodes) } });
-      // The newest rename, unless this Mac renamed it later (or hasn't sent its own yet).
-      const named = list.filter(record => record.s && record.t).sort((a, b) => (a.a ?? 0) - (b.a ?? 0)).at(-1);
-      const known = titlesSent.get(id);
-      const renamedHere = !!known && !note.automaticTitle && (known.title !== note.title || known.at > (named?.a ?? 0));
-      let took = null;
-      if (named && named.t !== note.title && !renamedHere) {
-        edits.push({ setTitle: { _0: named.t } });
-        took = { title: named.t, at: named.a ?? 0 };
-      } else if (!note.markdown && list.at(-1).t && note.title !== list.at(-1).t) {
-        edits.push({ setTitle: { _0: list.at(-1).t } });
+      const editedHere = fresh ? 0 : note.modifiedAt ?? 0;
+      if (note.trashedAt) {
+        // Back from Recently Deleted elsewhere, after it went there here.
+        if (!(moved && moved.x === 0 && (moved.a ?? 0) > note.trashedAt)) return;
+        trashSent.set(id, false);
+        note = await call("notes.restore", { id });
+        changed++;
       }
-      if (!edits.length) return;
-      const saved = await call("notes.apply", { id, edits, baseRevision: note.revision, author: "user" });
-      if (took) titlesSent.set(id, took);
-      await call("notes.crdt.commit", { id, updates: [], revision: saved.revision });
-      changed++;
+      if (content.length && await mergeContent(id, note, content, fresh)) changed++;
+      // Moved to Recently Deleted elsewhere, unless it changed here since.
+      if (moved?.x > 0 && editedHere <= (moved.a ?? 0)) {
+        trashSent.set(id, true);
+        await call("notes.trash", { id });
+        changed++;
+      }
     }).catch(error => log(`merge ${id}: ${error}`));
   }
   return changed;
 }
+
+/** Whether each note was last known to be in Recently Deleted (sent, taken
+ * in, or as listed when sync first needed it), so a move is sent once. */
+const trashSent = new Map();
+let trashListed = null;
+
+/** Sends a move of note `id` to or from Recently Deleted, once. */
+async function sendTrash(id) {
+  // The note this is for changed just now: what the list says of it is already the change.
+  trashListed ??= call("notes.list").then(list => {
+    for (const item of list ?? []) if (item.id !== id && !trashSent.has(item.id)) trashSent.set(item.id, !!(item.trashedAt || item.trashed));
+  }).catch(() => {});
+  await trashListed;
+  const note = await call("notes.get", { id }).catch(() => null);
+  if (!note || note.secured) return;
+  const trashed = !!note.trashedAt;
+  if (trashSent.get(id) === trashed || (!trashed && !trashSent.has(id))) {
+    trashSent.set(id, trashed);
+    return;
+  }
+  await call("notes.sync.push", { records: [{ n: id, u: EMPTY_UPDATE, t: note.title, x: trashed ? note.trashedAt : 0 }] });
+  trashSent.set(id, trashed);
+}
+
+/** Yjs's update that changes nothing. */
+const EMPTY_UPDATE = "AAA=";
 
 /** Each note's title as this Mac last sent or took it, and when it was
  * renamed (this run): { title, at }. */
@@ -206,7 +266,10 @@ export const LimaNotebookSync = {
         soon.delete(id);
         queued(id, async () => {
           const adopted = await adoptNow(id);
-          if (await enabled()) await pushNow(id, adopted);
+          if (await enabled()) {
+            await pushNow(id, adopted);
+            await sendTrash(id);
+          }
         }).catch(error => log(`history ${id}: ${error}`));
       }, PUSH_AFTER_MS));
     });

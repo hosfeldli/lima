@@ -282,7 +282,7 @@ class SyncWindow {
           : this.h("button", { type: "button", class: "sync-forget", title: `Take ${mac.name} off the map`, "aria-label": `Take ${mac.name} off the map`,
             onclick: () => this.act(() => lazy.LimaSync.forgetMac(this.browserWindow(), mac.id), `${mac.name} is off the map.`) }, "Remove")),
       section("Containers", mac.containers),
-      !mac.containers.length ? this.h("p", { class: "muted", text: "No containers yet." }) : null);
+      !mac.containers.length ? this.h("p", { class: "muted", text: mac.phone ? "Lima for iPhone: your Notebook and Cookbook." : "No containers yet." }) : null);
   }
 
   nodeButton(node) {

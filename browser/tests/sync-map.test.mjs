@@ -30,6 +30,15 @@ test("the map has only containers: Spaces older Lima sent, and their links, are 
   assert.deepEqual(containerPlan(map).choices, {});
 });
 
+test("Lima for iPhone is on the map as itself, with no containers", () => {
+  const phone = { i: "iphone-1", v: { name: "iPhone", containers: [], device: "iPhone", kinds: ["cookbook", "notebook"], version: "1.0" } };
+  const map = buildMap([air, phone], [], "studio", studio.v);
+  const found = map.macs.find(mac => mac.id === "iphone-1");
+  assert.deepEqual([found.name, found.phone, found.containers.length, found.kinds, found.version], ["iPhone", true, 0, ["cookbook", "notebook"], "1.0"]);
+  assert.equal(map.macs.find(mac => mac.id === "air").phone, false);
+  assert.equal(buildMap([], [], "iphone-1", phone.v).macs[0].phone, false, "a device is never a phone to itself");
+});
+
 test("only a container links, to a container on another Mac", () => {
   const map = buildMap([air], [], "studio", studio.v);
   const node = key => map.nodes.get(key);

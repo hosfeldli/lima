@@ -252,6 +252,9 @@ test("each Mac says what it syncs, its Lima and when it last changed something",
   // An older Mac that still says it syncs settings or sign-ins: only what syncs now is named.
   assert.equal(macSummary({ name: "Old", kinds: ["settings", "cookies", "learning", "containers", "containerTabs"], containers: [] }, {}, now).detail,
     "Syncs Live pages in linked containers");
+  // Lima for iPhone: named as it calls itself, its own version, no containers.
+  const phone = { name: "iPhone", me: false, phone: true, kinds: ["cookbook", "notebook"], version: "1.0", containers: [] };
+  assert.deepEqual(macSummary(phone, { last: now - 60_000 }, now), { name: "iPhone", state: "Last change 1 min ago", detail: "Lima for iPhone 1.0 · Syncs Notebook and Cookbook" });
 });
 
 test("a kind's switch says which of your other Macs it syncs with", async () => {
