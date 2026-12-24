@@ -12,5 +12,5 @@ protocol PageFeature {
 @MainActor
 enum PageFeatures {
     /// Every feature, in the order they install.
-    static var all: [any PageFeature] = []
+    static var all: [any PageFeature] = [AdBlocking()]
 }

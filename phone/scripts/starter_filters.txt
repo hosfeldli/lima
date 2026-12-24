@@ -1,0 +1,87 @@
+! Lima for iPhone: the starter set of ad and tracker filters.
+! Only used when uBlock Origin's own lists (browser/.cache) aren't on this Mac at
+! build time; content_rules.sh warns when it falls back to this. Same syntax as
+! EasyList. Keep it short: the big ad networks and trackers, and common ad slots.
+!
+! Ad networks
+||doubleclick.net^
+||googlesyndication.com^
+||googleadservices.com^
+||adservice.google.com^
+||pagead2.googlesyndication.com^
+||googletagservices.com^
+||amazon-adsystem.com^
+||adnxs.com^
+||adsrvr.org^
+||advertising.com^
+||criteo.com^
+||criteo.net^
+||pubmatic.com^
+||rubiconproject.com^
+||openx.net^
+||casalemedia.com^
+||taboola.com^
+||outbrain.com^
+||revcontent.com^
+||mgid.com^
+||media.net^
+||moatads.com^
+||adform.net^
+||smartadserver.com^
+||yieldmo.com^
+||sharethrough.com^
+||teads.tv^
+||33across.com^
+||indexww.com^
+||bidswitch.net^
+||lijit.com^
+||sovrn.com^
+||adroll.com^
+||zemanta.com^
+||popads.net^
+||propellerads.com^
+! Trackers
+||google-analytics.com^
+||googletagmanager.com^$third-party
+||scorecardresearch.com^
+||quantserve.com^
+||hotjar.com^
+||mixpanel.com^$third-party
+||segment.io^$third-party
+||fullstory.com^
+||mouseflow.com^
+||crazyegg.com^
+||chartbeat.com^
+||newrelic.com^$third-party
+||nr-data.net^
+||bat.bing.com^
+||connect.facebook.net^$third-party
+||facebook.com/tr^
+||ads-twitter.com^
+||analytics.twitter.com^
+||ads.linkedin.com^
+||snap.licdn.com^
+||analytics.tiktok.com^
+||clarity.ms^
+||demdex.net^
+||omtrdc.net^
+||krxd.net^
+||bluekai.com^
+||exelator.com^
+||rlcdn.com^
+||tapad.com^
+! Paths
+/pagead/*$third-party
+/adserver/*
+/ads/banner*
+! Ad slots
+##.adsbygoogle
+##ins.adsbygoogle
+##[id^="div-gpt-ad"]
+##.ad-slot
+##.ad-banner
+##.advertisement
+##[data-ad-slot]
+##[aria-label="Advertisement"]
+##.trc_rbox_container
+##.OUTBRAIN

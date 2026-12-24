@@ -29,6 +29,7 @@
 			buildConfigurationList = A1000000000000000000000B /* Build configuration list for PBXNativeTarget "LimaPhone" */;
 			buildPhases = (
 				A10000000000000000000010 /* Copy Lima's shared JavaScript */,
+				A10000000000000000000011 /* Compile Lima's ad blocking lists */,
 				A10000000000000000000007 /* Sources */,
 				A10000000000000000000003 /* Frameworks */,
 				A10000000000000000000008 /* Resources */,
@@ -76,6 +77,18 @@
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
 			shellScript = "exec \"$SRCROOT/scripts/shared_js.sh\" \"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/LimaShared\"\n";
+			alwaysOutOfDate = 1;
+		};
+		A10000000000000000000011 /* Compile Lima's ad blocking lists */ = {
+			isa = PBXShellScriptBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			inputPaths = ();
+			name = "Compile Lima's ad blocking lists";
+			outputPaths = ();
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "exec \"$SRCROOT/scripts/content_rules.sh\" \"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/ContentRules\" \"$PROJECT_TEMP_DIR/content-rules\"\n";
 			alwaysOutOfDate = 1;
 		};
 /* End PBXShellScriptBuildPhase section */
