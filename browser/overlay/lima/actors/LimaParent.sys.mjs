@@ -901,7 +901,8 @@ export class LimaParent extends JSWindowActorParent {
         const { LimaRecipeTimers } = ChromeUtils.importESModule("resource://lima/LimaRecipeTimers.sys.mjs");
         const op = String(payload?.op ?? "list");
         if (!["list", "start", "pause", "add", "reset", "run"].includes(op)) throw new Error("Unknown timer request.");
-        return LimaRecipeTimers[op](payload ?? {});
+        // A private window's timers never leave this Mac.
+        return LimaRecipeTimers[op]({ ...(payload ?? {}), local: lazy.PrivateBrowsingUtils.isWindowPrivate(win) });
       }
       // The Cookbook's page: delete with Undo, move recipe notes, what's cooking.
       case "cookbook": {

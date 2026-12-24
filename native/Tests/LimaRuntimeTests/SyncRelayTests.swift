@@ -178,3 +178,54 @@ final class HeardEvents: @unchecked Sendable {
     }
 }
 
+
+@Test(.timeLimit(.minutes(1))) func cookbookTimersTravelSealedHeldToTheirShapeAndOnlyWhileCookbookSyncIsOn() async throws {
+    let (a, dirA) = try await openRuntime(), (b, dirB) = try await openRuntime()
+    defer { try? FileManager.default.removeItem(at: dirA); try? FileManager.default.removeItem(at: dirB) }
+    let folder = dirA.appendingPathComponent("no-icloud")
+    for runtime in [a, b] {
+        runtime.notebookSync = NotebookSync(store: runtime.store, folder: folder, relay: TestRelays.relay(for: folder))
+    }
+    #expect(await call(a, "sync.timers.publish", ["timers": .array([])]).error != nil, "needs pairing")
+    let code = try await a.notebookSync.pair(code: nil)
+    _ = try await b.notebookSync.pair(code: code)
+    let now = Date().timeIntervalSince1970 * 1000
+    let soup: JSONValue = .object(["sid": .string("soup-1/2/0"), "state": .string("running"), "rev": .number(now), "by": .string("aa"),
+                                   "title": .string("Tomato soup " + String(repeating: "x", count: 500)), "label": .string("Step 3, 20 min"),
+                                   "durationMs": .number(1_200_000), "endsAt": .number(now + 1_200_000), "extra": .string("left out")])
+    let timers: JSONValue = .array([soup,
+        .object(["sid": .string("../etc/1/1"), "state": .string("running"), "rev": .number(now), "durationMs": .number(1000), "endsAt": .number(now)]),
+        .object(["sid": .string("soup-1/3/0"), "state": .string("melting"), "rev": .number(now), "durationMs": .number(1000)]),
+        .object(["sid": .string("soup-1/4/0"), "state": .string("running"), "rev": .number(now), "durationMs": .number(1000)]),
+        .object(["sid": .string("soup-1/5/1"), "state": .string("reset"), "rev": .number(now), "by": .string("aa")])]
+        + (0..<100).map { .object(["sid": .string("bulk/\($0)/0"), "state": .string("paused"), "rev": .number(now), "durationMs": .number(60_000), "remainingMs": .number(1)]) })
+    let runs: JSONValue = .array([.object(["cookbook": .string("soup-1"), "rev": .number(now), "by": .string("aa"), "steps": .number(6), "step": .number(40)]),
+                                  .object(["cookbook": .string("no good"), "rev": .number(now)])])
+    let sent = await call(a, "sync.timers.publish", ["timers": timers, "runs": runs, "name": .string("Kitchen Mac")])
+    #expect(sent.result?["sent"] == .bool(true))
+    #expect(TestRelays.memory(for: folder).everything.range(of: Data("Tomato soup".utf8)) == nil, "the relay sees sealed bytes only")
+
+    let others = try #require(await call(b, "sync.timers.others").result)
+    let states = try #require(others["states"]?.arrayValue)
+    #expect(states.count == 1 && states[0]["name"]?.stringValue == "Kitchen Mac" && states[0]["v"] == .number(1))
+    #expect(others["me"]?.stringValue?.isEmpty == false && others["me"] != states[0]["device"], "B's own handle, for stamping its changes")
+    let got = states[0]["timers"]?.arrayValue ?? []
+    #expect(got.count == 60, "at most 60 timers, the unreadable ones left out")
+    #expect(got[0]["sid"]?.stringValue == "soup-1/2/0" && got[0]["cookbook"]?.stringValue == "soup-1" && got[0]["step"] == .number(2) && got[0]["index"] == .number(0))
+    #expect(got[0]["title"]?.stringValue?.count == 120 && got[0]["extra"] == nil && got[0]["endsAt"] == .number((now + 1_200_000).rounded()))
+    #expect(got[1]["sid"]?.stringValue == "soup-1/5/1" && got[1]["state"]?.stringValue == "reset", "a reset travels as a tombstone")
+    let run = try #require(states[0]["runs"]?.arrayValue)
+    #expect(run.count == 1 && run[0]["step"] == .number(5) && run[0]["stopped"] == .bool(false))
+    #expect(await call(a, "sync.timers.others").result?["states"]?.arrayValue?.isEmpty == true, "a Mac doesn't read itself")
+
+    // Cookbook sync off on A: its timers leave the relay, and it hears none.
+    _ = await call(a, "sync.setKind", ["kind": .string("cookbook"), "on": .bool(false)])
+    #expect(await call(a, "sync.timers.publish", ["timers": .array([soup])]).result?["sent"] == .bool(false))
+    #expect(await call(b, "sync.timers.others").result?["states"]?.arrayValue?.isEmpty == true)
+    #expect(await call(b, "sync.timers.publish", ["timers": .array([soup])]).ok)
+    #expect(await call(a, "sync.timers.others").result?["on"] == .bool(false))
+    #expect(await call(a, "sync.timers.others").result?["states"]?.arrayValue?.isEmpty == true)
+    for method in ["sync.timers.publish", "sync.timers.others"] {
+        #expect(await call(a, method, origin: .mcp).error?.code == .notAuthorized, "\(method)")
+    }
+}

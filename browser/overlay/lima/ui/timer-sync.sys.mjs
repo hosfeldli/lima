@@ -15,6 +15,20 @@
  * passes on what it heard, so a timer survives the device that started it
  * going quiet.
  *
+ * Which timer is which, on every device (recipe.sys.mjs and the Cookbook
+ * record, never anything a device works out for its own screen):
+ *   - `step` is the step's place in the record's `recipe.steps`, counted
+ *     after strings become `{ text }` and entries without text are left out
+ *     (cookbook.js `steps()`, phone-cookbook.js `stepsOf`): the step's own
+ *     index, never its place in Cook along's order (`cookSequence`).
+ *   - `index` is the timer's place in that step's own times: `step.timers`
+ *     if the record has them, else `stepTimers(step.text)`, unfiltered (an
+ *     optional or "within" time keeps its place, so leaving it off a screen
+ *     doesn't move the others).
+ *   - A step with no times of its own may have a typical one
+ *     (`typicalTimer`): it is index 0, as there's no other.
+ *   - "Add 5 min" on a step with no timer makes one at EXTRA_INDEX.
+ *
  * Pure: no Firefox, no browser. The Mac (LimaRecipeTimers) and the phone
  * (copied by phone/scripts/shared_js.py) run this same file. */
 
@@ -24,6 +38,10 @@ export const KEEP_MS = 24 * 3600 * 1000;
 export const MAX_MS = 3 * 24 * 3600 * 1000;
 export const MAX_TIMERS = 60;
 export const MAX_RUNS = 20;
+/** The index of a timer "Add 5 min" made on a step with none of its own. */
+export const EXTRA_INDEX = 99;
+/** A timer that ran out before this device heard of it rings only this soon after. */
+export const RING_GRACE_MS = 60_000;
 const STATES = new Set(["running", "paused", "done", "reset"]);
 
 const text = (value, limit) => String(value ?? "").replace(/\s+/g, " ").trim().slice(0, limit);
