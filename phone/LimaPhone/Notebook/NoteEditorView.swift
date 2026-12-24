@@ -54,6 +54,17 @@ struct NoteEditorView: View {
             text = note.markdown
             lastSaved = note.markdown
             if note.isLocked { unlock() }
+            store.flushers[id] = {
+                saveTask?.cancel()
+                save(text)
+            }
+        }
+        // Another device's edit merged into this note (PhoneNotebookSync, after
+        // saving what you typed here): the editor shows the merged text.
+        .onChange(of: note?.markdown) { _, stored in
+            guard let stored, !locked, stored != lastSaved, text == lastSaved else { return }
+            lastSaved = stored
+            text = stored
         }
         .onChange(of: text) { _, value in
             guard loaded else { return }
@@ -66,6 +77,7 @@ struct NoteEditorView: View {
         .onDisappear {
             saveTask?.cancel()
             save(text)
+            store.flushers[id] = nil
             close()
         }
         .onChange(of: scenePhase) { _, phase in

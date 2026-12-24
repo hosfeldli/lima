@@ -29,6 +29,11 @@ final class NotebookStore {
     /// Deleted (0).
     @ObservationIgnored var onHistory: (@MainActor (String) async -> Void)?
     @ObservationIgnored var onTrash: (@MainActor (Note, Double) async -> Void)?
+    /// An open editor's unsaved text, saved now: before another device's
+    /// edits merge into its note, so the two merge instead of one undoing the other.
+    @ObservationIgnored var flushers: [String: @MainActor () -> Void] = [:]
+
+    func flush(_ id: String) { flushers[id]?() }
 
     init(root: URL) {
         self.root = root

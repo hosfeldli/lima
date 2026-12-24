@@ -210,6 +210,8 @@ final class PhoneNotebookSync {
     /// Merges one note's records, as the Mac's mergeRecords does, and takes its
     /// newest move to or from Recently Deleted.
     private func merge(_ id: String, _ list: [NoteSyncRecord]) async {
+        // What's typed in an open editor is saved first, so it merges too.
+        store.flush(id)
         let moved = list.filter { $0.x != nil }.max { $0.a < $1.a }
         let updates = list.filter { $0.x == nil }.map(\.u)
         var note = store.note(id)
