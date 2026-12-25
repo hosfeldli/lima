@@ -104,6 +104,14 @@ Each running timer, a Mac's included, has a time-sensitive local notification; a
 
 The honest limit: iOS doesn't keep Lima listening while it's closed, so a timer started on a Mac arrives the next time Lima is open on the phone. The Sync screen says so. Its notification is scheduled then. The phone's state stays on the relay a day, but the relay lets a device's state lapse about 90 seconds after its push connection ends; the Macs pass on what they heard, so the phone's changes outlive that.
 
+## CarPlay
+
+Lima is a CarPlay audio app (`LimaPhone/CarPlay/CarPlayScene.swift`). The car shows one list, Up Next: the videos YouTube lists next to what's playing, or the home feed when nothing is. Each row has its title, its length and its views, as YouTube shows them ("8:01 · 15M views"), and its thumbnail. Choosing one plays it in the iPhone's bottled YouTube and opens Now Playing, whose Up Next button comes back to the list. CarPlay gets sound only; the video stays on the iPhone.
+
+`youtube-player.js` reads the list from the page (`upNext()`), sends it on `limaYouTube` whenever it changes, and plays a chosen video through its own link (`playVideo(id)`), YouTube's in-page navigation, so it plays on with the screen off. The YouTube tab and CarPlay share one player, `YouTubePlayer.shared`.
+
+The scene is declared in `phone/LimaPhone-Info.plist`. The `com.apple.developer.carplay-audio` entitlement (`phone/LimaPhone.entitlements`) is only in Simulator builds until Apple grants it to the team. Then set `CODE_SIGN_ENTITLEMENTS` for every SDK so phone and TestFlight builds carry it. To check it in the Simulator, use I/O → External Displays → CarPlay. With `-LimaPlayUpNext YES` (Debug), the app plays the first listed video as a CarPlay choice would.
+
 ## Building
 
 - `make phone` builds for the simulator.

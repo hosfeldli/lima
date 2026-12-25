@@ -4,7 +4,7 @@ import SwiftUI
 /// player; Lima adds only a quiet note when it skips something, and Picture in
 /// Picture while a video plays.
 struct YouTubeView: View {
-    @State private var player = YouTubePlayer()
+    @State private var player = YouTubePlayer.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {

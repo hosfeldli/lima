@@ -9,6 +9,33 @@ import os
 @MainActor
 @Observable
 final class YouTubePlayer: NSObject {
+    /// One player for the YouTube tab and CarPlay, so the car picks what the phone plays.
+    static let shared = YouTubePlayer()
+
+    /// A video the page lists to play next, as YouTube shows it ("8:01", "15M views").
+    struct Video: Equatable, Identifiable {
+        var id: String
+        var title: String
+        var channel: String
+        var length: String
+        var views: String
+        var thumbnail: URL?
+
+        init?(_ item: [String: Any]) {
+            guard let id = item["id"] as? String, !id.isEmpty,
+                  let title = item["title"] as? String, !title.isEmpty else { return nil }
+            self.id = id
+            self.title = title
+            channel = item["channel"] as? String ?? ""
+            length = item["length"] as? String ?? ""
+            views = item["views"] as? String ?? ""
+            thumbnail = (item["thumbnail"] as? String).flatMap(URL.init(string:))
+        }
+
+        /// The line under the title in CarPlay: "8:01 · 15M views".
+        var detail: String { [length, views].filter { !$0.isEmpty }.joined(separator: " · ") }
+    }
+
     struct NowPlaying: Equatable {
         var id: String
         var title: String
@@ -24,11 +51,18 @@ final class YouTubePlayer: NSObject {
     /// A short note when Lima acted ("Skipped sponsor"); clears itself.
     private(set) var note: String?
     private(set) var canGoBack = false
+    /// What the page lists next: a video's Up next, else the home feed.
+    private(set) var upNext: [Video] = []
+    /// Whether `upNext` is a video's Up next (true) or the home feed (false).
+    private(set) var upNextIsWatching = false
 
     /// YouTube's own website data, kept apart from Search and browse's.
     static let dataStoreID = UUID(uuidString: "6C1A7E55-0B5E-4D1B-9E0B-5C0A1D7E0001")!
     private static let log = Logger(subsystem: "dev.lima.phone", category: "youtube")
 
+    #if DEBUG
+    @ObservationIgnored private var playedUpNext = false
+    #endif
     @ObservationIgnored private var noteTask: Task<Void, Never>?
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
     @ObservationIgnored private var backObservation: NSKeyValueObservation?
@@ -68,6 +102,17 @@ final class YouTubePlayer: NSObject {
         }
         #endif
         watchAppState()
+    }
+
+    /// Plays one of `upNext` (CarPlay), in the page, so it plays on with the screen off.
+    func play(_ video: Video) {
+        let id = video.id.filter { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_") }
+        guard !id.isEmpty, let url = YouTubeLinks.watch(id) else { return }
+        if webView == nil {
+            Task { await start(); webView?.load(URLRequest(url: url)) }
+        } else {
+            call("window.__limaYT ? window.__limaYT.playVideo('\(id)') : location.assign('/watch?v=\(id)')")
+        }
     }
 
     func goHome() {
@@ -175,6 +220,18 @@ extension YouTubePlayer: WKScriptMessageHandlerWithReply {
                 playing: (body["playing"] as? Bool ?? false) && !(body["ad"] as? Bool ?? false)))
         case "stopped":
             update(nil)
+        case "upNext":
+            upNext = (body["items"] as? [[String: Any]] ?? []).compactMap(Video.init)
+            upNextIsWatching = body["watching"] as? Bool ?? false
+            Self.log.notice("up next: \(self.upNext.count) videos, first \(self.upNext.first.map { "\($0.title) | \($0.detail)" } ?? "-", privacy: .public)")
+            #if DEBUG
+            // -LimaPlayUpNext YES: plays the first video listed, as choosing it in CarPlay does.
+            if UserDefaults.standard.bool(forKey: "LimaPlayUpNext"), !playedUpNext, let first = upNext.first {
+                playedUpNext = true
+                Self.log.notice("playing up next \(first.id, privacy: .public)")
+                play(first)
+            }
+            #endif
         default:
             break
         }

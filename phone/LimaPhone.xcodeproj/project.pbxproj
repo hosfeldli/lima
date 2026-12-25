@@ -198,10 +198,10 @@
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
 				INFOPLIST_KEY_NSFaceIDUsageDescription = "Lima uses Face ID to open your locked notes.";
-				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
-				INFOPLIST_FILE = "";
+				INFOPLIST_FILE = "LimaPhone-Info.plist";
+				"CODE_SIGN_ENTITLEMENTS[sdk=iphonesimulator*]" = LimaPhone.entitlements;
 				INFOPLIST_KEY_UIBackgroundModes = audio;
 				MARKETING_VERSION = 0.1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = dev.lima.phone;
@@ -224,10 +224,10 @@
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
 				INFOPLIST_KEY_NSFaceIDUsageDescription = "Lima uses Face ID to open your locked notes.";
-				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
-				INFOPLIST_FILE = "";
+				INFOPLIST_FILE = "LimaPhone-Info.plist";
+				"CODE_SIGN_ENTITLEMENTS[sdk=iphonesimulator*]" = LimaPhone.entitlements;
 				INFOPLIST_KEY_UIBackgroundModes = audio;
 				MARKETING_VERSION = 0.1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = dev.lima.phone;

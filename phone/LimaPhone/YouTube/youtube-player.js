@@ -47,6 +47,7 @@
 
   // ---- Now Playing -------------------------------------------------------------
   const videoID = () => new URL(location.href).searchParams.get("v");
+  const VIDEO_ITEMS = "ytm-playlist-panel-video-renderer, ytm-video-with-context-renderer, ytm-compact-video-renderer";
   const metadata = () => {
     const session = navigator.mediaSession?.metadata;
     const v = video();
@@ -159,6 +160,17 @@
       if (v) v.currentTime = 0;
       return "start";
     },
+    // CarPlay's list: plays one of the videos upNext() listed, through its own
+    // link (YouTube's in-page navigation, so it keeps playing with the screen off).
+    playVideo(id) {
+      if (!/^[\w-]{6,20}$/.test(String(id))) return false;
+      pausedByUser = false;
+      const link = [...document.querySelectorAll(`a[href*='v=${id}']`)].find(a => a.closest(VIDEO_ITEMS));
+      if (link) { link.click(); return "link"; }
+      location.assign(`/watch?v=${id}`);
+      return "load";
+    },
+    upNext: () => upNext(),
     pip() {
       const v = video();
       if (!v) return false;
@@ -171,6 +183,45 @@
     },
     state: metadata,
   };
+
+  // ---- Up next, for CarPlay ---------------------------------------------------------
+  // The videos the page lists (a video's Up next, else the home feed's), each with
+  // its title, length and views as YouTube shows them. Sent when the list changes.
+  function upNext() {
+    const current = videoID();
+    const seen = new Set(current ? [current] : []);
+    const items = [];
+    for (const item of document.querySelectorAll(VIDEO_ITEMS)) {
+      const link = item.querySelector("a[href*='/watch']");
+      let id = null;
+      try { id = link && new URL(link.href, location.href).searchParams.get("v"); } catch {}
+      if (!id || seen.has(id) || item.closest(".ad-showing, ytm-promoted-video-renderer, ytm-ad-slot-renderer")) continue;
+      const text = selector => item.querySelector(selector)?.textContent?.trim() || "";
+      const title = text(".media-item-headline, .compact-media-item-headline, h3, h4");
+      if (!title) continue;
+      const bylines = [...item.querySelectorAll(".ytmBadgeAndBylineRendererItemByline, .media-item-byline, .compact-media-item-byline")].map(node => node.textContent.trim());
+      seen.add(id);
+      items.push({
+        id, title,
+        channel: bylines.find(line => !/\bviews?\b|\bwatching\b/i.test(line)) || "",
+        length: text("ytm-thumbnail-overlay-time-status-renderer, .ytBadgeShapeText"),
+        views: bylines.find(line => /\bviews?\b|\bwatching\b/i.test(line)) || "",
+        thumbnail: `https://i.ytimg.com/vi/${id}/mqdefault.jpg`,
+      });
+      if (items.length >= 20) break;
+    }
+    return { type: "upNext", watching: !!current, items };
+  }
+  let lastUpNext = "";
+  let upNextTimer = 0;
+  const sendUpNext = () => {
+    upNextTimer = 0;
+    const list = upNext();
+    const key = JSON.stringify(list);
+    if (key !== lastUpNext) { lastUpNext = key; post(list); }
+  };
+  new MutationObserver(() => { if (!upNextTimer) upNextTimer = setTimeout(sendUpNext, 1500); })
+    .observe(document, { childList: true, subtree: true });
 
   // ---- The Lock Screen's, Control Center's, the car's and AirPods' buttons --------
   // WebKit hands every one of them to the page's media session, never to the app,

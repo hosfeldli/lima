@@ -23,6 +23,11 @@ enum YouTubeLinks {
     /// A Short as the ordinary watch page; nil when `url` isn't a Short.
     static func watchURL(forShorts url: URL?) -> URL? {
         guard let id = shortsID(url) else { return nil }
+        return watch(id)
+    }
+
+    /// A video's watch page: m.youtube.com/watch?v=ID.
+    static func watch(_ id: String) -> URL? {
         var parts = URLComponents()
         parts.scheme = "https"
         parts.host = "m.youtube.com"
