@@ -251,13 +251,14 @@ final class PhoneSync {
         listening = nil
     }
 
+    /// Each feature hears a change at once: one sharing a channel (the Cookbook
+    /// and the iPhone container both read "records") never waits for another's
+    /// pull and send to finish.
     private func heard(_ name: String) async {
-        if name == "*" {
-            // Connected: read what came while it was down.
-            for change in onChange.values { await change() }
-        } else {
-            await onChange[name]?()
-        }
-        for listener in listeners { await listener(name) }
+        let changes = name == "*" ? Array(onChange.values) : onChange[name].map { [$0] } ?? []
+        var running: [Task<Void, Never>] = []
+        for change in changes { running.append(Task { await change() }) }
+        for listener in listeners { running.append(Task { await listener(name) }) }
+        for task in running { await task.value }
     }
 }

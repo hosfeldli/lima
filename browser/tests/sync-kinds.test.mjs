@@ -207,6 +207,9 @@ test("linked containers travel as trees, without the container's name, one conta
 test("Settings → Sync says where things stand", () => {
   assert.match(syncStatusText({ available: false }), /isn.t available/);
   assert.match(syncStatusText({ paired: true, reachable: false }), /sync server/);
+  assert.equal(syncStatusText({ paired: true, otherMacs: 1 }), "Syncing with 1 other Mac.");
+  assert.equal(syncStatusText({ paired: true, otherMacs: 1, phones: 1 }), "Syncing with your iPhone and 1 other Mac.");
+  assert.equal(syncStatusText({ paired: true, phones: 1 }), "Syncing with your iPhone.");
   assert.match(syncStatusText({ migrating: true }), /iCloud Drive to Lima/);
   assert.match(syncStatusText({ paired: false }), /off/);
   assert.match(syncStatusText({ paired: true, otherMacs: 1 }), /1 other Mac\./);

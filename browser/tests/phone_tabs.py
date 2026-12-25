@@ -106,6 +106,11 @@ class Relay:
         return next((state for state in self.states("tabs").values() if state and state.get("phone")), None)
 
 
+# The relay allows a group 600 requests a minute, the phone's and Lima's
+# included: polling it ten times a second would take them all.
+RELAY_EVERY = 0.5
+
+
 def wait_for(test, seconds=30, every=0.1):
     end = time.time() + seconds
     while True:
@@ -173,7 +178,7 @@ def main(app, sim):
                                   env=environment, stdout=ui_log, stderr=subprocess.STDOUT)
 
             # 1. The phone opens the plan page: an iPhone container with it, quickly.
-            said = wait_for(lambda: (state := relay.phone()) and any(tab.get("url") == plan for tab in state.get("tabs", [])) and time.time(), 180)
+            said = wait_for(lambda: (state := relay.phone()) and any(tab.get("url") == plan for tab in state.get("tabs", [])) and time.time(), 180, RELAY_EVERY)
             check(bool(said), "the phone says on the relay what it has open, as a phone named iPhone")
             made = chrome(lima, UNTIL_SHAPE, {"url": plan, "ms": 15000})
             if said and made:
@@ -188,7 +193,7 @@ def main(app, sim):
 
             # 2. A tab the Mac opens in the iPhone container shows on the phone.
             added = chrome(lima, MAC_OPEN, {"url": from_mac, "title": MAC_TITLE})
-            arrived = wait_for(lambda: (state := relay.phone()) and any(tab.get("url") == from_mac for tab in state.get("tabs", [])) and time.time(), 30)
+            arrived = wait_for(lambda: (state := relay.phone()) and any(tab.get("url") == from_mac for tab in state.get("tabs", [])) and time.time(), 30, RELAY_EVERY)
             if arrived:
                 timings["toPhone"] = int(arrived * 1000) - added
             check(bool(arrived), f"a tab opened in the iPhone container on the Mac is one of the phone's pages ({timings.get('toPhone')} ms)")
@@ -220,7 +225,7 @@ def main(app, sim):
             if gone and not gone["view"]:
                 timings["takeOver"] = gone["at"] - int(clicked * 1000)
             check(bool(gone) and not gone["view"] and not gone["lock"], f"the Mac's first click takes it over: its page is live ({timings.get('takeOver')} ms) {gone and gone['log']}")
-            given = wait_for(lambda: (state := relay.phone()) and not any(tab.get("selected") and tab.get("url") == plan for tab in state.get("tabs", [])), 15)
+            given = wait_for(lambda: (state := relay.phone()) and not any(tab.get("selected") and tab.get("url") == plan for tab in state.get("tabs", [])), 15, RELAY_EVERY)
             check(bool(given), "the phone stops claiming the page it handed over")
 
             # 5. Turned off on the phone: the iPhone container leaves the Mac.

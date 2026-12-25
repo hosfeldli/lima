@@ -396,3 +396,17 @@ final class Heard: @unchecked Sendable {
     let gone = try await exchange(a)
     #expect(gone.count == 1 && gone[0].v == nil, "the phone turning its tabs off reaches the Mac as a tombstone")
 }
+
+@Test func aPairedIPhoneCountsOnceAndApartFromMacs() throws {
+    let credentials = try RelayCredentials(code: "7k2qm-8d4xr-ovnb3-hj5tc-wyp9g-a")
+    let records = [
+        SyncItem(k: "macs", i: "mac-a", v: .object(["device": .string("Mac")]), t: 1, d: "mac-a"),
+        SyncItem(k: "macs", i: "mac-b", v: .object(["device": .string("Mac")]), t: 1, d: "mac-b"),
+        SyncItem(k: "macs", i: "iphone-1", v: .object(["device": .string("iPhone")]), t: 1, d: "iphone-1"),
+        SyncItem(k: "cookbook", i: "r1", v: nil, t: 1, d: "iphone-1"),
+    ]
+    let handles = ["mac-a", "mac-b", "iphone-1", "iphone-1.tabs"].map { credentials.handle($0) }
+    let counted = RecordSync.countDevices(handles, mine: credentials.handle("mac-a"), devices: records, credentials)
+    #expect(counted.macs == 1)
+    #expect(counted.phones == 1)
+}

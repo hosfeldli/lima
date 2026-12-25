@@ -72,10 +72,16 @@ final class PhoneTabsFlowTests: XCTestCase {
         app.tabBars.buttons["Pages"].tap()
         if !toggle.waitForExistence(timeout: 3) { app.buttons["Sync"].firstMatch.tap() }
         XCTAssertTrue(toggle.waitForExistence(timeout: 10))
-        // The switch itself, at the row's trailing edge (the middle is its label).
-        toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
-        let off = expectation(for: NSPredicate(format: "value == '0'"), evaluatedWith: toggle)
-        wait(for: [off], timeout: 5)
+        // Below the Notebook and Cookbook switches: scrolled into view first.
+        for _ in 0..<4 where !toggle.isHittable { app.swipeUp(velocity: .slow) }
+        // The switch itself, at the row's trailing edge (the middle is its label);
+        // a tap now and then doesn't take, so until it does.
+        for _ in 0..<4 where toggle.value as? String != "0" {
+            toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+            let end = Date().addingTimeInterval(2)
+            while Date() < end, toggle.value as? String != "0" { Thread.sleep(forTimeInterval: 0.1) }
+        }
+        XCTAssertEqual(toggle.value as? String, "0", "Show iPhone tabs on your Mac is off")
         shot(app, "5-off")
         // phone_tabs.py checks the container leaves the Mac; stay open meanwhile.
         if let wait = environment["LIMA_TABS_WAIT_OFF"].flatMap(Double.init) { Thread.sleep(forTimeInterval: wait) }

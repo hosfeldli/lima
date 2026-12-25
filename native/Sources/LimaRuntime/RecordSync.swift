@@ -154,18 +154,18 @@ actor RecordSync {
         let settings = try await settings()
         let code = try await pairing.pairedCode()
         let device = try await pairing.deviceID()
-        var others = 0, reachable = true
+        var others = 0, phones = 0, reachable = true
         if !quick, let code, let credentials = try? RelayCredentials(code: code) {
             do {
-                let mine = credentials.handle(device)
-                others = try await pairing.relay.transport.devices(credentials).filter { $0.device != mine }.count
+                let handles = try await pairing.relay.transport.devices(credentials).map(\.device)
+                (others, phones) = Self.countDevices(handles, mine: credentials.handle(device), devices: try await table().values, credentials)
             } catch { reachable = false }
         }
         var kinds: [String: JSONValue] = [:]
         for kind in Self.kinds { kinds[kind] = .bool(Self.on(kind, settings)) }
         let notebook = try await pairing.settings()
         return .object(["paired": .bool(code != nil), "available": .bool(true), "reachable": .bool(reachable), "code": code.map { .string($0) } ?? .null,
-                        "kinds": .object(kinds), "otherMacs": .number(Double(others)), "relay": .bool(true),
+                        "kinds": .object(kinds), "otherMacs": .number(Double(others)), "phones": .number(Double(phones)), "relay": .bool(true),
                         "mac": .string(device), "macName": .string(Self.macName()), "version": .string(limaRuntimeVersion),
                         "connected": .bool(await pairing.relay.connected),
                         "migrating": .bool(notebook.code != nil && !notebook.relayPaired),
@@ -384,6 +384,20 @@ actor RecordSync {
     func unpair() async throws {
         try await forget()
         try await pairing.forgetThisMac()
+    }
+
+    /// Your other Macs and iPhones among the relay's devices. A paired iPhone
+    /// keeps its tabs in a log of its own (the handle for `<device>.tabs`,
+    /// PhoneTabs), which isn't another device; an iPhone is known by its
+    /// "macs" record, whose device is "iPhone".
+    static func countDevices(_ handles: [String], mine: String, devices: some Sequence<SyncItem>,
+                             _ credentials: RelayCredentials) -> (macs: Int, phones: Int) {
+        let records = devices.filter { $0.k == "macs" }
+        let side = Set(records.map { credentials.handle($0.i + ".tabs") })
+        let phones = Set(records.filter { $0.v?["device"]?.stringValue == "iPhone" }.map { credentials.handle($0.i) })
+        let others = Set(handles).subtracting(side).subtracting([mine])
+        let phoneCount = others.intersection(phones).count
+        return (others.count - phoneCount, phoneCount)
     }
 
     /// The Sync Map's Macs, without ones that turned sync off (their logs

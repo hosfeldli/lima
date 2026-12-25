@@ -243,12 +243,14 @@ export function containersForChannel(containers, channel) {
 }
 
 /** Plain words for Settings → Sync. */
-export function syncStatusText({ paired = false, available = true, otherMacs = 0, lastPull = null, reachable = true, migrating = false, problem = null } = {}, now = Date.now()) {
+export function syncStatusText({ paired = false, available = true, otherMacs = 0, phones = 0, lastPull = null, reachable = true, migrating = false, problem = null } = {}, now = Date.now()) {
   if (migrating) return problem ? `Moving sync to Lima's server: ${problem}` : "Moving sync from iCloud Drive to Lima's server…";
   if (!available) return "Sync isn't available on this Mac right now.";
   if (!paired) return "Sync is off. Turn it on here, then enter the code on your other Mac.";
   if (!reachable) return "Lima can't reach its sync server right now. Changes wait on this Mac and go when it's back.";
-  const macs = otherMacs ? `Syncing with ${otherMacs} other ${otherMacs === 1 ? "Mac" : "Macs"}.` : "On. Enter the code below on your other Mac.";
+  const names = [phones === 1 ? "your iPhone" : phones > 1 ? `${phones} iPhones` : "",
+    otherMacs ? `${otherMacs} other ${otherMacs === 1 ? "Mac" : "Macs"}` : ""].filter(Boolean);
+  const macs = names.length ? `Syncing with ${names.join(" and ")}.` : "On. Enter the code below on your other Mac.";
   if (!lastPull) return macs;
   const minutes = Math.round((now - lastPull) / 60_000);
   return `${macs} Last checked ${minutes < 1 ? "just now" : minutes < 60 ? `${minutes} min ago` : `${Math.round(minutes / 60)} h ago`}.`;

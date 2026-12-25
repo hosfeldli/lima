@@ -89,7 +89,13 @@ final class PhoneTabs {
     @ObservationIgnored private var waiting: [String: CheckedContinuation<JSON?, Never>] = [:]
     @ObservationIgnored private var delivered: Set<String> = []
     /// What happened, for the tests.
-    @ObservationIgnored private(set) var log: [String] = []
+    @ObservationIgnored private(set) var log: [String] = [] {
+        didSet {
+            #if DEBUG
+            if let last = log.last { NSLog("LimaTabs %@", last) }
+            #endif
+        }
+    }
 
     init(sync: PhoneSync, file: URL) {
         self.sync = sync
