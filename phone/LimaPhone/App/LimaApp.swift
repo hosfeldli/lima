@@ -65,14 +65,24 @@ enum Section: String, CaseIterable, Identifiable {
 
 struct RootView: View {
     @SceneStorage("section") private var section: Section = .search
+    @State private var router = AppRouter.shared
 
     var body: some View {
         TabView(selection: $section) {
             ForEach(Section.allCases) { item in
                 Tab(item.title, systemImage: item.symbol, value: item) {
-                    screen(for: item)
+                    // The toast, and the mini player above the tab bar (AppChrome.swift).
+                    screen(for: item).sectionChrome(item) { section = .youtube }
                 }
             }
+        }
+        // Quick note from anywhere (AppRouter): the Notebook's +, a long press on its tab, a deep link.
+        .background { TabLongPress(title: Section.notebook.title) { router.newQuickNote() } }
+        .sheet(isPresented: $router.showQuickNote) { QuickNoteSheet() }
+        .onChange(of: router.goTo, initial: true) { _, wanted in
+            guard let wanted else { return }
+            section = wanted
+            router.goTo = nil
         }
     }
 
