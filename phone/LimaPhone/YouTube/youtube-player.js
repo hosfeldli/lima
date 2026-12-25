@@ -82,6 +82,15 @@
     }, true);
   }
 
+  // A video that ends plays the first one you chose with Play Next, before
+  // YouTube's own autoplay (the app answers null when nothing is queued).
+  document.addEventListener("ended", async event => {
+    const v = event.target;
+    if (!(v instanceof HTMLVideoElement) || isAd(v)) return;
+    const queued = await ask({ type: "queueNext" });
+    if (typeof queued === "string" && queued) window.__limaYT?.playVideo(queued);
+  }, true);
+
   // ---- Sponsor skipping ---------------------------------------------------------
   let segments = [];
   let segmentsFor = null;
@@ -141,8 +150,11 @@
     // The car's, the AirPods' and Control Center's next and previous: like a music
     // player. Next is YouTube's own next (the playlist's, else Up next); previous
     // goes back to the start, or to the video before if it's in its first seconds.
-    next() {
+    // Play Next comes first: a video you chose in Lima plays before YouTube's own.
+    async next() {
       pausedByUser = false;
+      const queued = await ask({ type: "queueNext" });
+      if (typeof queued === "string" && queued) return this.playVideo(queued) && "queue";
       const own = document.querySelector(".player-control-next-button:not([disabled]), button[aria-label='Next video' i]:not([disabled])");
       if (own) { own.click(); return "button"; }
       const current = videoID();
@@ -171,6 +183,15 @@
       return "load";
     },
     upNext: () => upNext(),
+    // One listed video's title, channel, length and views (Play Next from a link's menu).
+    describe(id) {
+      if (!/^[\w-]{6,20}$/.test(String(id))) return null;
+      for (const item of document.querySelectorAll(VIDEO_ITEMS)) {
+        const link = item.querySelector(`a[href*='v=${id}']`);
+        if (link && !item.closest(".ad-showing, ytm-promoted-video-renderer, ytm-ad-slot-renderer")) return describeItem(item, id);
+      }
+      return null;
+    },
     pip() {
       const v = video();
       if (!v) return false;
@@ -187,6 +208,19 @@
   // ---- Up next, for CarPlay ---------------------------------------------------------
   // The videos the page lists (a video's Up next, else the home feed's), each with
   // its title, length and views as YouTube shows them. Sent when the list changes.
+  function describeItem(item, id) {
+    const text = selector => item.querySelector(selector)?.textContent?.trim() || "";
+    const title = text(".media-item-headline, .compact-media-item-headline, h3, h4");
+    if (!title) return null;
+    const bylines = [...item.querySelectorAll(".ytmBadgeAndBylineRendererItemByline, .media-item-byline, .compact-media-item-byline")].map(node => node.textContent.trim());
+    return {
+      id, title,
+      channel: bylines.find(line => !/\bviews?\b|\bwatching\b/i.test(line)) || "",
+      length: text("ytm-thumbnail-overlay-time-status-renderer, .ytBadgeShapeText"),
+      views: bylines.find(line => /\bviews?\b|\bwatching\b/i.test(line)) || "",
+      thumbnail: `https://i.ytimg.com/vi/${id}/mqdefault.jpg`,
+    };
+  }
   function upNext() {
     const current = videoID();
     const seen = new Set(current ? [current] : []);
@@ -196,18 +230,10 @@
       let id = null;
       try { id = link && new URL(link.href, location.href).searchParams.get("v"); } catch {}
       if (!id || seen.has(id) || item.closest(".ad-showing, ytm-promoted-video-renderer, ytm-ad-slot-renderer")) continue;
-      const text = selector => item.querySelector(selector)?.textContent?.trim() || "";
-      const title = text(".media-item-headline, .compact-media-item-headline, h3, h4");
-      if (!title) continue;
-      const bylines = [...item.querySelectorAll(".ytmBadgeAndBylineRendererItemByline, .media-item-byline, .compact-media-item-byline")].map(node => node.textContent.trim());
+      const described = describeItem(item, id);
+      if (!described) continue;
       seen.add(id);
-      items.push({
-        id, title,
-        channel: bylines.find(line => !/\bviews?\b|\bwatching\b/i.test(line)) || "",
-        length: text("ytm-thumbnail-overlay-time-status-renderer, .ytBadgeShapeText"),
-        views: bylines.find(line => /\bviews?\b|\bwatching\b/i.test(line)) || "",
-        thumbnail: `https://i.ytimg.com/vi/${id}/mqdefault.jpg`,
-      });
+      items.push(described);
       if (items.length >= 20) break;
     }
     return { type: "upNext", watching: !!current, items };
