@@ -9,22 +9,31 @@ name: Rollout guard
 # the `release` environment, and uploaded by the `release-publish`
 # environment, which holds no keys. Installs fetch it with their update
 # checks. Pausing opens an issue. See docs/RELEASING.md, "Staged rollouts".
+# Two machines run it, each without the other: GitHub's hosted macOS every three
+# hours, and the release Mac every day just after midnight Eastern (05:05 UTC) as
+# the backup, in their own concurrency groups (see zen-bump.yml).
 on:
   schedule:
     - cron: "41 */3 * * *"
+    - cron: "5 5 * * *"
   workflow_dispatch:
+    inputs:
+      runner:
+        description: Where the macOS jobs run
+        required: false
+        default: github
+        type: choice
+        options: [github, release-mac]
 
 permissions: {}
 
 concurrency:
-  group: rollout-guard
+  group: rollout-guard-${{ (github.event.schedule == '5 5 * * *' || inputs.runner == 'release-mac') && 'mac' || 'github' }}
   cancel-in-progress: false
 
 jobs:
   decide:
-    # The release Mac (docs/RELEASING.md, "The release Mac"): GitHub's hosted
-    # macOS machines often had none free, and the job was cancelled unstarted.
-    runs-on: [self-hosted, macOS, lima-release]
+    runs-on: ${{ fromJSON((github.event.schedule == '5 5 * * *' || inputs.runner == 'release-mac') && '["self-hosted","macOS","lima-release"]' || '"macos-15"') }}
     timeout-minutes: 15
     environment: release
     permissions:
@@ -104,9 +113,7 @@ jobs:
   publish:
     needs: decide
     if: ${{ needs.decide.outputs.action == 'widen' || needs.decide.outputs.action == 'pause' || needs.decide.outputs.action == 'hold' }}
-    # The release Mac (docs/RELEASING.md, "The release Mac"): GitHub's hosted
-    # macOS machines often had none free, and the job was cancelled unstarted.
-    runs-on: [self-hosted, macOS, lima-release]
+    runs-on: ${{ fromJSON((github.event.schedule == '5 5 * * *' || inputs.runner == 'release-mac') && '["self-hosted","macOS","lima-release"]' || '"macos-15"') }}
     timeout-minutes: 10
     environment: release-publish
     permissions:

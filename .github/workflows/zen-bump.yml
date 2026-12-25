@@ -16,12 +16,26 @@ name: Zen bump
 # an earlier run failed after pushing the bump. The resume job then finishes
 # that release from the step that failed. Both wait while a release runs.
 #
-# The check runs on Linux; macOS jobs start only when there is work.
+# The check runs on Linux; macOS jobs start only when there is work. Two
+# machines can do that work, and each works without the other:
+#   - every three hours, GitHub's hosted macOS (faster);
+#   - every day at midnight Eastern (05:00 UTC), the release Mac (a self-hosted
+#     runner, docs/RELEASING.md), the backup. It first cancels hosted jobs that
+#     have waited over 30 minutes for a machine, so a stuck one never blocks it.
+# Each machine has its own concurrency group; a bump the other one already
+# pushed is skipped, and the release it dispatches runs on the same machine.
 on:
   schedule:
     - cron: "17 */3 * * *"
+    - cron: "0 5 * * *"
   workflow_dispatch:
     inputs:
+      runner:
+        description: Where the macOS jobs run
+        required: false
+        default: github
+        type: choice
+        options: [github, release-mac]
       tag:
         description: Zen tag (default latest)
         required: false
@@ -35,7 +49,7 @@ on:
 permissions: {}
 
 concurrency:
-  group: zen-bump
+  group: zen-bump-${{ (github.event.schedule == '0 5 * * *' || inputs.runner == 'release-mac') && 'mac' || 'github' }}
   cancel-in-progress: false
 
 jobs:
@@ -44,8 +58,9 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: read
-      actions: read     # see whether a release is already running
+      actions: write    # see whether a release is running; the backup cancels stuck hosted jobs
     outputs:
+      runner: ${{ steps.runner.outputs.runner }}
       tag: ${{ steps.check.outputs.tag }}
       needed: ${{ steps.check.outputs.needed }}
       resume: ${{ steps.check.outputs.resume }}
@@ -56,6 +71,34 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
+      - name: Pick the machine
+        id: runner
+        env:
+          SCHEDULE: ${{ github.event.schedule }}
+          CHOSEN: ${{ inputs.runner }}
+        run: |
+          if [[ "$SCHEDULE" == "0 5 * * *" || "$CHOSEN" == release-mac ]]; then runner=release-mac; else runner=github; fi
+          echo "runner=$runner" >> "$GITHUB_OUTPUT"
+          echo "macOS jobs run on: $runner" >> "$GITHUB_STEP_SUMMARY"
+      - name: Cancel hosted jobs stuck waiting for a machine
+        if: steps.runner.outputs.runner == 'release-mac'
+        run: |
+          # A run whose macOS job has queued over 30 minutes on GitHub's hosted
+          # machines would otherwise hold the release (or this bump) back.
+          cutoff=$(( $(date +%s) - 1800 ))
+          for workflow in zen-bump.yml release.yml rollout-guard.yml; do
+            for run in $(gh run list -R "$GITHUB_REPOSITORY" --workflow "$workflow" --json databaseId,status \
+                --jq '.[] | select(.status == "queued" or .status == "in_progress" or .status == "waiting") | .databaseId'); do
+              [[ "$run" == "$GITHUB_RUN_ID" ]] && continue
+              stuck="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs" --jq \
+                "[.jobs[] | select(.status == \"queued\" and (.labels | index(\"macos-15\")) and ((.created_at | fromdateiso8601) < $cutoff))] | length")"
+              if [[ "$stuck" != 0 ]]; then
+                gh run cancel "$run" -R "$GITHUB_REPOSITORY"
+                echo "Cancelled $workflow run $run: its hosted macOS job waited over 30 minutes for a machine." | tee -a "$GITHUB_STEP_SUMMARY"
+              fi
+            done
+          done
+          sleep 20   # let the cancellations land before counting running releases
       - name: Look for a new Zen release
         id: check
         run: |
@@ -103,9 +146,7 @@ jobs:
   bump:
     needs: check
     if: needs.check.outputs.needed == 'true'
-    # The release Mac (docs/RELEASING.md, "The release Mac"): GitHub's hosted
-    # macOS machines often had none free, and the job was cancelled unstarted.
-    runs-on: [self-hosted, macOS, lima-release]
+    runs-on: ${{ fromJSON(needs.check.outputs.runner == 'github' && '"macos-15"' || '["self-hosted","macOS","lima-release"]') }}
     timeout-minutes: 75
     permissions:
       contents: write   # bump commit and release tag on main
@@ -115,6 +156,7 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       ZEN_TAG: ${{ needs.check.outputs.tag }}
       REPOSITORY: ${{ github.repository }}
+      RUNNER: ${{ needs.check.outputs.runner }}
       RELEASE: ${{ github.event_name == 'schedule' || inputs.release }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -122,7 +164,19 @@ jobs:
           submodules: true
           fetch-depth: 0
           persist-credentials: false
+      - name: Skip a bump the other machine already pushed
+        id: done
+        run: |
+          git fetch --quiet origin main
+          pinned="$(git show origin/main:browser/lima.lock.json | python3 -c 'import json, sys; print(json.load(sys.stdin)["zen"]["tag"])')"
+          if [[ "$pinned" == "$ZEN_TAG" && "$RELEASE" == true ]]; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "Zen $ZEN_TAG is already on main (the other machine bumped it); the resume job finishes its release if needed." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
       - name: Bump and verify Zen
+        if: steps.done.outputs.skip != 'true'
         id: bump
         run: |
           before="$(python3 -c 'import json; print(json.load(open("browser/lima.lock.json"))["zen"]["firefoxVersion"])')"
@@ -134,6 +188,7 @@ jobs:
       - name: Hold a Zen-only release
         # The DMG's own Firefox version decides: security releases ship now,
         # others 48 hours after Zen published them (zen_hold.py).
+        if: steps.done.outputs.skip != 'true'
         id: hold
         env:
           BEFORE: ${{ steps.bump.outputs.before }}
@@ -171,11 +226,16 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git remote set-url origin "https://x-access-token:${GH_TOKEN}@github.com/${REPOSITORY}.git"
           git add browser/lima.lock.json browser/zen-upstream
+          git fetch --quiet origin main
+          if git show origin/main:browser/lima.lock.json | python3 -c 'import json, sys; sys.exit(json.load(sys.stdin)["zen"]["tag"] != sys.argv[1])' "$ZEN_TAG"; then
+            echo "The other machine pushed Zen $ZEN_TAG meanwhile; leaving its release to it." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
           git commit -m "Bump Zen to $ZEN_TAG"
           browser/scripts/release/release.sh prepare --bump patch --push
           browser/scripts/release/release.sh tag --push
           tag="v$(tr -d '[:space:]' < VERSION)"
-          gh workflow run release.yml -R "$REPOSITORY" -f tag="$tag" -f publish=true -f critical="$CRITICAL"
+          gh workflow run release.yml -R "$REPOSITORY" -f tag="$tag" -f publish=true -f critical="$CRITICAL" -f runner="$RUNNER"
           echo "Released $tag (Zen $ZEN_TAG, critical=$CRITICAL); see the Release workflow." >> "$GITHUB_STEP_SUMMARY"
       - name: Report failure
         if: failure()
@@ -192,9 +252,7 @@ jobs:
   resume:
     needs: check
     if: needs.check.outputs.resume == 'true'
-    # The release Mac (docs/RELEASING.md, "The release Mac"): GitHub's hosted
-    # macOS machines often had none free, and the job was cancelled unstarted.
-    runs-on: [self-hosted, macOS, lima-release]
+    runs-on: ${{ fromJSON(needs.check.outputs.runner == 'github' && '"macos-15"' || '["self-hosted","macOS","lima-release"]') }}
     timeout-minutes: 20
     permissions:
       contents: write   # version commit and release tag on main
@@ -204,6 +262,7 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       ZEN_TAG: ${{ needs.check.outputs.tag }}
       REPOSITORY: ${{ github.repository }}
+      RUNNER: ${{ needs.check.outputs.runner }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -231,10 +290,10 @@ jobs:
           staged="$(gh release view "$tag" -R "$REPOSITORY" --json isDraft,assets \
             --jq 'select(.isDraft) | [.assets[].name] | index("latest.json") != null' 2>/dev/null || true)"
           if [[ "$staged" == true ]]; then
-            gh workflow run release.yml -R "$REPOSITORY" -f tag="$tag" -f publish=true -f critical="$critical" -f publish_only=true
+            gh workflow run release.yml -R "$REPOSITORY" -f tag="$tag" -f publish=true -f critical="$critical" -f publish_only=true -f runner="$RUNNER"
             echo "Resumed publishing the staged $tag (critical=$critical)." >> "$GITHUB_STEP_SUMMARY"
           else
-            gh workflow run release.yml -R "$REPOSITORY" -f tag="$tag" -f publish=true -f critical="$critical"
+            gh workflow run release.yml -R "$REPOSITORY" -f tag="$tag" -f publish=true -f critical="$critical" -f runner="$RUNNER"
             echo "Dispatched a full release of $tag (critical=$critical)." >> "$GITHUB_STEP_SUMMARY"
           fi
       - name: Report failure

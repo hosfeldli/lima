@@ -12,6 +12,12 @@ on:
         description: The bad release tag, e.g. v5.0.11
         required: true
         type: string
+      runner:
+        description: Where it runs (GitHub's hosted macOS, or the release Mac if hosted has no machine free)
+        required: false
+        default: github
+        type: choice
+        options: [github, release-mac]
 
 permissions: {}
 
@@ -22,8 +28,7 @@ concurrency:
 jobs:
   pull:
     name: Serve the previous release again
-    # The release Mac (docs/RELEASING.md): a rollback can't wait for a hosted macOS machine.
-    runs-on: [self-hosted, macOS, lima-release]
+    runs-on: ${{ fromJSON(inputs.runner == 'release-mac' && '["self-hosted","macOS","lima-release"]' || '"macos-15"') }}
     timeout-minutes: 15
     environment: release-publish
     permissions:

@@ -1,5 +1,5 @@
 name: Release
-run-name: Lima ${{ inputs.tag }}${{ inputs.publish && ' (publish)' || ' (stage)' }}
+run-name: Lima ${{ inputs.tag }}${{ inputs.rehearsal && ' (rehearsal)' || inputs.publish && ' (publish)' || ' (stage)' }}
 
 # Builds an existing annotated vX.Y.Z tag on main. No job that runs the app
 # ever holds a key (D-1), and every hand-off is checked by digest:
@@ -36,6 +36,11 @@ on:
         type: boolean
       publish_only:
         description: Skip the build and publish the already staged draft (recovery)
+        required: false
+        default: false
+        type: boolean
+      rehearsal:
+        description: Build, test, sign, notarize and launch only; stage and publish nothing (checks a runner)
         required: false
         default: false
         type: boolean
@@ -232,6 +237,7 @@ jobs:
   stage:
     name: Stage (draft release, archive, versioned downloads)
     needs: [assemble, sign, launch]
+    if: ${{ !inputs.rehearsal }}
     runs-on: ${{ fromJSON(inputs.runner == 'github' && '"macos-15"' || '["self-hosted","macOS","lima-release"]') }}
     timeout-minutes: 20
     environment: release-stage
@@ -331,10 +337,13 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       TAG: ${{ inputs.tag }}
       REPOSITORY: ${{ github.repository }}
+      REHEARSAL: ${{ inputs.rehearsal }}
+      RUNNER: ${{ inputs.runner }}
     steps:
       - name: Open or update an issue
         run: |
           title="Release $TAG failed"
+          [[ "$REHEARSAL" == true ]] && title="Release rehearsal of $TAG failed ($RUNNER)"
           body="The [release run]($GITHUB_SERVER_URL/$REPOSITORY/actions/runs/$GITHUB_RUN_ID) for $TAG failed. Installs may already see it if the publish job got past the feed swap. Follow *Recovering a failed release* in docs/RELEASING.md: check the live feed first, then resume with publish_only=true if $TAG is already staged."
           existing="$(gh issue list -R "$REPOSITORY" --state open --search "\"$title\" in:title" --json number --jq '.[0].number // empty')"
           if [[ -n "$existing" ]]; then

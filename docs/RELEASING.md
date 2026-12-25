@@ -434,10 +434,26 @@ or aren't on `origin/main`, and publishing needs the explicit `publish` input.
 GitHub's hosted macOS runners went hours without picking up a job on 2026-12-22, so Release's macOS jobs
 (assemble, sign, launch, stage, publish) run on a self-hosted runner instead: an M1 MacBook Air that stays on,
 registered as `lima-air` with the label `lima-release`. Dispatch with `-f runner=github` to use GitHub's
-`macos-15` instead; the failure report still runs on `ubuntu-24.04`. The unattended path runs there too:
-`zen-bump.yml`'s bump and resume jobs, `rollout-guard.yml` and `pull-release.yml` (hosted macOS left them
-cancelled unstarted on 2026-12-24 and 25, so security updates stopped shipping). Each job keeps gcloud's
-sign-in in its own `RUNNER_TEMP`. CI and anything a pull request starts stay on hosted runners.
+`macos-15` instead; the failure report still runs on `ubuntu-24.04`.
+
+The unattended path has two machines, and each works without the other:
+- **GitHub's hosted macOS** (faster) runs `zen-bump.yml` every three hours and `rollout-guard.yml` every three
+  hours; a release a hosted bump dispatches runs hosted too.
+- **The release Mac** is the backup: `zen-bump.yml` at midnight Eastern (05:00 UTC) and `rollout-guard.yml` at
+  05:05 UTC run on it, and the releases they dispatch do too. Hosted macOS left these jobs cancelled
+  unstarted on 2026-12-24 and 25, so security updates stopped shipping. Before it checks, the midnight run
+  cancels any zen-bump, release or rollout-guard run whose hosted macOS job has waited over 30 minutes for a
+  machine. The `resume` job then finishes that release on the Mac.
+
+Each machine has its own concurrency group, and a bump the other machine already pushed is skipped. Run either
+by hand with `-f runner=github` or `-f runner=release-mac`. `pull-release.yml` takes the same input (hosted by
+default). The Mac's jobs keep gcloud's sign-in in their own `RUNNER_TEMP`. CI and anything a pull request
+starts stay on hosted runners.
+
+To check a machine without releasing: `gh workflow run zen-bump.yml -f runner=<machine> -f tag=<the previous
+Zen tag> -f release=false` (verify, native tests, repack, smoke tests; commits nothing), and
+`gh workflow run release.yml -f tag=<the live tag> -f rehearsal=true -f runner=<machine>` (assemble, sign,
+notarize and launch-check; stages and publishes nothing).
 
 Two kinds of glitch no longer fail a release on their own: a release-shaped browser check that fails runs once
 more (a timing check can miss once on a busy Mac; a real regression fails twice), and `release.sh stage`
