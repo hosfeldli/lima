@@ -252,7 +252,13 @@ newer_than_live() {
   local candidate live
   candidate="$(build_number "$1")"
   live="$(published_feed_build)"
-  (( candidate > live )) || fail "build $candidate is not newer than the published build $live"
+  # A rehearsal (release.yml rehearsal=true) never stages or publishes, so it
+  # may rebuild the live version to prove a machine can still ship.
+  if (( candidate <= live )) && [[ "${LIMA_RELEASE_REHEARSAL:-}" == 1 ]]; then
+    echo "Rehearsal: build $candidate is not newer than the published build $live; carrying on" >&2
+  else
+    (( candidate > live )) || fail "build $candidate is not newer than the published build $live"
+  fi
   echo "$live"
 }
 
@@ -274,7 +280,7 @@ cmd_preflight() {
   candidate="$(build_number "${tag#v}")"
   live="$(newer_than_live "${tag#v}")"
   if gh release view "$tag" -R "$REPOSITORY" >/dev/null 2>&1; then
-    [[ "$(gh release view "$tag" -R "$REPOSITORY" --json isDraft --jq .isDraft)" == true ]] || fail "$tag is already published"
+    [[ "$(gh release view "$tag" -R "$REPOSITORY" --json isDraft --jq .isDraft)" == true || "${LIMA_RELEASE_REHEARSAL:-}" == 1 ]] || fail "$tag is already published"
     echo "Draft $tag exists; staging will resume it"
   fi
   local free_kb; free_kb="$(df -Pk "$ROOT" | awk 'NR==2 {print $4}')"

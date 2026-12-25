@@ -95,6 +95,8 @@ jobs:
         env:
           # Added to lima.cfg by repack.sh; a release without a key fails there.
           LIMA_SAFEBROWSING_KEY: ${{ secrets.LIMA_SAFEBROWSING_KEY }}
+          # A rehearsal may rebuild the published version (it never stages).
+          LIMA_RELEASE_REHEARSAL: ${{ inputs.rehearsal && '1' || '' }}
         run: browser/scripts/release/release.sh assemble --tag "$TAG"
       - name: Site media on the release-shaped app
         run: |
@@ -187,6 +189,7 @@ jobs:
         env:
           # Optional: the helper's profile, when it isn't committed (docs/RELEASING.md).
           LIMA_HELPER_PROVISIONING_PROFILE_BASE64: ${{ secrets.LIMA_HELPER_PROVISIONING_PROFILE_BASE64 }}
+          LIMA_RELEASE_REHEARSAL: ${{ inputs.rehearsal && '1' || '' }}
         run: browser/scripts/release/release.sh sign --tag "$TAG"
       - name: Remove signing material before upload
         if: always()
