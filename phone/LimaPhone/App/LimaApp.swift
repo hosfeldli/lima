@@ -68,13 +68,16 @@ struct RootView: View {
         TabView(selection: $router.page) {
             ForEach(Section.allCases) { item in
                 Tab(item.title, systemImage: item.symbol, value: item) {
-                    screen(for: item)
+                    // The toast, and the mini player above the tab bar (AppChrome.swift).
+                    screen(for: item).sectionChrome(item) { router.page = .youtube }
                 }
             }
         }
         // A widget's or the control's link: it wins over the page Lima opened on.
         .onOpenURL { url in router.open(url) }
         .sheet(item: $router.quickNote) { _ in QuickNoteSheet() }
+        // Quick note from anywhere: the Notebook's +, a long press on its tab, a link.
+        .background { TabLongPress(title: Section.notebook.title) { router.newQuickNote() } }
     }
 
     @ViewBuilder

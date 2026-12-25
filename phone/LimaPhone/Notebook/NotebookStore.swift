@@ -233,9 +233,11 @@ final class NotebookStore {
     }
 
     /// Locks a note: its text sealed with a new key, the key wrapped for this
-    /// phone's key, the journal gone. Needs no Face ID.
-    func lock(_ id: String) throws {
-        guard var note = note(id), !note.isLocked else { return }
+    /// phone's key, the journal gone. Needs no Face ID. Returns the note's key,
+    /// for locked notes already open (LockedNotes).
+    @discardableResult
+    func lock(_ id: String) throws -> SymmetricKey? {
+        guard var note = note(id), !note.isLocked else { return nil }
         let key = SymmetricKey(size: .bits256)
         note.sealed = try NoteSeal.seal(note.markdown, key: key, noteID: id)
         note.wrappedKey = try keys().wrap(key)
@@ -245,6 +247,27 @@ final class NotebookStore {
         try write(note)
         journalQueue[id] = nil
         LocalFiles.remove(journalFile(id))
+        return key
+    }
+
+    /// Locked notes in the list (not in Recently Deleted), as the list orders them.
+    var lockedList: [Note] { list.filter(\.isLocked) }
+
+    /// Every locked note's key after one Face ID (or the passcode), by note id.
+    /// The text stays sealed on disk; each note opens with its key (`open(_:key:)`).
+    func openAll(reason: String = "Open your locked notes") async throws -> [String: SymmetricKey] {
+        let locked = lockedList.filter { $0.wrappedKey != nil && $0.sealed != nil }
+        guard !locked.isEmpty else { return [:] }
+        let keys = try await keys().unwrapAll(locked.map { $0.wrappedKey! }, reason: reason)
+        var out: [String: SymmetricKey] = [:]
+        for (note, key) in zip(locked, keys) { if let key { out[note.id] = key } }
+        return out
+    }
+
+    /// A locked note's text with a key already opened, without asking again.
+    func open(_ id: String, key: SymmetricKey) throws -> Opened {
+        guard let note = note(id), note.isLocked, let sealed = note.sealed else { throw NoteLockError.unavailable("that note isn't locked") }
+        return Opened(markdown: try NoteSeal.open(sealed, key: key, noteID: id), key: key)
     }
 
     /// An open locked note: its text and the key that seals it again.

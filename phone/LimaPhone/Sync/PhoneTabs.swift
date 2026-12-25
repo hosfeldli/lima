@@ -64,7 +64,18 @@ final class PhoneTabs {
     @ObservationIgnored private var saved: JSON
     /// Search and browse is on screen with Lima in front.
     @ObservationIgnored private(set) var visible = false
-    @ObservationIgnored private var macs: [JSON] = []
+    /// Your Macs' `tabs` states (each with its `device` and whether it's
+    /// `connected`), read whenever the phone is paired: Continue from your Mac,
+    /// Search's pages on your Macs and Pages read them. Phones' are left in;
+    /// MacPages leaves them out.
+    private(set) var macs: [JSON] = []
+    /// Continue from your Mac cards you opened or closed (`MacPages.Card.id`).
+    private(set) var continued: Set<String> = []
+    /// Pages sent to your Macs (Send to Mac): in the tree, so each Mac opens
+    /// them in its iPhone container, but not open here. `{ url, title, at, published }`.
+    private(set) var sentToMac: [JSON] = []
+    /// When a card next goes stale, so Search hides it then (one timer, nothing polls).
+    private(set) var continueTick = 0
     @ObservationIgnored private var front: (tab: UUID?, key: String?, since: Double) = (nil, nil, 0)
     @ObservationIgnored private var handedOff: [String: (at: Double, device: String, name: String)] = [:]
     @ObservationIgnored private var took: [String: Double] = [:]
@@ -88,6 +99,9 @@ final class PhoneTabs {
     @ObservationIgnored private var applied: [String: (at: Double, seq: Double)] = [:]
     @ObservationIgnored private var waiting: [String: CheckedContinuation<JSON?, Never>] = [:]
     @ObservationIgnored private var delivered: Set<String> = []
+    /// A page opened from Continue from your Mac waiting to load, and where the Mac had it scrolled.
+    @ObservationIgnored private var pendingScroll: [UUID: JSON] = [:]
+    @ObservationIgnored private var expiry: Task<Void, Never>?
     /// What happened, for the tests.
     @ObservationIgnored private(set) var log: [String] = [] {
         didSet {
@@ -103,6 +117,8 @@ final class PhoneTabs {
         saved = LocalFiles.read(file) ?? [:]
         on = saved["on"].bool ?? true
         if saved["device"].string != sync.device { saved = ["on": .bool(on)] }
+        continued = Set(saved["continued"].items.compactMap(\.string))
+        sentToMac = saved["sentToMac"].items
         sync.listeners.append { [weak self] name in await self?.heard(name) }
         sync.beforeTurnOff.append { [weak self] in await self?.unpaired() }
         LivePages.shared.onState = { [weak self] view, state in self?.viewChanged(view, state) }
@@ -147,7 +163,8 @@ final class PhoneTabs {
 
     /// Everything once: what the Macs changed, then what changed here.
     func everything() async {
-        guard active else { return }
+        // Reading your Macs' pages needs only pairing; sending the phone's needs the switch.
+        guard active else { await refreshOthers(); return }
         await pull()
         await refreshOthers()
         await readInbox()
@@ -156,11 +173,11 @@ final class PhoneTabs {
     }
 
     private func heard(_ name: String) async {
+        if name == "tabs" { await refreshOthers(); return }
         guard active else { return }
         switch name {
         case "*": await everything()
         case "records": await pull()
-        case "tabs": await refreshOthers()
         case "view": await readViews()
         case "message": await readInbox()
         default: break
@@ -314,12 +331,21 @@ final class PhoneTabs {
             rows.append(["url": .string(url), "title": .string(tab.syncTitle), "path": .array(path)])
             tabs.append(tab)
         }
+        // Pages sent to your Macs: in the tree (so the Macs open them), not open here.
+        for item in sentToMac {
+            guard let url = item["url"].string, Self.syncable(url) else { continue }
+            var path: [JSON] = []
+            if var list = paths[url], !list.isEmpty { path = list.removeFirst(); paths[url] = list }
+            folder(path)
+            rows.append(["url": .string(url), "title": item["title"], "path": .array(path)])
+            tabs.append(nil)
+        }
         // Folders with nothing in them stay, for the Macs.
         for item in folders { folder(item["path"].items) }
         return (rows, tabs)
     }
 
-    static func syncable(_ url: String) -> Bool {
+    nonisolated static func syncable(_ url: String) -> Bool {
         guard url.count <= 2048, let parts = URLComponents(string: url), let scheme = parts.scheme?.lowercased() else { return false }
         return ["http", "https"].contains(scheme) && parts.user == nil && parts.password == nil
     }
@@ -346,12 +372,19 @@ final class PhoneTabs {
             browser.syncClose(tab)
             byKey[key] = nil
         }
+        let sentURLs = Set(sentToMac.compactMap { $0["url"].string })
         for item in plan["add"].items {
             guard let key = item["key"].string, let text = item["url"].string, let url = URL(string: text) else { continue }
+            // A page you sent to your Macs stays theirs.
+            if sentURLs.contains(text) { continue }
             byKey[key] = browser.syncOpen(url, title: item["title"].textValue)
         }
         let order = synced["items"].items.filter { $0["folder"].bool != true }.compactMap { $0["key"].string }.compactMap { byKey[$0]?.id }
         browser.syncOrder(order)
+        // A sent page a Mac closed is done: it leaves the tree.
+        let inTree = Set(synced["items"].items.compactMap { $0["url"].string })
+        let kept = sentToMac.filter { $0["published"].bool != true || inTree.contains($0["url"].textValue) }
+        if kept.count != sentToMac.count { sentToMac = kept; saved["sentToMac"] = .array(kept); save() }
         log.append("applied +\(plan["add"].items.count) -\(plan["remove"].items.count)")
         // Your Macs see the pages here change too (which of them are open).
         publishPresenceSoon(fast: true)
@@ -381,6 +414,13 @@ final class PhoneTabs {
         }
         saved["record"] = record
         saved["sent"] = .array(items)
+        let published = Set(items.compactMap { $0["url"].string })
+        sentToMac = sentToMac.map { item in
+            var item = item
+            if published.contains(item["url"].textValue) { item["published"] = true }
+            return item
+        }
+        saved["sentToMac"] = .array(sentToMac)
         save()
         log.append("published \(items.count) items")
     }
@@ -402,6 +442,9 @@ final class PhoneTabs {
     /// container away on each Mac.
     private func stop() async {
         presenceTask?.cancel()
+        // The iPhone container leaves your Macs, and what you sent with it.
+        sentToMac = []
+        saved["sentToMac"] = .null
         treeTask?.cancel()
         stopWatching()
         for key in Array(held.keys) { setHeld(key, nil) }
@@ -429,6 +472,8 @@ final class PhoneTabs {
         if on { await stop() }
         saved = ["on": .bool(on)]
         macs = []
+        sentToMac = []
+        continued = []
         handedOff = [:]
         took = [:]
         save()
@@ -465,7 +510,7 @@ final class PhoneTabs {
     }
 
     /// A page's key: its address without the fragment (tab-elsewhere `presenceKey`).
-    static func pageKey(_ url: URL?) -> String? {
+    nonisolated static func pageKey(_ url: URL?) -> String? {
         guard let url, let scheme = url.scheme?.lowercased(), ["http", "https"].contains(scheme), var parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
               parts.user == nil, parts.password == nil else { return nil }
         parts.fragment = nil
@@ -505,7 +550,7 @@ final class PhoneTabs {
     /// The Macs' tabs states: which pages they have in front, and which of
     /// the phone's they view.
     func refreshOthers() async {
-        guard active, let credentials = sync.credentials, let me = sync.handle else { return }
+        guard sync.paired, let credentials = sync.credentials, let me = sync.handle else { return }
         async let devices = try? sync.transport.devices(credentials)
         guard let states = try? await sync.states("tabs") else { return }
         let connected = Dictionary(((await devices) ?? []).map { ($0.device, $0.connected) }, uniquingKeysWith: { $0 || $1 })
@@ -515,7 +560,8 @@ final class PhoneTabs {
             value["connected"] = .bool(connected[state.device] ?? false)
             return value
         }
-        await mark()
+        scheduleExpiry()
+        if active { await mark() }
     }
 
     /// Marks the pages here a Mac holds (view only, the bar), and watches the
@@ -570,6 +616,8 @@ final class PhoneTabs {
         guard let tab = browser?.tabs.first(where: { $0.webView === view }) else { return }
         let key = Self.pageKey(tab.url)
         LivePages.shared.setViewOnly(view, key.map { held[$0] != nil } ?? false)
+        // Opened from Continue from your Mac: where that Mac had it scrolled.
+        if let scroll = pendingScroll.removeValue(forKey: tab.id) { LivePages.shared.apply(view, scroll) }
         if let key, held[key] != nil { applied[key] = nil; Task { await readViews() } }
         updateWatch()
     }
@@ -731,6 +779,148 @@ final class PhoneTabs {
             item.reason = answer?["body"]["reason"].textValue ?? ""
             await setWords(&item)
             setHeld(key, item)
+        }
+    }
+
+    // MARK: Continue from your Mac
+
+    /// The card Search shows now: the page a Mac had in front in the last few
+    /// minutes, not the one in front here, not one you opened or closed.
+    var continueCard: MacPages.Card? {
+        _ = continueTick
+        let front = browser.flatMap { $0.selected.hasPage ? Self.pageKey($0.selected.url) : nil }
+        return MacPages.continueCard(macs, phoneFront: front, dismissed: continued, now: LocalFiles.now())
+    }
+
+    /// One timer, for when the card on show goes stale (nothing polls the relay).
+    private func scheduleExpiry() {
+        expiry?.cancel()
+        guard let card = MacPages.continueCard(macs, dismissed: continued, now: LocalFiles.now()), card.expires.isFinite else { return }
+        let wait = max(1, (card.expires - LocalFiles.now()) / 1000 + 1)
+        expiry = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(wait))
+            guard !Task.isCancelled, let self else { return }
+            self.continueTick += 1
+            self.scheduleExpiry()
+        }
+    }
+
+    /// Hides a card without opening it.
+    func dismissContinue(_ card: MacPages.Card) {
+        continued.insert(card.id)
+        saved["continued"] = .array(continued.sorted().suffix(100).map { .string($0) })
+        save()
+    }
+
+    /// Opens the page a Mac had in front, here and at once: in the page that
+    /// has it already, else in the empty page in front, else in a new one.
+    /// The phone takes the page over (so it isn't view only here), and when
+    /// that Mac is listening it hands over where it was scrolled to, as Take
+    /// Over does; the Mac's copy then follows the phone.
+    @discardableResult
+    func continueReading(_ card: MacPages.Card) -> BrowserTab? {
+        guard let browser, let url = URL(string: card.url) else { return nil }
+        dismissContinue(card)
+        let tab: BrowserTab
+        if let open = browser.tabs.first(where: { Self.pageKey($0.url) == card.key }) {
+            tab = open
+            browser.select(open)
+        } else if !browser.selected.hasPage {
+            tab = browser.selected
+            tab.load(url)
+        } else {
+            tab = browser.newTab(url: url, select: true)
+        }
+        log.append("continue \(card.key) from \(card.name)")
+        guard active else { return tab }
+        // Yours from now: the later Take Over holds the page (tab-elsewhere holdsOver).
+        took[card.key] = LocalFiles.now()
+        handedOff[card.key] = nil
+        if held[card.key] != nil { setHeld(card.key, nil) }
+        sentPresence = ""
+        Task { await publishPresence() }
+        let mac = macs.first { $0["device"].string == card.device }
+        guard mac?["connected"].bool == true else { return tab }
+        Task { await askForScroll(card, tab: tab) }
+        return tab
+    }
+
+    /// Asks the Mac for the page (Take Over's request) and puts the phone's copy
+    /// where the Mac had it: now if it's loaded, else once it is.
+    private func askForScroll(_ card: MacPages.Card, tab: BrowserTab) async {
+        let key = card.key
+        let answer: JSON? = await withCheckedContinuation { resume in
+            waiting[key] = resume
+            Task { [weak self] in
+                do { try await self?.send(to: card.device, type: "takeover-request", body: ["key": .string(key), "url": .string(card.url)]) }
+                catch { self?.waiting.removeValue(forKey: key)?.resume(returning: nil) }
+                try? await Task.sleep(for: Self.answerWait)
+                self?.waiting.removeValue(forKey: key)?.resume(returning: nil)
+            }
+        }
+        log.append("continue answer: \(answer?["type"].textValue ?? "none")")
+        guard answer?["type"] == "takeover-state" else { return }
+        took[key] = LocalFiles.now()
+        let live = answer!["body"]["live"]
+        guard let scroll = live.isNull ? MacPages.scroll(answer!["body"]["item"]["scroll"].string) : live else { return }
+        if let view = tab.webView, Self.pageKey(view.url) == key, !view.isLoading { LivePages.shared.apply(view, scroll) }
+        else { pendingScroll[tab.id] = scroll }
+        sentPresence = ""
+        await publishPresence()
+    }
+
+    // MARK: Send to your Mac
+
+    /// Your Macs' names, for "Send to …": from their tabs states, else their records.
+    var macNames: [String] {
+        var names: [String] = []
+        for mac in macs where mac["phone"].bool != true {
+            if let name = mac["name"].string, !name.isEmpty, !names.contains(name) { names.append(name) }
+        }
+        if names.isEmpty {
+            for value in PhoneRecordSync.shared.devices.values {
+                if let name = value["name"]?.stringValue, !name.isEmpty, value["device"]?.stringValue != "iPhone", !names.contains(name) { names.append(name) }
+            }
+        }
+        return names.sorted()
+    }
+
+    /// Whether Send to Mac can be offered: paired, with "Show iPhone tabs on your Mac" on.
+    var canSend: Bool { active }
+
+    /// What "Send to …" says: the Mac's name, or "Your Macs" with more than one
+    /// (each Mac shows the iPhone container, so a sent page is on all of them).
+    var sendTitle: String {
+        let names = macNames
+        return names.count == 1 ? "Send to \(names[0])" : "Send to Your Macs"
+    }
+
+    /// Sends a page to your Macs: it joins the phone's synced tree, so each Mac
+    /// opens it, unloaded, in its iPhone container; the phone doesn't keep it
+    /// open (`closing`, a page here, closes). Says so, with Undo.
+    func send(_ url: URL, title: String, closing tab: BrowserTab? = nil) {
+        guard active, Self.syncable(url.absoluteString), let browser else { return }
+        let text = url.absoluteString
+        if sentToMac.contains(where: { $0["url"].string == text }) { return }
+        let item: JSON = ["url": .string(text), "title": .string(String(title.prefix(300))), "at": .number(LocalFiles.now())]
+        sentToMac.append(item)
+        saved["sentToMac"] = .array(sentToMac)
+        save()
+        var closed: [(BrowserTab, Int)] = []
+        if let tab, let index = browser.tabs.firstIndex(where: { $0.id == tab.id }) {
+            closed = [(tab, index)]
+            browser.putAway([tab.id])
+        } else {
+            changed()
+        }
+        log.append("sent \(text)")
+        let words = sendTitle.replacingOccurrences(of: "Send to ", with: "Sent to ")
+        LimaToast.shared.show(words, detail: title.isEmpty ? MacPages.site(text) : title) { [weak self] in
+            guard let self else { return }
+            self.sentToMac.removeAll { $0["url"].string == text }
+            self.saved["sentToMac"] = .array(self.sentToMac)
+            self.save()
+            if closed.isEmpty { self.changed() } else { browser.putBack(closed) }
         }
     }
 }

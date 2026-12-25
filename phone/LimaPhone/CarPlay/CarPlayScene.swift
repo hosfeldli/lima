@@ -2,8 +2,9 @@ import CarPlay
 import UIKit
 import os
 
-/// Lima in the car: one list of what YouTube lists next (a video's Up next, else
-/// the home feed), each with its title, length and views. Choosing one plays it
+/// Lima in the car: what you chose with Play Next, then what YouTube lists next
+/// (a video's Up next, else the home feed), each with its channel, length and
+/// views under its title. Choosing one plays it
 /// in the iPhone's YouTube and shows Now Playing, whose Up Next comes back here.
 /// Audio only, as CarPlay asks of audio apps; the video stays on the iPhone.
 @MainActor
@@ -13,8 +14,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     private var interface: CPInterfaceController?
     private var list: CPListTemplate?
     private var watching: Task<Void, Never>?
-    private var shown: [YouTubePlayer.Video] = []
-    private var shownWatching = false
+    private var shown: [Shelf] = []
     private var pictures: [URL: UIImage] = [:]
 
     func templateApplicationScene(_ scene: CPTemplateApplicationScene,
@@ -56,6 +56,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
                     withObservationTracking {
                         _ = YouTubePlayer.shared.upNext
                         _ = YouTubePlayer.shared.upNextIsWatching
+                        _ = YouTubePlayer.shared.queue
                     } onChange: { done.resume() }
                 }
                 guard !Task.isCancelled else { return }
@@ -64,14 +65,32 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         }
     }
 
+    /// One section of the car's list: its header and videos.
+    struct Shelf: Equatable {
+        var header: String
+        var videos: [YouTubePlayer.Video]
+    }
+
+    /// Play Next above Up Next (or "From YouTube", the home feed), together at most `limit` videos.
+    static func shelves(queue: [YouTubePlayer.Video], upNext: [YouTubePlayer.Video], watching: Bool, limit: Int) -> [Shelf] {
+        let chosen = Array(queue.prefix(limit))
+        let ids = Set(chosen.map(\.id))
+        let listed = Array(upNext.filter { !ids.contains($0.id) }.prefix(max(0, limit - chosen.count)))
+        var out: [Shelf] = []
+        if !chosen.isEmpty { out.append(Shelf(header: "Play Next", videos: chosen)) }
+        if !listed.isEmpty { out.append(Shelf(header: watching ? "Up Next" : "From YouTube", videos: listed)) }
+        return out
+    }
+
     private func refresh() {
         let player = YouTubePlayer.shared
-        let videos = Array(player.upNext.prefix(CPListTemplate.maximumItemCount))
-        guard videos != shown || player.upNextIsWatching != shownWatching else { return }
-        shown = videos
-        shownWatching = player.upNextIsWatching
-        let items = videos.map(item)
-        list?.updateSections(items.isEmpty ? [] : [CPListSection(items: items, header: player.upNextIsWatching ? "Up Next" : "From YouTube", sectionIndexTitle: nil)])
+        let shelves = Self.shelves(queue: player.queue.videos, upNext: player.upNext, watching: player.upNextIsWatching,
+                                   limit: CPListTemplate.maximumItemCount)
+        guard shelves != shown else { return }
+        shown = shelves
+        list?.updateSections(shelves.map { shelf in
+            CPListSection(items: shelf.videos.map(item), header: shelf.header, sectionIndexTitle: nil)
+        })
     }
 
     private func item(_ video: YouTubePlayer.Video) -> CPListItem {
@@ -81,6 +100,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         item.handler = { [weak self] _, completion in
             MainActor.assumeIsolated {
                 Self.log.notice("carplay: play \(video.id, privacy: .public)")
+                YouTubePlayer.shared.unqueue(video.id)
                 YouTubePlayer.shared.play(video)
                 self?.showNowPlaying()
             }

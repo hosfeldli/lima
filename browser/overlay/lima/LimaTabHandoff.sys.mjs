@@ -343,6 +343,9 @@ export const LimaTabHandoff = {
         if (browser === win.gBrowser.selectedBrowser) front(); else soon();
       } });
       win.addEventListener("activate", front);
+      // Leaving Lima says so at once (`active` false, a new `at`), so a paired
+      // iPhone's Continue from your Mac knows when you left the page.
+      win.addEventListener("deactivate", () => this.publishLiveSoon(true));
     };
     for (const win of Services.wm.getEnumerator("navigator:browser")) watch(win);
     Services.obs.addObserver(subject => watch(subject), "browser-delayed-startup-finished");

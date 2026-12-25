@@ -23,6 +23,9 @@ import Security
 protocol NoteKeys: Sendable {
     func wrap(_ key: SymmetricKey) throws -> Data
     func unwrap(_ wrapped: Data, reason: String) async throws -> SymmetricKey
+    /// Several notes' keys after one Face ID (the Notebook's locked notes row);
+    /// nil for one that doesn't open.
+    func unwrapAll(_ wrapped: [Data], reason: String) async throws -> [SymmetricKey?]
 }
 
 enum NoteLockError: LocalizedError, Equatable {
@@ -112,9 +115,17 @@ final class DeviceNoteKeys: NoteKeys, @unchecked Sendable {
     }
 
     func unwrap(_ wrapped: Data, reason: String) async throws -> SymmetricKey {
-        let parts = try JSONDecoder().decode(NoteSeal.Wrapped.self, from: wrapped)
-        let peer = try P256.KeyAgreement.PublicKey(x963Representation: parts.ephemeral)
+        guard let key = try await unwrapAll([wrapped], reason: reason).first ?? nil else {
+            throw NoteLockError.unavailable("its key doesn't open here")
+        }
+        return key
+    }
+
+    /// One LAContext, evaluated once and handed to the enclave for every key.
+    func unwrapAll(_ wrapped: [Data], reason: String) async throws -> [SymmetricKey?] {
         let context = LAContext()
+        // The keys leave with this call: the context can't open anything afterwards.
+        defer { context.invalidate() }
         context.localizedCancelTitle = "Keep Locked"
         do {
             // Face ID, or the passcode if Face ID fails or isn't set up.
@@ -124,10 +135,14 @@ final class DeviceNoteKeys: NoteKeys, @unchecked Sendable {
         } catch {
             throw NoteLockError.unavailable(error.localizedDescription)
         }
-        let secret = enclave
-            ? try SecureEnclave.P256.KeyAgreement.PrivateKey(dataRepresentation: handle, authenticationContext: context).sharedSecretFromKeyAgreement(with: peer)
-            : try P256.KeyAgreement.PrivateKey(rawRepresentation: handle).sharedSecretFromKeyAgreement(with: peer)
-        return try NoteSeal.unwrap(parts, secret: secret)
+        let enclaveKey = enclave ? try SecureEnclave.P256.KeyAgreement.PrivateKey(dataRepresentation: handle, authenticationContext: context) : nil
+        let softwareKey = enclave ? nil : try P256.KeyAgreement.PrivateKey(rawRepresentation: handle)
+        return wrapped.map { data in
+            guard let parts = try? JSONDecoder().decode(NoteSeal.Wrapped.self, from: data),
+                  let peer = try? P256.KeyAgreement.PublicKey(x963Representation: parts.ephemeral),
+                  let secret = try? (enclaveKey?.sharedSecretFromKeyAgreement(with: peer) ?? softwareKey?.sharedSecretFromKeyAgreement(with: peer)) else { return nil }
+            return try? NoteSeal.unwrap(parts, secret: secret)
+        }
     }
 }
 
@@ -138,9 +153,24 @@ final class TestNoteKeys: NoteKeys, @unchecked Sendable {
 
     func wrap(_ symmetric: SymmetricKey) throws -> Data { try NoteSeal.wrap(symmetric, for: key.publicKey) }
 
+    /// How many times "Face ID" was asked for.
+    var asked = 0
+
     func unwrap(_ wrapped: Data, reason: String) async throws -> SymmetricKey {
+        asked += 1
         guard allow else { throw NoteLockError.cancelled }
         let parts = try JSONDecoder().decode(NoteSeal.Wrapped.self, from: wrapped)
         return try NoteSeal.unwrap(parts, secret: key.sharedSecretFromKeyAgreement(with: P256.KeyAgreement.PublicKey(x963Representation: parts.ephemeral)))
+    }
+
+    func unwrapAll(_ wrapped: [Data], reason: String) async throws -> [SymmetricKey?] {
+        asked += 1
+        guard allow else { throw NoteLockError.cancelled }
+        return wrapped.map { data in
+            guard let parts = try? JSONDecoder().decode(NoteSeal.Wrapped.self, from: data),
+                  let peer = try? P256.KeyAgreement.PublicKey(x963Representation: parts.ephemeral),
+                  let secret = try? key.sharedSecretFromKeyAgreement(with: peer) else { return nil }
+            return try? NoteSeal.unwrap(parts, secret: secret)
+        }
     }
 }

@@ -6,6 +6,7 @@ import SwiftUI
 struct YouTubeView: View {
     @State private var player = YouTubePlayer.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var showingQueue = false
 
     var body: some View {
         ZStack {
@@ -35,6 +36,25 @@ struct YouTubeView: View {
                     .transition(.opacity)
             }
         }
+        .overlay(alignment: .bottomLeading) {
+            // What you chose with Play Next (touch and hold a video): plays before YouTube's Up Next.
+            if !player.queue.isEmpty {
+                Button { showingQueue = true } label: {
+                    Label("Play Next · \(player.queue.videos.count)", systemImage: "text.line.first.and.arrowtriangle.forward")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(Theme.accent)
+                        .padding(.horizontal, 14)
+                        .frame(height: 44)
+                        .background(.regularMaterial, in: .capsule)
+                        .shadow(color: .black.opacity(0.12), radius: 6, y: 2)
+                }
+                .accessibilityIdentifier("play-next")
+                .padding(16)
+                .transition(.opacity)
+            }
+        }
+        .sheet(isPresented: $showingQueue) { PlayNextSheet() }
+        .animation(.easeInOut(duration: 0.2), value: player.queue.isEmpty)
         .animation(reduceMotion ? .easeInOut(duration: 0.2) : .snappy, value: player.note)
         .animation(.easeInOut(duration: 0.2), value: player.nowPlaying?.playing)
         .task { await player.start() }

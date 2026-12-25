@@ -130,7 +130,7 @@ struct NoteEditorView: View {
                             Button("Lock Note", systemImage: "lock") {
                                 saveTask?.cancel()
                                 save(text)
-                                do { try store.lock(id) } catch { lockError = error.localizedDescription }
+                                do { LockedNotes.shared.adopt(id, key: try store.lock(id)) } catch { lockError = error.localizedDescription }
                                 // Locking closes it: opening again asks for Face ID.
                                 opened = nil
                                 lastSaved = ""
@@ -174,7 +174,9 @@ struct NoteEditorView: View {
         lockError = nil
         Task {
             do {
-                let result = try await store.open(id)
+                // Opened with the others from the Notebook's locked notes row: no second Face ID.
+                let result: NotebookStore.Opened
+                if let key = LockedNotes.shared.key(for: id) { result = try store.open(id, key: key) } else { result = try await store.open(id) }
                 lastSaved = result.markdown
                 text = result.markdown
                 opened = result

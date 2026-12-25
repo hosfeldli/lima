@@ -114,11 +114,19 @@ final class AppRouter {
         case .page: break
         case .note(let id): note = id
         case .recipe(let id): recipe = id
-        case .newNote:
-            quickNote = QuickNote()
-            NotificationCenter.default.post(name: .limaQuickNote, object: nil)
+        case .newNote: newQuickNote()
         }
     }
+
+    /// Opens the quick note sheet over whatever is showing: the Notebook's +,
+    /// a long press on the Notebook tab, a widget's or the control's link.
+    func newQuickNote() {
+        quickNote = QuickNote()
+        NotificationCenter.default.post(name: .limaQuickNote, object: nil)
+    }
+
+    /// The quick note sheet is showing.
+    var showQuickNote: Bool { quickNote != nil }
 }
 
 extension Notification.Name {

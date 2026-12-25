@@ -30,6 +30,19 @@ final class NotebookFlowTests: XCTestCase {
         sleep(1)
         shot(app, "n4-list")
 
+        // Locked notes sit behind one row; one Face ID opens them all.
+        let lockedRow = app.buttons["locked-notes"]
+        XCTAssertTrue(lockedRow.waitForExistence(timeout: 5), "No locked notes row")
+        XCTAssertFalse(app.staticTexts["Dinner party"].exists, "a locked note's title shows only once opened")
+        lockedRow.tap()
+        XCTAssertTrue(app.staticTexts["Dinner party"].firstMatch.waitForExistence(timeout: 20), "The locked notes didn't open")
+        shot(app, "n5-locked-open")
+        app.staticTexts["Dinner party"].firstMatch.tap()
+        XCTAssertTrue(editor.waitForExistence(timeout: 5), "An open locked note asked again")
+        XCTAssertTrue((editor.value as? String ?? "").contains("chocolate chip cookies"))
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        sleep(1)
+
         app.tabBars.buttons["Search"].tap()
         let search = app.textFields["address"]
         search.tap()
@@ -42,6 +55,34 @@ final class NotebookFlowTests: XCTestCase {
             sleep(1)
             shot(app, "s2-teach")
         }
+    }
+
+    /// A quick note from the Notebook's + and from a long press on its tab, with Undo.
+    @MainActor
+    func testQuickNoteFromThePlusAndTheTabsLongPress() throws {
+        let app = XCUIApplication()
+        app.launch()
+        app.tabBars.buttons["Notebook"].tap()
+        app.buttons["quick-note"].tap()
+        let text = app.textViews["quick-note-text"]
+        XCTAssertTrue(text.waitForExistence(timeout: 5))
+        text.typeText("Call the plumber")
+        shot(app, "q1-sheet")
+        app.buttons["quick-note-save"].tap()
+        let undo = app.buttons["toast-undo"]
+        XCTAssertTrue(undo.waitForExistence(timeout: 5), "No toast with Undo")
+        XCTAssertTrue(app.staticTexts["Call the plumber"].waitForExistence(timeout: 5))
+        shot(app, "q2-saved")
+        undo.tap()
+        let gone = NSPredicate(format: "exists == false")
+        expectation(for: gone, evaluatedWith: app.staticTexts["Call the plumber"])
+        waitForExpectations(timeout: 5)
+
+        app.tabBars.buttons["Search"].tap()
+        app.tabBars.buttons["Notebook"].press(forDuration: 1.0)
+        XCTAssertTrue(text.waitForExistence(timeout: 5), "A long press on the Notebook tab didn't open the quick note")
+        shot(app, "q3-long-press")
+        app.buttons["Cancel"].tap()
     }
 
     private func shot(_ app: XCUIApplication, _ name: String) {

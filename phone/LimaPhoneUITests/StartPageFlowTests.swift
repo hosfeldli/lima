@@ -22,7 +22,7 @@ final class StartPageFlowTests: XCTestCase {
         let text = app.textViews["quick-note-text"]
         XCTAssertTrue(text.waitForExistence(timeout: 10), "No quick note")
         text.typeText("Quick note from the widget")
-        app.buttons["quick-note-done"].tap()
+        app.buttons["quick-note-save"].tap()
         XCTAssertTrue(app.navigationBars["Notebook"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Quick note from the widget"].waitForExistence(timeout: 5), "The quick note wasn't kept")
 
