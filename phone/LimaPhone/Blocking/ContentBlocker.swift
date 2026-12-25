@@ -29,6 +29,18 @@ final class ContentBlocker {
         return try? JSONDecoder().decode(Manifest.self, from: data)
     }
 
+    /// Starts looking the lists up (or compiling them) without a page waiting:
+    /// at launch, so the first page you open has them at once.
+    func warm() {
+        guard compiled == nil, loading == nil else { return }
+        loading = Task {
+            let lists = await Self.load()
+            compiled = lists
+            for waiter in waiting.allObjects { lists.forEach(waiter.add) }
+            waiting.removeAllObjects()
+        }
+    }
+
     /// Adds the lists to `controller`. Once compiled, WebKit's store hands them
     /// back at once. The first time after an install or update they take a few
     /// seconds to compile: the page doesn't wait for that, and the lists join its
@@ -36,14 +48,7 @@ final class ContentBlocker {
     func add(to controller: WKUserContentController) async {
         if let compiled { compiled.forEach(controller.add); return }
         waiting.add(controller)
-        if loading == nil {
-            loading = Task {
-                let lists = await Self.load()
-                compiled = lists
-                for waiter in waiting.allObjects { lists.forEach(waiter.add) }
-                waiting.removeAllObjects()
-            }
-        }
+        warm()
         // Lists already in the store come back in a moment; wait that long.
         for _ in 0..<15 where compiled == nil { try? await Task.sleep(for: .milliseconds(50)) }
     }

@@ -37,6 +37,8 @@ final class WidgetPublisher {
         pending?.cancel()
         pending = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(400))
+            // The Notebook read away from the main thread, not here at launch.
+            await NotebookStore.shared.preload()
             guard !Task.isCancelled else { return }
             self?.write()
         }

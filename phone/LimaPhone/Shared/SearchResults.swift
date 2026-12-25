@@ -33,8 +33,13 @@ struct SearchResults: View {
             }
         }
         .task(id: query) { await model.search(text) }
-        // Search opens first, so Lima's modules start as soon as it's on screen.
-        .task { try? await ModuleHost.shared.start() }
+        // Search opens first, so Lima's modules start as soon as it's on screen,
+        // and your notes and recipes are in Search's index before the first letter.
+        .task {
+            try? await ModuleHost.shared.start()
+            await SearchIndex.shared.prime()
+            Speed.mark("search ready")
+        }
         .sheet(isPresented: $teaching) {
             TeachSheet(query: text) { said in
                 taught = said
@@ -236,28 +241,29 @@ final class SearchModel {
         guard force || text != last else { return }
         last = text
         guard !text.isEmpty else { notes = []; recipes = []; pages = []; offerTeach = false; return }
-        try? await Task.sleep(for: .milliseconds(90))
+        // Letters typed close together search once. Your notes and recipes are
+        // already in Search's index, so only the words and the Macs' pages go.
+        try? await Task.sleep(for: .milliseconds(30))
         if Task.isCancelled { return }
-        guard let result = try? await ModuleHost.shared.call("phone-search.js", "rank", [Self.request(text)]) else { return }
+        guard let result = try? await SearchIndex.shared.search(text, tabs: Self.macTabs()) else {
+            // A search that didn't finish is tried again with the next letter.
+            last = ""
+            return
+        }
         if Task.isCancelled { return }
-        notes = (try? result["notes"].decode([Row].self)) ?? []
-        recipes = (try? result["recipes"].decode([Row].self)) ?? []
-        pages = (try? result["pages"].decode([Row].self)) ?? []
-        offerTeach = result["offerTeach"].bool ?? false
+        if notes != result.notes { notes = result.notes }
+        if recipes != result.recipes { recipes = result.recipes }
+        if pages != result.pages { pages = result.pages }
+        if offerTeach != (result.offerTeach ?? false) { offerTeach = result.offerTeach ?? false }
     }
 
-    static func request(_ text: String) -> JSON {
-        let notes = NotebookStore.shared.list.filter { $0.kind == .classic }.map { note -> JSON in
-            ["id": .string(note.id), "title": .string(note.title), "text": .string(note.isLocked ? "" : note.markdown), "modifiedAt": .number(note.modifiedAt)]
-        }
-        // The pages open on your Macs (their tabs states), less the phone's own.
+    /// The pages open on your Macs (their tabs states), less the phone's own.
+    static func macTabs() -> [JSON] {
         let mine = Set(Browser.shared.tabs.compactMap { PhoneTabs.pageKey($0.url) })
-        let tabs = MacPages.pages(PhoneTabs.shared.macs, excluding: mine).map { page -> JSON in
+        return MacPages.pages(PhoneTabs.shared.macs, excluding: mine).map { page -> JSON in
             ["device": .string(page.device), "mac": .string(page.name), "key": .string(page.key), "url": .string(page.url),
              "title": .string(page.title), "used": .number(page.used)]
         }
-        return ["query": .string(text), "notes": .array(notes), "recipes": .array(CookbookStore.shared.newestFirst), "tabs": .array(tabs),
-                "lessons": .array(SearchLessons.shared.lessons), "now": .number(LocalFiles.now())]
     }
 }
 
@@ -267,7 +273,9 @@ final class SearchModel {
 final class SearchLessons {
     static let shared = SearchLessons(file: LocalFiles.root.appendingPathComponent("Search/lessons.json"))
     let file: URL
-    private(set) var lessons: [JSON]
+    private(set) var lessons: [JSON] { didSet { version &+= 1 } }
+    /// Goes up with every new lesson, so Search's index sends them again.
+    private(set) var version = 0
 
     init(file: URL) {
         self.file = file
