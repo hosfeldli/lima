@@ -3,6 +3,7 @@ import SwiftUI
 /// The Cookbook: your recipes by chapter, as Lima's cookbook module files them.
 struct CookbookView: View {
     private let store = CookbookStore.shared
+    @Bindable private var router = AppRouter.shared
     @State private var library = Library()
     @State private var query = ""
     @State private var hits: [String]?
@@ -43,6 +44,12 @@ struct CookbookView: View {
                 }
             }
             .sheet(isPresented: $shopping) { ShoppingListView() }
+            // `lima://recipe/<id>` (the timers widget): that recipe, on top of the list.
+            .onChange(of: router.recipe, initial: true) { _, id in
+                guard let id else { return }
+                router.recipe = nil
+                if store.record(id) != nil { path = NavigationPath([RecipeRoute(id: id)]) }
+            }
             .searchable(text: $query, prompt: "Recipes, ingredients, chapters")
             .task(id: records) {
                 guard let value = try? await ModuleHost.shared.call("phone-cookbook.js", "library", [.array(records)]) else { return }

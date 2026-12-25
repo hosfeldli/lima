@@ -1,9 +1,10 @@
 import SwiftUI
 
-/// Lima's settings on the phone: for now, Sync with your Macs. Pushed from Pages
-/// (its gear); "sync" opens the Sync screen.
+/// Lima's settings on the phone: Sync with your Macs, and which page Lima opens
+/// to. Pushed from Pages (its gear); "sync" opens the Sync screen.
 struct SettingsView: View {
     private let sync = PhoneSync.shared
+    @Bindable private var router = AppRouter.shared
 
     var body: some View {
         List {
@@ -15,6 +16,16 @@ struct SettingsView: View {
                         Label("Sync with Your Macs", systemImage: "arrow.triangle.2.circlepath")
                     }
                 }
+            }
+            SwiftUI.Section {
+                Picker(selection: $router.startPage) {
+                    ForEach(AppSettings.StartPage.allCases) { page in Text(page.title).tag(page) }
+                } label: {
+                    Label("Open Lima To", systemImage: "rectangle.portrait.on.rectangle.portrait")
+                }
+                .accessibilityIdentifier("settings-start-page")
+            } footer: {
+                Text("When Lima starts. Coming back to Lima keeps the page you were on, and a widget opens its own page.")
             }
         }
         .navigationTitle("Settings")

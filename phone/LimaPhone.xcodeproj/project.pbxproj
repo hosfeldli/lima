@@ -8,29 +8,38 @@
 
 /* Begin PBXBuildFile section */
 		A10000000000000000000041 /* LimaRelay in Frameworks */ = {isa = PBXBuildFile; productRef = A10000000000000000000042 /* LimaRelay */; };
+		A1000000000000000000005C /* LimaWidgets.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = A10000000000000000000051 /* LimaWidgets.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		A1000000000000000000005B /* Embed Foundation Extensions */ = {isa = PBXCopyFilesBuildPhase; buildActionMask = 2147483647; dstPath = ""; dstSubfolderSpec = 13; files = (A1000000000000000000005C /* LimaWidgets.appex in Embed Foundation Extensions */, ); name = "Embed Foundation Extensions"; runOnlyForDeploymentPostprocessing = 0; };
+/* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
 		A10000000000000000000001 /* Lima.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Lima.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		A10000000000000000000021 /* LimaPhoneTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = LimaPhoneTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		A10000000000000000000031 /* LimaPhoneUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = LimaPhoneUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		A10000000000000000000051 /* LimaWidgets.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = LimaWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
 		A10000000000000000000002 /* LimaPhone */ = {isa = PBXFileSystemSynchronizedRootGroup; path = LimaPhone; sourceTree = "<group>"; };
 		A10000000000000000000022 /* LimaPhoneTests */ = {isa = PBXFileSystemSynchronizedRootGroup; path = LimaPhoneTests; sourceTree = "<group>"; };
 		A10000000000000000000032 /* LimaPhoneUITests */ = {isa = PBXFileSystemSynchronizedRootGroup; path = LimaPhoneUITests; sourceTree = "<group>"; };
+		A10000000000000000000052 /* LimaCommon */ = {isa = PBXFileSystemSynchronizedRootGroup; path = LimaCommon; sourceTree = "<group>"; };
+		A10000000000000000000053 /* LimaWidgets */ = {isa = PBXFileSystemSynchronizedRootGroup; path = LimaWidgets; sourceTree = "<group>"; };
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
 		A10000000000000000000003 /* Frameworks */ = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (A10000000000000000000041 /* LimaRelay in Frameworks */); runOnlyForDeploymentPostprocessing = 0; };
 		A10000000000000000000023 /* Frameworks */ = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
 		A10000000000000000000033 /* Frameworks */ = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		A10000000000000000000056 /* Frameworks */ = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
-		A10000000000000000000004 = {isa = PBXGroup; children = (A10000000000000000000002 /* LimaPhone */, A10000000000000000000022 /* LimaPhoneTests */, A10000000000000000000032 /* LimaPhoneUITests */, A10000000000000000000005 /* Products */); sourceTree = "<group>"; };
-		A10000000000000000000005 /* Products */ = {isa = PBXGroup; children = (A10000000000000000000001 /* Lima.app */, A10000000000000000000021 /* LimaPhoneTests.xctest */, A10000000000000000000031 /* LimaPhoneUITests.xctest */); name = Products; sourceTree = "<group>"; };
+		A10000000000000000000004 = {isa = PBXGroup; children = (A10000000000000000000002 /* LimaPhone */, A10000000000000000000052 /* LimaCommon */, A10000000000000000000053 /* LimaWidgets */, A10000000000000000000022 /* LimaPhoneTests */, A10000000000000000000032 /* LimaPhoneUITests */, A10000000000000000000005 /* Products */); sourceTree = "<group>"; };
+		A10000000000000000000005 /* Products */ = {isa = PBXGroup; children = (A10000000000000000000001 /* Lima.app */, A10000000000000000000021 /* LimaPhoneTests.xctest */, A10000000000000000000031 /* LimaPhoneUITests.xctest */, A10000000000000000000051 /* LimaWidgets.appex */); name = Products; sourceTree = "<group>"; };
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
@@ -43,10 +52,11 @@
 				A10000000000000000000007 /* Sources */,
 				A10000000000000000000003 /* Frameworks */,
 				A10000000000000000000008 /* Resources */,
+				A1000000000000000000005B /* Embed Foundation Extensions */,
 			);
 			buildRules = ();
-			dependencies = ();
-			fileSystemSynchronizedGroups = (A10000000000000000000002 /* LimaPhone */);
+			dependencies = (A1000000000000000000005D /* PBXTargetDependency */);
+			fileSystemSynchronizedGroups = (A10000000000000000000002 /* LimaPhone */, A10000000000000000000052 /* LimaCommon */);
 			name = LimaPhone;
 			packageProductDependencies = (A10000000000000000000042 /* LimaRelay */);
 			productName = Lima;
@@ -85,15 +95,33 @@
 			productReference = A10000000000000000000031 /* LimaPhoneUITests.xctest */;
 			productType = "com.apple.product-type.bundle.ui-testing";
 		};
+		A10000000000000000000054 /* LimaWidgets */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A10000000000000000000058 /* Build configuration list for PBXNativeTarget "LimaWidgets" */;
+			buildPhases = (
+				A10000000000000000000055 /* Sources */,
+				A10000000000000000000056 /* Frameworks */,
+				A10000000000000000000057 /* Resources */,
+			);
+			buildRules = ();
+			dependencies = ();
+			fileSystemSynchronizedGroups = (A10000000000000000000052 /* LimaCommon */, A10000000000000000000053 /* LimaWidgets */);
+			name = LimaWidgets;
+			productName = LimaWidgets;
+			productReference = A10000000000000000000051 /* LimaWidgets.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
 /* End PBXNativeTarget section */
 /* Begin PBXContainerItemProxy section */
 		A10000000000000000000027 /* PBXContainerItemProxy */ = {isa = PBXContainerItemProxy; containerPortal = A10000000000000000000009 /* Project object */; proxyType = 1; remoteGlobalIDString = A10000000000000000000006; remoteInfo = LimaPhone; };
 		A10000000000000000000037 /* PBXContainerItemProxy */ = {isa = PBXContainerItemProxy; containerPortal = A10000000000000000000009 /* Project object */; proxyType = 1; remoteGlobalIDString = A10000000000000000000006; remoteInfo = LimaPhone; };
+		A1000000000000000000005E /* PBXContainerItemProxy */ = {isa = PBXContainerItemProxy; containerPortal = A10000000000000000000009 /* Project object */; proxyType = 1; remoteGlobalIDString = A10000000000000000000054; remoteInfo = LimaWidgets; };
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXTargetDependency section */
 		A10000000000000000000028 /* PBXTargetDependency */ = {isa = PBXTargetDependency; target = A10000000000000000000006 /* LimaPhone */; targetProxy = A10000000000000000000027 /* PBXContainerItemProxy */; };
 		A10000000000000000000038 /* PBXTargetDependency */ = {isa = PBXTargetDependency; target = A10000000000000000000006 /* LimaPhone */; targetProxy = A10000000000000000000037 /* PBXContainerItemProxy */; };
+		A1000000000000000000005D /* PBXTargetDependency */ = {isa = PBXTargetDependency; target = A10000000000000000000054 /* LimaWidgets */; targetProxy = A1000000000000000000005E /* PBXContainerItemProxy */; };
 /* End PBXTargetDependency section */
 
 /* Begin PBXProject section */
@@ -111,7 +139,7 @@
 			productRefGroup = A10000000000000000000005 /* Products */;
 			projectDirPath = "";
 			projectRoot = "";
-			targets = (A10000000000000000000006 /* LimaPhone */, A10000000000000000000024 /* LimaPhoneTests */, A10000000000000000000034 /* LimaPhoneUITests */);
+			targets = (A10000000000000000000006 /* LimaPhone */, A10000000000000000000024 /* LimaPhoneTests */, A10000000000000000000034 /* LimaPhoneUITests */, A10000000000000000000054 /* LimaWidgets */);
 		};
 /* End PBXProject section */
 
@@ -119,6 +147,7 @@
 		A10000000000000000000008 /* Resources */ = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
 		A10000000000000000000026 /* Resources */ = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
 		A10000000000000000000036 /* Resources */ = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		A10000000000000000000057 /* Resources */ = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXShellScriptBuildPhase section */
@@ -152,6 +181,7 @@
 		A10000000000000000000007 /* Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
 		A10000000000000000000025 /* Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
 		A10000000000000000000035 /* Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		A10000000000000000000055 /* Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
 /* End PBXSourcesBuildPhase section */
 
 /* Begin XCBuildConfiguration section */
@@ -201,7 +231,7 @@
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				INFOPLIST_FILE = "LimaPhone-Info.plist";
-				"CODE_SIGN_ENTITLEMENTS[sdk=iphonesimulator*]" = LimaPhone.entitlements;
+				CODE_SIGN_ENTITLEMENTS = LimaPhone.entitlements;
 				INFOPLIST_KEY_UIBackgroundModes = audio;
 				MARKETING_VERSION = 0.1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = dev.lima.phone;
@@ -227,7 +257,7 @@
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				INFOPLIST_FILE = "LimaPhone-Info.plist";
-				"CODE_SIGN_ENTITLEMENTS[sdk=iphonesimulator*]" = LimaPhone.entitlements;
+				CODE_SIGN_ENTITLEMENTS = LimaPhone.entitlements;
 				INFOPLIST_KEY_UIBackgroundModes = audio;
 				MARKETING_VERSION = 0.1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = dev.lima.phone;
@@ -304,6 +334,50 @@
 			};
 			name = Release;
 		};
+		A10000000000000000000059 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = LimaWidgets.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = 575W282638;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "LimaWidgets-Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = Lima;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.lima.phone.widgets;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		A1000000000000000000005A /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = LimaWidgets.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = 575W282638;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "LimaWidgets-Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = Lima;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.lima.phone.widgets;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCLocalSwiftPackageReference section */
@@ -319,6 +393,7 @@
 		A1000000000000000000000B /* Build configuration list for PBXNativeTarget "LimaPhone" */ = {isa = XCConfigurationList; buildConfigurations = (A1000000000000000000000E /* Debug */, A1000000000000000000000F /* Release */); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
 		A10000000000000000000029 /* Build configuration list for PBXNativeTarget "LimaPhoneTests" */ = {isa = XCConfigurationList; buildConfigurations = (A1000000000000000000002A /* Debug */, A1000000000000000000002B /* Release */); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
 		A10000000000000000000039 /* Build configuration list for PBXNativeTarget "LimaPhoneUITests" */ = {isa = XCConfigurationList; buildConfigurations = (A1000000000000000000003A /* Debug */, A1000000000000000000003B /* Release */); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		A10000000000000000000058 /* Build configuration list for PBXNativeTarget "LimaWidgets" */ = {isa = XCConfigurationList; buildConfigurations = (A10000000000000000000059 /* Debug */, A1000000000000000000005A /* Release */); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
 /* End XCConfigurationList section */
 	};
 	rootObject = A10000000000000000000009 /* Project object */;

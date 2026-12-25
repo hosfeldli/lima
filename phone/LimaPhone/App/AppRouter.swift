@@ -1,0 +1,127 @@
+import Foundation
+import Observation
+
+/// Which page Lima opens on: Search (as it always has), one of the other pages,
+/// or the page you were on. Kept in `settings.json` under Application Support/Lima,
+/// on this phone only (the phone syncs no settings).
+struct AppSettings: Codable, Equatable, Sendable {
+    enum StartPage: String, Codable, CaseIterable, Identifiable, Sendable {
+        case search, youtube, notebook, cookbook, pages, lastUsed
+        var id: String { rawValue }
+
+        var title: String {
+            switch self {
+            case .lastUsed: "Where I Left Off"
+            default: LimaPage(rawValue: rawValue)?.title ?? rawValue
+            }
+        }
+    }
+
+    var startPage: StartPage = .search
+    /// The page on screen last, for "Where I Left Off".
+    var lastPage: LimaPage?
+
+    init(startPage: StartPage = .search, lastPage: LimaPage? = nil) {
+        self.startPage = startPage
+        self.lastPage = lastPage
+    }
+
+    /// Fields this version doesn't know are dropped; a value it doesn't know is Search.
+    init(from decoder: any Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        startPage = (try? values.decode(StartPage.self, forKey: .startPage)) ?? .search
+        lastPage = try? values.decode(LimaPage.self, forKey: .lastPage)
+    }
+
+    /// The page a cold launch opens on. A link (a widget's, the control's) wins.
+    func launchPage(link: LimaLink? = nil) -> LimaPage {
+        if let link { return link.page }
+        switch startPage {
+        case .lastUsed: return lastPage ?? .search
+        default: return LimaPage(rawValue: startPage.rawValue) ?? .search
+        }
+    }
+
+    static func load(from url: URL) -> AppSettings {
+        guard let data = try? Data(contentsOf: url), let settings = try? JSONDecoder().decode(AppSettings.self, from: data) else { return AppSettings() }
+        return settings
+    }
+
+    func save(to url: URL) {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        if let data = try? encoder.encode(self) { try? LocalFiles.write(data, to: url) }
+    }
+}
+
+/// Where the app is: the page on screen, chosen once at launch from your setting,
+/// then moved by you and by `lima://` links.
+///
+/// The Notebook and the Cookbook watch `note` and `recipe` and open what they name,
+/// then clear it. A quick note (`lima://note/new`) sets `quickNote`, which RootView
+/// presents as a sheet over the Notebook (`QuickNoteSheet`), and posts
+/// `.limaQuickNote`, so a Notebook screen can take it over instead.
+@Observable
+@MainActor
+final class AppRouter {
+    static let shared = AppRouter(file: LocalFiles.root.appendingPathComponent("settings.json"))
+
+    struct QuickNote: Identifiable, Equatable { let id = UUID() }
+
+    var page: LimaPage {
+        didSet { remember(page) }
+    }
+    private(set) var settings: AppSettings
+    var note: String?
+    var recipe: String?
+    var quickNote: QuickNote?
+    @ObservationIgnored private let file: URL
+
+    init(file: URL) {
+        self.file = file
+        let settings = AppSettings.load(from: file)
+        self.settings = settings
+        self.page = settings.launchPage()
+    }
+
+    var startPage: AppSettings.StartPage {
+        get { settings.startPage }
+        set {
+            settings.startPage = newValue
+            settings.lastPage = page
+            settings.save(to: file)
+        }
+    }
+
+    private func remember(_ page: LimaPage) {
+        guard settings.lastPage != page else { return }
+        settings.lastPage = page
+        // Only "Where I Left Off" needs it, so only then is it written each time.
+        if settings.startPage == .lastUsed { settings.save(to: file) }
+    }
+
+    /// Opens a link; false if it isn't one of Lima's.
+    @discardableResult
+    func open(_ url: URL) -> Bool {
+        guard let link = LimaLink(url: url) else { return false }
+        open(link)
+        return true
+    }
+
+    func open(_ link: LimaLink) {
+        page = link.page
+        switch link {
+        case .page: break
+        case .note(let id): note = id
+        case .recipe(let id): recipe = id
+        case .newNote:
+            quickNote = QuickNote()
+            NotificationCenter.default.post(name: .limaQuickNote, object: nil)
+        }
+    }
+}
+
+extension Notification.Name {
+    /// `lima://note/new`: a quick note was asked for (AppRouter.quickNote is set).
+    static let limaQuickNote = Notification.Name("LimaQuickNote")
+}

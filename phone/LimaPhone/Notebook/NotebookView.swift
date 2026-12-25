@@ -3,6 +3,7 @@ import SwiftUI
 /// The Notebook: it opens to the list of notes.
 struct NotebookView: View {
     private let store = NotebookStore.shared
+    @Bindable private var router = AppRouter.shared
     @State private var path: [NoteRoute] = []
     @State private var query = ""
 
@@ -42,6 +43,12 @@ struct NotebookView: View {
             .navigationTitle("Notebook")
             .navigationDestination(for: NoteRoute.self) { route in
                 NoteEditorView(id: route.id, isNew: route.isNew)
+            }
+            // `lima://note/<id>` (the Recent Notes widget): that note, on top of the list.
+            .onChange(of: router.note, initial: true) { _, id in
+                guard let id else { return }
+                router.note = nil
+                if store.note(id) != nil { path = [NoteRoute(id: id)] }
             }
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {

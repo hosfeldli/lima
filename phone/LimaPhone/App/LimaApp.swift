@@ -6,6 +6,22 @@ import SwiftUI
 struct LimaApp: App {
     @Environment(\.scenePhase) private var phase
 
+    init() {
+        // The widgets' snapshot follows the Notebook and the timers.
+        NotebookStore.shared.onWrite = { WidgetPublisher.shared.update() }
+        CookTimers.shared.onSettle = { WidgetPublisher.shared.update() }
+        // A timer's alarm or Live Activity (CookTimerIntent), run in the app: done
+        // to the timer now, and synced, unless the phone is locked.
+        TimerInbox.handler = { action, sid, at in
+            guard UIApplication.shared.isProtectedDataAvailable else { return false }
+            let timers = CookTimers.shared
+            timers.applyLeftActions()
+            timers.apply(action, to: sid, at: at)
+            await timers.publish()
+            return true
+        }
+    }
+
     var body: some Scene {
         WindowGroup {
             RootView()
@@ -20,6 +36,9 @@ struct LimaApp: App {
             switch now {
             case .active:
                 timers.load()
+                timers.applyLeftActions()
+                timers.watchAlarms(true)
+                WidgetPublisher.shared.update()
                 Task {
                     await records.syncNow()
                     await notebook.pull()
@@ -31,6 +50,7 @@ struct LimaApp: App {
                 if tabs.browser == nil { tabs.attach(Browser.shared) } else { Task { await tabs.everything() } }
             case .background:
                 PhoneSync.shared.stopListening()
+                timers.watchAlarms(false)
             default:
                 break
             }
@@ -38,42 +58,23 @@ struct LimaApp: App {
     }
 }
 
-enum Section: String, CaseIterable, Identifiable {
-    case search, youtube, notebook, cookbook, pages
-    var id: String { rawValue }
-
-    var title: String {
-        switch self {
-        case .search: "Search"
-        case .youtube: "YouTube"
-        case .notebook: "Notebook"
-        case .cookbook: "Cookbook"
-        case .pages: "Pages"
-        }
-    }
-
-    var symbol: String {
-        switch self {
-        case .search: "magnifyingglass"
-        case .youtube: "play.rectangle"
-        case .notebook: "note.text"
-        case .cookbook: "frying.pan"
-        case .pages: "macbook.and.iphone"
-        }
-    }
-}
+/// The tab bar's pages (LimaPage, shared with the widgets).
+typealias Section = LimaPage
 
 struct RootView: View {
-    @SceneStorage("section") private var section: Section = .search
+    @Bindable private var router = AppRouter.shared
 
     var body: some View {
-        TabView(selection: $section) {
+        TabView(selection: $router.page) {
             ForEach(Section.allCases) { item in
                 Tab(item.title, systemImage: item.symbol, value: item) {
                     screen(for: item)
                 }
             }
         }
+        // A widget's or the control's link: it wins over the page Lima opened on.
+        .onOpenURL { url in router.open(url) }
+        .sheet(item: $router.quickNote) { _ in QuickNoteSheet() }
     }
 
     @ViewBuilder

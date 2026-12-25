@@ -2,8 +2,13 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<!-- CarPlay as an audio app (CarPlaySceneDelegate). Apple grants it per team. -->
+	<!-- CarPlay as an audio app (CarPlaySceneDelegate). Apple granted it to the team on Dec 25, 2026. -->
 	<key>com.apple.developer.carplay-audio</key>
 	<true/>
+	<!-- The widget snapshot and the timer actions the widgets and alarms leave (docs/architecture/phone.md, Widgets). -->
+	<key>com.apple.security.application-groups</key>
+	<array>
+		<string>group.dev.lima.phone</string>
+	</array>
 </dict>
 </plist>

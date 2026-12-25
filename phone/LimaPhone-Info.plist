@@ -22,5 +22,22 @@
 			</array>
 		</dict>
 	</dict>
+	<!-- lima:// links from the widgets and the Control Center control (LimaLink). -->
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>dev.lima.phone</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>lima</string>
+			</array>
+		</dict>
+	</array>
+	<!-- Recipe timers ring as alarms on iOS 26 and later (TimerAlarms). -->
+	<key>NSAlarmKitUsageDescription</key>
+	<string>Lima rings your recipe timers as alarms, even in silent mode.</string>
+	<key>NSSupportsLiveActivities</key>
+	<true/>
 </dict>
 </plist>

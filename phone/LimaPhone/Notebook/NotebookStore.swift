@@ -32,6 +32,8 @@ final class NotebookStore {
     /// An open editor's unsaved text, saved now: before another device's
     /// edits merge into its note, so the two merge instead of one undoing the other.
     @ObservationIgnored var flushers: [String: @MainActor () -> Void] = [:]
+    /// Told after any note is written (the widgets' snapshot, WidgetPublisher).
+    @ObservationIgnored var onWrite: (@MainActor () -> Void)?
 
     func flush(_ id: String) { flushers[id]?() }
 
@@ -73,6 +75,7 @@ final class NotebookStore {
         encoder.outputFormatting = [.sortedKeys]
         try LocalFiles.write(try encoder.encode(note), to: noteFile(note.id))
         notes[note.id] = note
+        onWrite?()
     }
 
     // MARK: Notes
