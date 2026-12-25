@@ -204,6 +204,25 @@ The `LimaWidgets` extension (`phone/LimaWidgets/`, embedded in the app as `LimaW
 
 `timer-actions.json` (above) is the only other file there. Nothing in the App Group is sent anywhere, and no Keychain item is made.
 
+## Speed
+
+Search keeps an index of your notes, recipes and Teach Search lessons inside the module host (`Shared/SearchIndex.swift`, `phone-search.js` `update`). Search used to send every note's text and every Cookbook record across on every keystroke, and phone-search.js broke every note into words again each time. Now each note is broken into words once, when it changes, and a keystroke sends only the query and the Macs' pages (one round trip, its rows decoded straight from the answer). The stores' `version`s say when anything changed, and then only the changed notes and recipes, the removed ids and the new order go across, under a `generation`. If WebKit ends the module host's page, the index says it's `stale` and the phone sends the whole index again. `search` gives exactly what `rank` gives for the same notes, recipes and lessons, and `SearchSpeedTests` checks that on every keystroke. The Cookbook's own search (`cookbook`) is `phone-cookbook.js` `search` over the same index. Search sends its index as soon as it comes on screen (`prime`), so the first letter doesn't wait for it, and letters typed within 30 ms of each other search once (90 ms before).
+
+At launch the Notebook and the Cookbook are read off the main thread (`preload`), before sync and the widgets' snapshot need them. Anything that needs them sooner still reads them at once. The sorted note list and recipe list are kept until something changes, so a view asking for them no longer sorts each time. The Notebook's own search keeps each note's lower-case text until the note changes. The ad and tracker lists are looked up (or compiled) a second after launch, so the first page you open doesn't wait for them.
+
+Numbers from the Simulator on the 8 GB development Mac (debug build, iPhone 18 Pro on iOS 27.2, 1,000 notes of about 220 words and 300 recipes, typing "chicken garlic" one letter at a time):
+
+| | Before | After |
+|---|---|---|
+| A keystroke's search (Swift and JavaScript, rows decoded) | median 62–86 ms, worst 155–268 ms | median 3 ms alone, 13–17 ms with every other test running; worst 10–29 ms |
+| Wait before searching | 90 ms | 30 ms |
+| Reading the Notebook and Cookbook at launch | 215–265 ms on the main thread | none on the main thread (190–500 ms off it) |
+| Sending the whole index once | n/a | 65–77 ms, as Search appears |
+
+The development Mac is shared, so the launch numbers vary with its load. With a load average under 5, the first screen came 800–920 ms after the process started, both before and after these changes (the reading moved came later than that), and Lima's modules were ready at 1.5–2.2 s. The largest piece of main-thread work left at launch is making the module host's `WKWebView`, the first web view in the process, just after the first screen. The main thread stalled for 280–460 ms there with a quiet Mac, and the web view alone took 0.6–1 s with a busy one.
+
+To measure on a device or the Simulator, launch a debug build with `-LimaSpeed YES` (`xcrun simctl launch <device> dev.lima.phone -LimaSpeed YES`), then read `LimaSpeed` lines from the `dev.lima.phone` `speed` log (`xcrun simctl spawn <device> log show --predicate 'category == "speed"'`). They give milestones (`app init`, `first screen`, `modules ready`, `search ready`) in milliseconds since the process started, and any main-thread stall over 50 ms in the first ten seconds (`App/Speed.swift`). A release build logs nothing. `LimaPhoneTests/SearchSpeedTests` prints both ways' keystroke times (`LimaSpeed everything …`, `LimaSpeed index …`) and fails when the index's median passes 40 ms.
+
 ## Building
 
 - `make phone` builds for the simulator.
