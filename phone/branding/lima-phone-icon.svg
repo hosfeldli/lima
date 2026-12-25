@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- Lima for iPhone: browser/branding/lima-app-icon.svg's graphite body and "l."
+       full bleed, as iOS wants (it rounds the corners itself, and the icon must be
+       opaque). The marks are scaled by 1024/824 about the centre to keep their size
+       in the body. Rendered to LimaPhone/Assets.xcassets/AppIcon.appiconset by
+       phone/scripts/app_icon.sh. -->
+  <defs>
+    <linearGradient id="ground" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3c3f45"/>
+      <stop offset="1" stop-color="#1c1e22"/>
+    </linearGradient>
+    <linearGradient id="rim" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fff" stop-opacity=".24"/>
+      <stop offset=".45" stop-color="#fff" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="stroke" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fff"/>
+      <stop offset="1" stop-color="#e2e4e8"/>
+    </linearGradient>
+    <linearGradient id="rind" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#b9d06a"/>
+      <stop offset="1" stop-color="#86a23a"/>
+    </linearGradient>
+    <radialGradient id="flesh" cx=".5" cy=".42" r=".6">
+      <stop offset="0" stop-color="#e2eea6"/>
+      <stop offset="1" stop-color="#b3cb5e"/>
+    </radialGradient>
+    <filter id="drop" x="-15%" y="-15%" width="130%" height="135%"><feGaussianBlur stdDeviation="16"/></filter>
+    <filter id="lift" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="12"/></filter>
+  </defs>
+  <rect width="1024" height="1024" fill="url(#ground)"/>
+  <g transform="translate(512 512) scale(1.24272) translate(-512 -512)">
+  <g fill="#000" opacity=".38" filter="url(#lift)" transform="translate(0 12)"><rect x="306" y="284" width="118" height="456" rx="59"/><circle cx="598" cy="622" r="118"/></g>
+  <rect x="306" y="284" width="118" height="456" rx="59" fill="url(#stroke)"/>
+    <g>
+      <circle cx="598" cy="622" r="118" fill="url(#rind)"/>
+      <circle cx="598" cy="622" r="101.5" fill="#f1f5dc"/>
+      <circle cx="598" cy="622" r="89.7" fill="url(#flesh)"/>
+      <path d="M598.0 622.0 L685.2 658.1 M598.0 622.0 L634.1 709.2 M598.0 622.0 L561.9 709.2 M598.0 622.0 L510.8 658.1 M598.0 622.0 L510.8 585.9 M598.0 622.0 L561.9 534.8 M598.0 622.0 L634.1 534.8 M598.0 622.0 L685.2 585.9" stroke="#f1f5dc" stroke-width="10.0" stroke-linecap="round" fill="none"/>
+      <circle cx="598" cy="622" r="14.2" fill="#f1f5dc"/>
+    </g>
+  </g>
+</svg>

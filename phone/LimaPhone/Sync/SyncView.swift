@@ -73,6 +73,11 @@ struct SyncView: View {
                     .autocorrectionDisabled()
                     .focused($focused)
                     .submitLabel(.go)
+                    #if DEBUG
+                    // `-LimaSyncCode <code>` fills the field on a test device that
+                    // nothing can type into; Pair is still a real tap.
+                    .onAppear { if typed.isEmpty, let code = UserDefaults.standard.string(forKey: "LimaSyncCode") { typed = code } }
+                    #endif
                     .onSubmit(pair)
                     .accessibilityIdentifier("sync-code")
                     .accessibilityLabel("Sync code from your Mac")

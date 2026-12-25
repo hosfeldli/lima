@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help bootstrap native test browser browser-source source-prepare run lint release-check release-rehearsal visual visual-update ui-test recipe-sites mini-fullscreen phone phone-run phone-test phone-sync-test phone-tabs-test clean
+.PHONY: help bootstrap native test browser browser-source source-prepare run lint release-check release-rehearsal visual visual-update ui-test recipe-sites mini-fullscreen phone phone-run phone-test phone-sync-test phone-tabs-test phone-testflight clean
 
 help:
 	@echo "make bootstrap  init submodules (Zen pinned in browser/lima.lock.json)"
@@ -15,6 +15,7 @@ help:
 	@echo "make visual     compare Lima's screens (light and dark) with the saved images; visual-update saves new ones"
 	@echo "make release-rehearsal  signed local release build + updater integration tests (no upload)"
 	@echo "make phone      build Lima for iPhone for the simulator; phone-run opens it in Simulator"
+	@echo "make phone-testflight  archive Lima for iPhone and upload it to TestFlight (internal testers)"
 	@echo "Releases: browser/scripts/release/release.sh help, docs/RELEASING.md"
 
 bootstrap:
@@ -225,6 +226,20 @@ phone-sync-test:
 # `make browser`), both ways and live, through a local relay, in the visible Simulator.
 phone-tabs-test:
 	python3 browser/tests/phone_tabs.py build/Lima.app '$(PHONE_SIM)'
+
+# Archives Lima for iPhone (Release) and uploads it to App Store Connect for
+# TestFlight's internal testers; the build number is the upload time. Signing is
+# automatic, with the Xcode account's cloud-managed distribution certificate.
+PHONE_BUILD ?= $(shell date -u +%Y%m%d%H%M)
+phone-testflight:
+	phone/scripts/app_icon.sh
+	rm -rf build/phone-archive
+	xcodebuild -project phone/LimaPhone.xcodeproj -scheme LimaPhone -configuration Release \
+	  -destination 'generic/platform=iOS' -archivePath build/phone-archive/Lima.xcarchive \
+	  -allowProvisioningUpdates CURRENT_PROJECT_VERSION=$(PHONE_BUILD) archive
+	xcodebuild -exportArchive -archivePath build/phone-archive/Lima.xcarchive \
+	  -exportOptionsPlist phone/TestFlight.plist -exportPath build/phone-archive/export \
+	  -allowProvisioningUpdates
 
 # Opens the Simulator app on screen, so you can watch and use it.
 phone-run: phone
