@@ -21,6 +21,7 @@ final class StartPageFlowTests: XCTestCase {
         app.open(URL(string: "lima://note/new")!)
         let text = app.textViews["quick-note-text"]
         XCTAssertTrue(text.waitForExistence(timeout: 10), "No quick note")
+        text.tap()  // On a real iPhone the sheet may not have the keyboard yet.
         text.typeText("Quick note from the widget")
         app.buttons["quick-note-save"].tap()
         XCTAssertTrue(app.navigationBars["Notebook"].waitForExistence(timeout: 5))

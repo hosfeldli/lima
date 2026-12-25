@@ -66,6 +66,7 @@ final class NotebookFlowTests: XCTestCase {
         app.buttons["quick-note"].tap()
         let text = app.textViews["quick-note-text"]
         XCTAssertTrue(text.waitForExistence(timeout: 5))
+        text.tap()  // On a real iPhone the sheet may not have the keyboard yet.
         text.typeText("Call the plumber")
         shot(app, "q1-sheet")
         app.buttons["quick-note-save"].tap()

@@ -22,10 +22,12 @@ final class RecipeFlowTests: XCTestCase {
         XCTAssertTrue(recipe.waitForExistence(timeout: 40), "Lima found no recipe on \(Self.page)")
         shot(app, "1-page-with-recipe-button")
         recipe.tap()
+        let page = app.webViews["recipe-page"]
+        // On a real iPhone the first tap may only put the address field's keyboard away.
+        if !page.waitForExistence(timeout: 5), recipe.exists { recipe.tap() }
 
         // The Mac's recipe page: its method's Cook along (or Back to cooking, when a
         // run from an earlier test is still going) and its servings.
-        let page = app.webViews["recipe-page"]
         XCTAssertTrue(page.waitForExistence(timeout: 15))
         let cook = page.buttons.matching(NSPredicate(format: "label IN {'Cook along', 'Back to cooking'}")).firstMatch
         XCTAssertTrue(cook.waitForExistence(timeout: 20), "the Mac's recipe page didn't draw:\n\(app.debugDescription)")
