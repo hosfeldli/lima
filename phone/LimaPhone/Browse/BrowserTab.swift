@@ -19,7 +19,7 @@ final class BrowserTab: NSObject, Identifiable {
     var snapshot: UIImage?
     /// The title a page had before it loaded here (a restored page, or one a Mac opened).
     @ObservationIgnored private var givenTitle = ""
-    /// When this page was last in front (milliseconds), for your Macs.
+    /// When this page was last in front (milliseconds), for your Macs and Clean Up.
     @ObservationIgnored private(set) var lastUsed = 0.0
 
     /// Opens a link in a new page; set by `Browser`.
@@ -29,10 +29,18 @@ final class BrowserTab: NSObject, Identifiable {
     @ObservationIgnored private var observations: [NSKeyValueObservation] = []
     @ObservationIgnored private var creating = false
 
-    init(url: URL?, title: String = "") {
+    /// `used`: when it was last in front; a new page counts from now.
+    init(url: URL?, title: String = "", used: Double? = nil) {
         self.url = url
         givenTitle = title
+        lastUsed = used ?? (Date().timeIntervalSince1970 * 1000).rounded()
         super.init()
+    }
+
+    /// The page is using the camera or microphone (a call): Clean Up leaves it.
+    var inCall: Bool {
+        guard let webView else { return false }
+        return webView.cameraCaptureState != .none || webView.microphoneCaptureState != .none
     }
 
     /// A page WebKit opened for a link (target=_blank, window.open).
@@ -159,6 +167,9 @@ extension BrowserTab: WKUIDelegate {
 
     func webView(_ webView: WKWebView, contextMenuConfigurationFor elementInfo: WKContextMenuElementInfo) async -> UIContextMenuConfiguration? {
         guard let link = elementInfo.linkURL else { return nil }
+        // Send to your Mac: it opens there in the iPhone container (PhoneTabs.send).
+        let tabs = PhoneTabs.shared
+        let send = tabs.canSend && PhoneTabs.syncable(link.absoluteString) ? tabs.sendTitle : nil
         return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { [weak self, weak webView] _ in
             UIMenu(children: [
                 UIAction(title: "Open", image: UIImage(systemName: "safari")) { _ in
@@ -167,6 +178,9 @@ extension BrowserTab: WKUIDelegate {
                 UIAction(title: "Open in New Page", image: UIImage(systemName: "plus.square.on.square")) { _ in
                     _ = self?.openInNewTab?(URLRequest(url: link), nil)
                 },
+            ] + (send.map { title in [UIAction(title: title, image: UIImage(systemName: "laptopcomputer")) { _ in
+                tabs.send(link, title: "")
+            }] } ?? []) + [
                 UIAction(title: "Copy Link", image: UIImage(systemName: "doc.on.doc")) { _ in
                     UIPasteboard.general.url = link
                 },

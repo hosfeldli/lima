@@ -1,12 +1,17 @@
 import Observation
 import SwiftUI
 
-/// Your own things that match a search: notes, recipes, pages on your Macs and YouTube.
-/// Shown above the web results in Search and browse. Ranking is Lima's own
-/// search-ranking, and Teach Search (search-teach) is learned on this phone only.
+/// Your own things that match a search: notes, recipes and pages open on your
+/// Macs, grouped like ⌘K on the Mac and shown above the web results in Search
+/// and browse. Only what's already on the phone is searched; nothing is sent.
+/// Ranking is Lima's own search-ranking, and Teach Search (search-teach) is
+/// learned on this phone only. With nothing typed, it offers Continue from
+/// your Mac: the page a Mac had in front in the last few minutes.
 struct SearchResults: View {
     let query: String
     var open: (URL) -> Void
+    /// Continue from your Mac was tapped (PhoneTabs opens the page itself).
+    var continued: () -> Void = {}
 
     @State private var model = SearchModel()
     @State private var teaching = false
@@ -16,10 +21,13 @@ struct SearchResults: View {
         let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
         Group {
             if text.isEmpty {
-                ContentUnavailableView(
-                    "Search the web and your own things",
-                    systemImage: "magnifyingglass",
-                    description: Text("Notes, recipes, pages on your Macs and YouTube, together with the web."))
+                VStack(spacing: 0) {
+                    ContinueCardView(continued: continued)
+                    ContentUnavailableView(
+                        "Search the web and your own things",
+                        systemImage: "magnifyingglass",
+                        description: Text("Notes, recipes and pages on your Macs, together with the web."))
+                }
             } else {
                 results(text)
             }
@@ -61,8 +69,18 @@ struct SearchResults: View {
                     }
                 }
             }
-            // TODO(sync): "Pages on your Macs" goes here: tabs in your linked containers,
-            // ranked with the rest through search-ranking (kind "tab"), once the phone pairs.
+            if !model.pages.isEmpty {
+                SwiftUI.Section("On your Macs") {
+                    ForEach(model.pages) { row in
+                        Button {
+                            if let url = row.url.flatMap(URL.init(string:)) { open(url) }
+                        } label: {
+                            ResultLabel(row: row, symbol: "laptopcomputer",
+                                        detail: [row.mac ?? "", MacPages.site(row.url ?? "")].filter { !$0.isEmpty }.joined(separator: " · "))
+                        }
+                    }
+                }
+            }
             // TODO(youtube): "YouTube" goes here: videos matching the search, from the
             // YouTube section's own search, once it offers one.
             SwiftUI.Section {
@@ -83,7 +101,7 @@ struct SearchResults: View {
             }
         }
         .listStyle(.insetGrouped)
-        .animation(.default, value: model.notes.map(\.id) + model.recipes.map(\.id))
+        .animation(.default, value: model.notes.map(\.id) + model.recipes.map(\.id) + model.pages.map(\.id))
     }
 
     @ViewBuilder
@@ -103,6 +121,65 @@ struct SearchResults: View {
         var parts = URLComponents(string: "https://www.google.com/search")!
         parts.queryItems = [URLQueryItem(name: "q", value: text)]
         return parts.url
+    }
+}
+
+/// Continue from your Mac: one card, the page a Mac had in front in the last
+/// few minutes, with the Mac's name and the page's title and site. Tap to keep
+/// reading here; the cross hides it.
+struct ContinueCardView: View {
+    var continued: () -> Void = {}
+    @State private var tabs = PhoneTabs.shared
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        ZStack {
+            if let card = tabs.continueCard {
+                HStack(alignment: .top, spacing: 12) {
+                    Button {
+                        tabs.continueReading(card)
+                        continued()
+                    } label: {
+                        HStack(alignment: .top, spacing: 12) {
+                            Image(systemName: "laptopcomputer").font(.title3).foregroundStyle(.secondary).frame(width: 28, height: 28)
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(when(card)).font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                                Text(card.title).font(.headline).foregroundStyle(.primary).lineLimit(2).multilineTextAlignment(.leading)
+                                Text(card.site).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                            }
+                            Spacer(minLength: 0)
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityHint("Opens it here")
+                    .accessibilityIdentifier("continue-card")
+                    Button("Hide", systemImage: "xmark") { tabs.dismissContinue(card) }
+                        .labelStyle(.iconOnly)
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 30, height: 30)
+                        .background(.quaternary, in: .circle)
+                        .accessibilityLabel("Hide \(card.title)")
+                }
+                .padding(14)
+                .background(Color(uiColor: .secondarySystemBackground), in: .rect(cornerRadius: 18))
+                .padding(.horizontal, 14)
+                .padding(.top, 8)
+                .id(card.id)
+                .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
+            }
+        }
+        .animation(reduceMotion ? .easeInOut(duration: 0.2) : .snappy(duration: 0.3), value: tabs.continueCard?.id)
+        // Fresh as Search comes on screen.
+        .task { await tabs.refreshOthers() }
+    }
+
+    private func when(_ card: MacPages.Card) -> String {
+        if card.now { return "On \(card.name) now" }
+        let minutes = Int((LocalFiles.now() - card.at) / 60_000)
+        return minutes < 1 ? "From \(card.name) · just now" : "From \(card.name) · \(minutes) min ago"
     }
 }
 
@@ -142,10 +219,14 @@ final class SearchModel {
         var sunk: Bool
         var taught: Bool
         var teachable: Bool
+        /// A Mac's page: its address and the Mac's name.
+        var url: String?
+        var mac: String?
     }
 
     private(set) var notes: [Row] = []
     private(set) var recipes: [Row] = []
+    private(set) var pages: [Row] = []
     private(set) var offerTeach = false
     @ObservationIgnored private var last = ""
 
@@ -154,13 +235,14 @@ final class SearchModel {
     func search(_ text: String, force: Bool = false) async {
         guard force || text != last else { return }
         last = text
-        guard !text.isEmpty else { notes = []; recipes = []; offerTeach = false; return }
+        guard !text.isEmpty else { notes = []; recipes = []; pages = []; offerTeach = false; return }
         try? await Task.sleep(for: .milliseconds(90))
         if Task.isCancelled { return }
         guard let result = try? await ModuleHost.shared.call("phone-search.js", "rank", [Self.request(text)]) else { return }
         if Task.isCancelled { return }
         notes = (try? result["notes"].decode([Row].self)) ?? []
         recipes = (try? result["recipes"].decode([Row].self)) ?? []
+        pages = (try? result["pages"].decode([Row].self)) ?? []
         offerTeach = result["offerTeach"].bool ?? false
     }
 
@@ -168,7 +250,13 @@ final class SearchModel {
         let notes = NotebookStore.shared.list.filter { $0.kind == .classic }.map { note -> JSON in
             ["id": .string(note.id), "title": .string(note.title), "text": .string(note.isLocked ? "" : note.markdown), "modifiedAt": .number(note.modifiedAt)]
         }
-        return ["query": .string(text), "notes": .array(notes), "recipes": .array(CookbookStore.shared.newestFirst),
+        // The pages open on your Macs (their tabs states), less the phone's own.
+        let mine = Set(Browser.shared.tabs.compactMap { PhoneTabs.pageKey($0.url) })
+        let tabs = MacPages.pages(PhoneTabs.shared.macs, excluding: mine).map { page -> JSON in
+            ["device": .string(page.device), "mac": .string(page.name), "key": .string(page.key), "url": .string(page.url),
+             "title": .string(page.title), "used": .number(page.used)]
+        }
+        return ["query": .string(text), "notes": .array(notes), "recipes": .array(CookbookStore.shared.newestFirst), "tabs": .array(tabs),
                 "lessons": .array(SearchLessons.shared.lessons), "now": .number(LocalFiles.now())]
     }
 }

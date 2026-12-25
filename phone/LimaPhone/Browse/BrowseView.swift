@@ -26,7 +26,7 @@ struct BrowseView: View {
                         .overlay(alignment: .top) { HeldBar(tab: tab) }
                 }
                 if !tab.hasPage || editing {
-                    SearchResults(query: editing ? text : "") { open($0) }
+                    SearchResults(query: editing ? text : "", open: { open($0) }, continued: { editing = false })
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .background(Color(uiColor: .systemBackground))
                         .transition(.opacity)
@@ -310,6 +310,7 @@ private struct BrowseToolbar: View {
                     Button("Find in Page", systemImage: "doc.text.magnifyingglass") { tab.findInPage() }
                     if let url = tab.url {
                         Button("Copy Link", systemImage: "link") { UIPasteboard.general.url = url }
+                        SendToMacButton(tab: tab, url: url)
                     }
                     Button(tab.isLoading ? "Stop" : "Reload", systemImage: tab.isLoading ? "xmark" : "arrow.clockwise") {
                         tab.reloadOrStop()
@@ -411,7 +412,25 @@ private struct TabSwitcher: View {
             }
         }
         .buttonStyle(.plain)
+        .contextMenu {
+            if let url = tab.url { SendToMacButton(tab: tab, url: url) }
+            Button("Close Page", systemImage: "xmark", role: .destructive) { browser.close(tab) }
+        }
         .accessibilityLabel(tab.hasPage ? tab.displayTitle : "Search")
         .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+}
+
+/// "Send to <your Mac>": the page opens there in the iPhone container, and
+/// closes here (PhoneTabs.send). Only while the phone shows its pages on your Macs.
+struct SendToMacButton: View {
+    let tab: BrowserTab
+    let url: URL
+    private var tabs: PhoneTabs { .shared }
+
+    var body: some View {
+        if tabs.canSend, PhoneTabs.syncable(url.absoluteString) {
+            Button(tabs.sendTitle, systemImage: "laptopcomputer") { tabs.send(url, title: tab.syncTitle, closing: tab) }
+        }
     }
 }

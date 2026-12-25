@@ -89,7 +89,7 @@ While a Lima window is open and the Macs are paired, the runtime holds one `GET 
 
 **Sign-ins (item 35)** are the most sensitive thing Lima moves: anyone who can pair a Mac gets them. So they're off by default, need their own confirmed switch, travel only for linked containers you chose (never outside a container, the vault or private windows), and stay sealed end to end like everything else. Turning sharing off on one Mac deletes nothing on the others (publishing is scoped to channels the Mac still links).
 
-**Tabs in use (item 36)** tell your other Macs which pages are open and which is in front, sealed. The setting "Show tabs in use on your other Macs" turns it off on a Mac, which then sends an empty list.
+**Tabs in use (item 36)** tell your other Macs which pages are open and which is in front, sealed. The setting "Show tabs in use on your other Macs" turns it off on a Mac, which then sends an empty list. A Mac also publishes when a Lima window stops being the active one, so `active` turns false with a fresh `at` the moment you leave Lima there; a paired iPhone's Continue from your Mac counts its ten minutes from then (`phone.md`).
 
 ## Tabs in use: view only, followed live, and Take Over
 

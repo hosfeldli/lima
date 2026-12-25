@@ -1,5 +1,6 @@
-// Search on the phone: your notes and recipes ranked by Lima's search-ranking,
-// with Teach Search (search-teach) learned on this phone only.
+// Search on the phone: your notes, recipes and the pages open on your Macs,
+// ranked by Lima's search-ranking (each group as ⌘K ranks it on the Mac), with
+// Teach Search (search-teach) learned on this phone only.
 import { searchRecipes } from "./shared/cookbook.sys.mjs";
 import { rankLocal } from "./shared/search-ranking.sys.mjs";
 import { lessonFor, offerTeach, pinFor, sinkRows, sunkFor, targetKey, targetOf, taughtText, teachable } from "./shared/search-teach.sys.mjs";
@@ -14,12 +15,19 @@ const recipeItem = record => ({ key: `recipe:${record.id}`, kind: "recipe", titl
   url: record.recipe?.source?.url || `about:lima?view=cookbook&recipe=${encodeURIComponent(record.id)}`, recipeId: record.id,
   lastUsed: record.cookedAt || record.updatedAt || record.savedAt || undefined });
 
-const row = item => ({ key: item.key, kind: item.kind, title: item.title, id: item.noteId ?? item.recipeId, rank: item.rank ?? 0,
-  sunk: !!item.sunk, teachable: teachable(item), target: targetOf(item) });
+/** A page open on one of your Macs, from its tabs state, as the Mac's ⌘K sees an open tab. */
+const tabItem = tab => ({ key: `tab:${tab.device}:${tab.key || tab.url}`, kind: "tab", title: tab.title || tab.url, url: tab.url,
+  lastUsed: tab.used || undefined, mac: tab.mac, device: tab.device });
 
-/** Notes ({ id, title, text, modifiedAt }; a locked note has no text) and Cookbook
- * records matching `query`, best first in each group, with what you taught. */
-export function rank({ query, notes = [], recipes = [], lessons = [], now = Date.now(), limit = 8 }) {
+const row = item => ({ key: item.key, kind: item.kind, title: item.title, id: item.noteId ?? item.recipeId ?? item.url, rank: item.rank ?? 0,
+  sunk: !!item.sunk, teachable: item.kind !== "tab" && teachable(item), target: item.kind === "tab" ? null : targetOf(item),
+  ...(item.kind === "tab" ? { url: item.url, mac: item.mac ?? "" } : {}) });
+
+/** Notes ({ id, title, text, modifiedAt }; a locked note has no text), Cookbook
+ * records and your Macs' open pages ({ device, mac, key, url, title, used })
+ * matching `query`, best first in each group, with what you taught. The same
+ * page open on two Macs is one row (search-ranking `dedupe`). */
+export function rank({ query, notes = [], recipes = [], tabs = [], lessons = [], now = Date.now(), limit = 8 }) {
   const terms = words(query);
   // Text inside a note counts like the Mac's index does (its score), below a title match.
   const noteItems = notes.map(note => {
@@ -44,8 +52,9 @@ export function rank({ query, notes = [], recipes = [], lessons = [], now = Date
     return sinkRows(out, sunk).slice(0, limit).map(item => ({ ...row(item), taught: !!item.taught }));
   };
   const notesOut = ranked(noteItems), recipesOut = ranked(recipeItems);
+  const pagesOut = rankLocal(query, tabs.map(tabItem), now, limit).slice(0, limit).map(row);
   return {
-    notes: notesOut, recipes: recipesOut,
+    notes: notesOut, recipes: recipesOut, pages: pagesOut,
     offerTeach: offerTeach({ text: query, settled: true, hidden: 0, target: pin?.lesson.target ?? null }),
   };
 }
