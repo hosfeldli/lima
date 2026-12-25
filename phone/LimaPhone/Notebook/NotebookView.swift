@@ -109,14 +109,7 @@ struct NotebookView: View {
         }
     }
 
-    private var filtered: [Note] {
-        let words = query.lowercased().split(separator: " ")
-        guard !words.isEmpty else { return store.list }
-        return store.list.filter { note in
-            let text = "\(note.title) \(note.isLocked ? "" : note.markdown)".lowercased()
-            return words.allSatisfy { text.contains($0) }
-        }
-    }
+    private var filtered: [Note] { store.matching(query) }
 
     private func newNote() {
         guard let note = try? store.create() else { return }

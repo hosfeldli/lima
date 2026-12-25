@@ -17,7 +17,13 @@ final class CookbookStore {
     static let shared = CookbookStore(root: LocalFiles.root.appendingPathComponent("Cookbook", isDirectory: true))
 
     /// Recipes by id.
-    private(set) var records: [String: JSON] = [:]
+    private(set) var records: [String: JSON] = [:] {
+        didSet { version &+= 1; sorted = nil }
+    }
+    /// Goes up with every change to `records`, so Search's index knows when to look again.
+    @ObservationIgnored private(set) var version = 0
+    @ObservationIgnored private var sorted: [JSON]?
+    @ObservationIgnored private var preloading: Task<Void, Never>?
     /// Recipes on the shopping list (ids, in the order added), and lines ticked off.
     private(set) var shopping = Shopping()
 
@@ -43,21 +49,46 @@ final class CookbookStore {
     func load() {
         guard !loaded else { return }
         loaded = true
+        let (read, list) = Self.read(recipesFolder, shoppingFile)
+        records = read
+        if let list { shopping = list }
+    }
+
+    /// Reads the Cookbook from disk away from the main thread (at launch).
+    /// Anything that needs it sooner still reads it at once (`load`).
+    func preload() async {
+        guard !loaded else { return }
+        if preloading == nil {
+            let folder = recipesFolder, list = shoppingFile
+            preloading = Task { [weak self] in
+                let (read, shopping) = await Task.detached(priority: .userInitiated) { Self.read(folder, list) }.value
+                guard let self, !self.loaded else { return }
+                self.loaded = true
+                self.records = read
+                if let shopping { self.shopping = shopping }
+            }
+        }
+        await preloading?.value
+    }
+
+    nonisolated private static func read(_ folder: URL, _ shoppingFile: URL) -> ([String: JSON], Shopping?) {
         var out: [String: JSON] = [:]
-        for url in LocalFiles.files(in: recipesFolder) {
+        for url in LocalFiles.files(in: folder) {
             // One file that can't be read doesn't hide the rest.
             if let record = LocalFiles.read(url), let id = record["id"].string { out[id] = record }
         }
-        records = out
-        if let data = try? Data(contentsOf: shoppingFile), let list = try? JSONDecoder().decode(Shopping.self, from: data) {
-            shopping = list
-        }
+        let list = (try? Data(contentsOf: shoppingFile)).flatMap { try? JSONDecoder().decode(Shopping.self, from: $0) }
+        return (out, list)
     }
 
-    /// Newest first, as the Cookbook lists them.
+    /// Newest first, as the Cookbook lists them. Sorted once per change.
     var newestFirst: [JSON] {
         load()
-        return records.values.sorted { ($0["updatedAt"].number ?? 0) > ($1["updatedAt"].number ?? 0) }
+        let records = self.records
+        if let sorted { return sorted }
+        let made = records.values.sorted { ($0["updatedAt"].number ?? 0) > ($1["updatedAt"].number ?? 0) }
+        sorted = made
+        return made
     }
 
     func record(_ id: String) -> JSON? {

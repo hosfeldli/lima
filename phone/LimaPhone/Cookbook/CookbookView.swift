@@ -60,9 +60,10 @@ struct CookbookView: View {
             .task(id: query) {
                 let text = query.trimmingCharacters(in: .whitespaces)
                 guard !text.isEmpty else { hits = nil; return }
-                try? await Task.sleep(for: .milliseconds(120))
-                let found = try? await ModuleHost.shared.call("phone-cookbook.js", "search", [.array(store.newestFirst), .string(text)])
-                if !Task.isCancelled { hits = found?.items.compactMap { $0["id"].string } ?? [] }
+                try? await Task.sleep(for: .milliseconds(40))
+                // phone-cookbook.js `search`, over Search's index of the same recipes.
+                let found = try? await SearchIndex.shared.cookbookSearch(text)
+                if !Task.isCancelled { hits = found ?? [] }
             }
         }
     }

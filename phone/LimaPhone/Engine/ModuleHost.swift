@@ -50,19 +50,26 @@ final class ModuleHost: NSObject {
     /// `module` is a file in LimaShared ("recipe.sys.mjs") or a phone glue module
     /// ("phone-cookbook.js"). The function may be async.
     func call(_ module: String, _ function: String, _ arguments: [JSON] = []) async throws -> JSON {
+        try JSON.parse(try await callText(module, function, arguments: JSON.array(arguments).text))
+    }
+
+    /// `call` with the arguments already as JSON text (an array) and the result
+    /// left as JSON text, for callers that encode or decode it themselves
+    /// (Search, off the main thread and straight into its rows).
+    func callText(_ module: String, _ function: String, arguments: String) async throws -> String {
         try await start()
         guard let webView else { throw Failure.notStarted("no web view") }
         let value: Any?
         do {
             value = try await webView.callAsyncJavaScript(
                 "return await limaCall(module, name, args)",
-                arguments: ["module": module, "name": function, "args": JSON.array(arguments).text],
+                arguments: ["module": module, "name": function, "args": arguments],
                 contentWorld: .page)
         } catch let error as NSError {
             throw Failure.script(error.userInfo["WKJavaScriptExceptionMessage"] as? String ?? error.localizedDescription)
         }
         guard let text = value as? String else { throw Failure.badResult }
-        return try JSON.parse(text)
+        return text
     }
 
     /// `call` decoded into a Swift type.

@@ -18,9 +18,18 @@ import Observation
 final class NotebookStore {
     static let shared = NotebookStore(root: LocalFiles.root.appendingPathComponent("Notebook", isDirectory: true))
 
-    private(set) var notes: [String: Note] = [:]
+    private(set) var notes: [String: Note] = [:] {
+        didSet { version &+= 1; sortedList = nil }
+    }
+    /// Goes up with every change to `notes`, so Search's index and the list
+    /// know when to look again.
+    @ObservationIgnored private(set) var version = 0
+    @ObservationIgnored private var sortedList: [Note]?
+    /// Each note's title and text in lower case, for the Notebook's own search.
+    @ObservationIgnored private var lowered: [String: (title: String, markdown: String, text: String)] = [:]
     @ObservationIgnored let root: URL
     @ObservationIgnored private var loaded = false
+    @ObservationIgnored private var preloading: Task<Void, Never>?
     @ObservationIgnored private var journalQueue: [String: Task<Void, Never>] = [:]
     @ObservationIgnored private var keysValue: NoteKeys?
     @ObservationIgnored var makeKeys: (URL) throws -> NoteKeys = { try DeviceNoteKeys.load(from: $0) }
@@ -49,19 +58,64 @@ final class NotebookStore {
     func load() {
         guard !loaded else { return }
         loaded = true
-        var out: [String: Note] = [:]
-        for url in LocalFiles.files(in: notesFolder) {
-            if let data = try? Data(contentsOf: url), let note = try? JSONDecoder().decode(Note.self, from: data) { out[note.id] = note }
+        notes = Self.read(notesFolder)
+    }
+
+    /// Reads the Notebook from disk away from the main thread (at launch, so
+    /// the first screen and Search don't wait on a thousand files). Anything
+    /// that needs the notes sooner still reads them at once (`load`).
+    func preload() async {
+        guard !loaded else { return }
+        if preloading == nil {
+            let folder = notesFolder
+            preloading = Task { [weak self] in
+                let read = await Task.detached(priority: .userInitiated) { Self.read(folder) }.value
+                guard let self, !self.loaded else { return }
+                self.loaded = true
+                self.notes = read
+            }
         }
-        notes = out
+        await preloading?.value
+    }
+
+    nonisolated private static func read(_ folder: URL) -> [String: Note] {
+        let decoder = JSONDecoder()
+        var out: [String: Note] = [:]
+        for url in LocalFiles.files(in: folder) {
+            if let data = try? Data(contentsOf: url), let note = try? decoder.decode(Note.self, from: data) { out[note.id] = note }
+        }
+        return out
     }
 
     /// Notes in the list: pinned first, then the most recently changed.
+    /// Sorted once per change, not every time a view asks.
     var list: [Note] {
         load()
-        return notes.values.filter { $0.trashedAt == nil }.sorted {
+        let notes = self.notes
+        if let sortedList { return sortedList }
+        let sorted = notes.values.filter { $0.trashedAt == nil }.sorted {
             if $0.pinned != $1.pinned { return $0.pinned }
             return $0.modifiedAt > $1.modifiedAt
+        }
+        sortedList = sorted
+        return sorted
+    }
+
+    /// The Notebook's search: notes whose title and text hold every word,
+    /// in the list's order. A locked note matches on its title only.
+    func matching(_ query: String) -> [Note] {
+        let words = query.lowercased().split(separator: " ")
+        guard !words.isEmpty else { return list }
+        return list.filter { note in
+            let markdown = note.isLocked ? "" : note.markdown
+            let text: String
+            if let kept = lowered[note.id], kept.title == note.title, kept.markdown == markdown {
+                text = kept.text
+            } else {
+                text = "\(note.title) \(markdown)".lowercased()
+                lowered[note.id] = (note.title, markdown, text)
+            }
+            return words.allSatisfy { text.contains($0) }
         }
     }
 
