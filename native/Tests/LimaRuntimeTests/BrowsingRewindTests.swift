@@ -113,6 +113,9 @@ private func thumbnailFiles(_ dir: URL) -> [URL] {
     let jpeg = "data:image/jpeg;base64," + (Data([0xFF, 0xD8, 0xFF, 0xE0]) + Data(repeating: 3, count: 500)).base64EncodedString()
     do {
         let runtime = try await reopen(dir)
+        // Every runtime warms its timeline in the background; let this one's
+        // finish first, so only the next one moves the picture.
+        _ = await call(runtime, "browsing.list")
         let legacy = BrowsingEntry(id: "legacy", url: "https://example.com/l", title: "Legacy", thumbnail: jpeg, at: now, reason: "closed")
         try await runtime.store.put(legacy, collection: BrowsingTimeline.collection, id: "legacy")
     }

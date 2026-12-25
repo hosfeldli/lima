@@ -599,7 +599,14 @@ cmd_stage() {
     [[ -s "$dist/release-notes.md" ]] && notes=(--notes-file "$dist/release-notes.md")
     gh release create "$tag" -R "$REPOSITORY" --draft --verify-tag --title "Lima $v" "${notes[@]}"
   fi
-  gh release upload "$tag" -R "$REPOSITORY" --clobber "$dist"/*
+  # GitHub's upload sometimes times out (HTTP 408); --clobber makes a retry safe.
+  local attempt
+  for attempt in 1 2 3; do
+    gh release upload "$tag" -R "$REPOSITORY" --clobber "$dist"/* && break
+    (( attempt < 3 )) || fail "uploading to the GitHub draft $tag failed three times"
+    echo "Upload to the GitHub draft failed; trying again in $(( attempt * 30 ))s." >&2
+    sleep $(( attempt * 30 ))
+  done
   for file in "$dist"/*; do
     local name digest
     name="$(basename "$file")"

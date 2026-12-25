@@ -434,7 +434,14 @@ or aren't on `origin/main`, and publishing needs the explicit `publish` input.
 GitHub's hosted macOS runners went hours without picking up a job on 2026-12-22, so Release's macOS jobs
 (assemble, sign, launch, stage, publish) run on a self-hosted runner instead: an M1 MacBook Air that stays on,
 registered as `lima-air` with the label `lima-release`. Dispatch with `-f runner=github` to use GitHub's
-`macos-15` instead; the failure report still runs on `ubuntu-24.04`.
+`macos-15` instead; the failure report still runs on `ubuntu-24.04`. The unattended path runs there too:
+`zen-bump.yml`'s bump and resume jobs, `rollout-guard.yml` and `pull-release.yml` (hosted macOS left them
+cancelled unstarted on 2026-12-24 and 25, so security updates stopped shipping). Each job keeps gcloud's
+sign-in in its own `RUNNER_TEMP`. CI and anything a pull request starts stay on hosted runners.
+
+Two kinds of glitch no longer fail a release on their own: a release-shaped browser check that fails runs once
+more (a timing check can miss once on a busy Mac; a real regression fails twice), and `release.sh stage`
+tries the GitHub draft upload three times (it timed out with HTTP 408 on 2026-12-25).
 
 - **Runner:** `~/actions-runner`, installed as a LaunchAgent (`./svc.sh install && ./svc.sh start`), so it runs
   while the account is signed in. `./svc.sh status` checks it, `./svc.sh stop` pauses it. One job at a time.

@@ -107,10 +107,14 @@ actor BrowsingTimeline {
         for page in try await store.allReadable(RewindPage.self, collection: Self.pagesCollection).values { pages[page.key] = page }
         for var entry in try await store.allReadable(BrowsingEntry.self, collection: Self.collection).values {
             // Records from before 6.0 kept the picture inline: it moves to its file once.
+            // If its file can't be written, it stays inline and moves next time.
             if let legacy = entry.thumbnail {
-                entry.thumbnail = nil
-                if let bytes = Self.imageBytes(legacy) { try? await writeThumbnail(bytes, key: entry.id, at: entry.at) }
-                try await store.put(entry, collection: Self.collection, id: entry.id)
+                if let bytes = Self.imageBytes(legacy) {
+                    do { try await writeThumbnail(bytes, key: entry.id, at: entry.at); entry.thumbnail = nil } catch {}
+                } else {
+                    entry.thumbnail = nil
+                }
+                if entry.thumbnail == nil { try await store.put(entry, collection: Self.collection, id: entry.id) }
             }
             entry.recovery = nil
             entries[entry.id] = entry
@@ -409,6 +413,7 @@ actor BrowsingTimeline {
             guard let url = entry?.url ?? item["url"]?.stringValue else { continue }
             var found: [String: JSONValue] = [:]
             if let entry, let picture = await readThumbnail(entry.id) { found["thumbnail"] = .string(picture) }
+            else if let inline = entry?.thumbnail, budget > 0 { found["thumbnail"] = .string(inline) }
             else if let picture = await readThumbnail(Self.pageKey(url)) { found["thumbnail"] = .string(picture) }
             if let icon = entry?.icon { found["icon"] = .string(icon) }
             result[key] = .object(found)

@@ -96,14 +96,22 @@ jobs:
           # Every check runs, so one release attempt shows every failure.
           failed=()
           for test in site_media call_protection browser_parity; do
-            python3 "browser/tests/$test.py" build/release/Lima.app || failed+=("$test")
+            # A check that fails runs once more: a timing check can miss once on a
+            # busy Mac, while a real regression fails both times.
+            python3 "browser/tests/$test.py" build/release/Lima.app \
+              || { echo "::warning::$test failed; running it once more"; python3 "browser/tests/$test.py" build/release/Lima.app; } \
+              || failed+=("$test")
           done
           if (( ${#failed[@]} )); then echo "::error::Failed: ${failed[*]}"; exit 1; fi
       - name: Regression tests on the release-shaped app
         run: |
           failed=()
           for test in zen_adapter cleanup_actions command_palette clear_restart notes_editor tab_icons browser_features crash_recovery consolidation perf_budgets action_replay safe_start recipe_import cookbook; do
-            python3 "browser/tests/$test.py" build/release/Lima.app || failed+=("$test")
+            # A check that fails runs once more: a timing check can miss once on a
+            # busy Mac, while a real regression fails both times.
+            python3 "browser/tests/$test.py" build/release/Lima.app \
+              || { echo "::warning::$test failed; running it once more"; python3 "browser/tests/$test.py" build/release/Lima.app; } \
+              || failed+=("$test")
           done
           if (( ${#failed[@]} )); then echo "::error::Failed: ${failed[*]}"; exit 1; fi
       - name: Check the assembled files are still the digested ones

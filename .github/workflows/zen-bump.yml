@@ -103,7 +103,9 @@ jobs:
   bump:
     needs: check
     if: needs.check.outputs.needed == 'true'
-    runs-on: macos-15
+    # The release Mac (docs/RELEASING.md, "The release Mac"): GitHub's hosted
+    # macOS machines often had none free, and the job was cancelled unstarted.
+    runs-on: [self-hosted, macOS, lima-release]
     timeout-minutes: 75
     permissions:
       contents: write   # bump commit and release tag on main
@@ -190,7 +192,9 @@ jobs:
   resume:
     needs: check
     if: needs.check.outputs.resume == 'true'
-    runs-on: macos-15
+    # The release Mac (docs/RELEASING.md, "The release Mac"): GitHub's hosted
+    # macOS machines often had none free, and the job was cancelled unstarted.
+    runs-on: [self-hosted, macOS, lima-release]
     timeout-minutes: 20
     permissions:
       contents: write   # version commit and release tag on main

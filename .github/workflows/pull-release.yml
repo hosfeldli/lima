@@ -22,7 +22,8 @@ concurrency:
 jobs:
   pull:
     name: Serve the previous release again
-    runs-on: macos-15
+    # The release Mac (docs/RELEASING.md): a rollback can't wait for a hosted macOS machine.
+    runs-on: [self-hosted, macOS, lima-release]
     timeout-minutes: 15
     environment: release-publish
     permissions:
@@ -38,6 +39,10 @@ jobs:
           persist-credentials: false
       - name: Ignore the credentials file the auth action writes
         run: echo 'gha-creds-*.json' >> .git/info/exclude
+      # gcloud's sign-in stays in this job's temporary folder, not the Mac
+      # user's own ~/.config/gcloud.
+      - name: Keep gcloud's sign-in in the job's own folder
+        run: echo "CLOUDSDK_CONFIG=$RUNNER_TEMP/gcloud" >> "$GITHUB_ENV"
       - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
         with:
           project_id: ${{ vars.GCP_PROJECT_ID }}
