@@ -28,7 +28,7 @@ final class StartPageFlowTests: XCTestCase {
 
         // Open in Lima's link: Pages.
         app.open(URL(string: "lima://open/pages")!)
-        XCTAssertTrue(app.navigationBars["From your Macs"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["Pages"].waitForExistence(timeout: 5))
 
         // Back to Search, as before.
         app.navigationBars.buttons["Settings"].tap()
