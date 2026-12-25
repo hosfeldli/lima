@@ -24,7 +24,9 @@ function home() {
   return Services.env.get("LIMA_IMPORT_HOME") || Services.dirsvc.get("Home", Ci.nsIFile).path;
 }
 
-const join = (...parts) => PathUtils.join(...parts.flatMap(part => String(part).split("/").filter(Boolean)));
+// Joins path parts that may hold "/" themselves (PathUtils.join takes one name a
+// part). The first part keeps its leading "/", or PathUtils refuses the path.
+const join = (first, ...rest) => PathUtils.join(String(first), ...rest.flatMap(part => String(part).split("/").filter(Boolean)));
 const at = relative => PathUtils.join(home(), ...relative.split("/"));
 
 /** macOS refuses Safari's files until Lima has Full Disk Access. */
@@ -43,7 +45,7 @@ async function children(path) {
 // MARK: Reading each kind
 
 async function readChromium(browser, dir) {
-  const file = dir ? PathUtils.join(at(browser.root), dir, "Bookmarks") : PathUtils.join(at(browser.root), "Bookmarks");
+  const file = join(at(browser.root), dir || "", "Bookmarks");
   return parseChromium(await IOUtils.readUTF8(file));
 }
 
@@ -84,8 +86,12 @@ async function placesProfiles(browser) {
   const own = Services.dirsvc.get("ProfD", Ci.nsIFile).path;
   const found = [];
   for (const profile of parseProfilesIni(ini)) {
-    const path = profile.relative ? join(root, profile.path) : profile.path;
-    if (path === own || !(await exists(PathUtils.join(path, "places.sqlite")))) continue;
+    // Firefox also reads a path marked IsRelative=0 that isn't absolute (left by
+    // some profile moves) against its own folder; one odd entry never hides the rest.
+    let path;
+    try { path = profile.relative || !profile.path.startsWith("/") ? join(root, profile.path) : PathUtils.normalize(profile.path); }
+    catch { continue; }
+    if (path === own || !(await exists(join(path, "places.sqlite")))) continue;
     found.push({ id: path, name: profile.name, path });
   }
   return found;
@@ -108,7 +114,8 @@ async function profilesOf(browser) {
     let state = null;
     try { state = await IOUtils.readUTF8(PathUtils.join(root, "Local State")); } catch {}
     for (const profile of chromiumProfiles(state, ["", ...(await children(root))])) {
-      const file = profile.dir ? PathUtils.join(root, profile.dir, "Bookmarks") : PathUtils.join(root, "Bookmarks");
+      let file;
+      try { file = join(root, profile.dir || "", "Bookmarks"); } catch { continue; }
       if (await exists(file)) list.push({ id: profile.dir || "root", name: profile.name, read: () => readChromium(browser, profile.dir) });
     }
   }
@@ -174,7 +181,11 @@ export const LimaBookmarkImport = {
     for (const browser of BROWSERS) {
       const profiles = [];
       let needsAccess = false;
-      for (const profile of await profilesOf(browser)) {
+      // One browser Lima can't make sense of is left out, not the whole list.
+      let listed = [];
+      try { listed = await profilesOf(browser); }
+      catch (error) { if (isPermissionError(error)) needsAccess = true; else console.error(`Lima couldn't list ${browser.name}'s profiles`, error); }
+      for (const profile of listed) {
         try {
           profiles.push({ id: profile.id, name: profile.name, count: countBookmarks(await profile.read()) });
         } catch (error) {
