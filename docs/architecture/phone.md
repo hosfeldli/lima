@@ -4,15 +4,33 @@ The companion app in `phone/`. Liam chose its behaviour and look in the "Lima fo
 
 ## What it is
 
-- **Search and browse** (opens first). One box searches the web and your own things together: your notes, recipes, pages open on your Macs and YouTube. Google gives the web results, as on the Mac. Ranking uses Lima's own `search-ranking`, with Teach Search on a miss.
+- **Search and browse** (opens first). One box searches the web and your own things together: your notes, recipes and pages open on your Macs, in groups above the web results, as ⌘K groups them. Google gives the web results, as on the Mac. Ranking uses Lima's own `search-ranking`, with Teach Search on a miss. With nothing typed, **Continue from your Mac** offers the page a Mac had in front in the last few minutes.
 - **Ad blocking** uses Lima's ads-and-trackers lists, compiled to WebKit content rules (`WKContentRuleList`).
 - **Recipes** on any page are found by Lima's own `recipe-detect`. A Recipe button opens Lima's recipe view and saves to the Cookbook.
 - **YouTube** is youtube.com itself, "bottled", opening on YouTube's home. Shorts and ads are always taken out; that isn't a setting. It adds Picture in Picture, playing with the screen off, and sponsor skipping from the SponsorBlock community list. YouTube's own feed and player are not rebuilt.
-- **Notebook**: the list of notes, a Home Screen widget and the Share button. Locked notes open with Face ID.
+- **Notebook**: the list of notes, a Home Screen widget and the Share button. A **quick note** from the Notebook's + or a long press on its tab. Locked notes sit behind one row, and one Face ID opens them all.
 - **Cookbook**: cooking mode keeps the screen on and shows one step at a time, large. It also has timers from the recipe's times, scaling and a shopping list.
-- **Pages from your Macs**: pages in linked containers follow the Mac live, and the first tap takes one over.
+- **Pages**: the iPhone's own pages, with **Clean Up** (pages not opened in two days are put away, with Undo) and **Send to your Mac**, and the pages open on your Macs. Pages in linked containers follow the Mac live, and the first tap takes one over.
+- **A mini player and Play Next**: while a bottled YouTube video plays and you're elsewhere, a small player sits above the tab bar; videos you choose with Play Next play before YouTube's Up Next, on the phone and in CarPlay.
 - **Look**: graphite accent, San Francisco, roomy spacing, round corners, the graphite icon, and light or dark following the phone. There is a tab bar for Search, YouTube, Notebook, Cookbook and Pages.
 - **Distribution**: iPhone only, a native SwiftUI app, installed on Liam's own phone through TestFlight. App Review usually rejects apps built around another company's site, so the bottled YouTube is not meant for the App Store.
+
+## Search: your own things first
+
+`Shared/SearchResults.swift` asks `phone-search.js` `rank` for three groups, Your notes, Your recipes and On your Macs, shown above "Search the web". Notes and recipes are ranked as before. The Macs' pages are the `tabs` states the Macs already put on the relay for each other (`PhoneTabs.macs`, below), less the phone's own pages, each as a `tab` item for `search-ranking` `rankLocal` (its open-tab bonus and recency; the same page open on two Macs is one row by `dedupe`). Choosing one opens it here. Only what's already on the phone is searched; nothing new is sent, and Teach Search doesn't apply to Macs' pages.
+
+## Continue from your Mac
+
+With nothing typed, Search shows at most one card: the page one of your Macs had in front, with the Mac's name, the page's title and its site ("From MacBook Air · 2 min ago"). It is built only from the Macs' `tabs` states (`{ name, tabs, at, active }`, each tab `{ key, url, title, selected, used, since, took }`), read whenever the phone is paired, even with "Show iPhone tabs on your Mac" off: on launch, on coming to the front, when Search or Pages comes on screen, and live when the relay's push says `tabs` changed. `Sync/MacPages.swift` `continueCard` picks it, and is unit-tested:
+
+- A Mac counts while it said so in the last ten minutes (`at`, tab-elsewhere's `IN_USE_MS`), or while it's connected with Lima the app in front there (`active`): in use now.
+- Of several Macs, the one that spoke last wins; the same page on two Macs is one card. Phones' states and anything that isn't an http(s) page are left out, and so is the page already in front on the phone.
+- Opening the card, or its ×, hides that card (`device|key|since`, kept in `Sync/tabs.json`); the same page coming to front on that Mac again later is a new card. One timer hides a card when it goes stale; nothing polls.
+- Opening loads the exact address (fragment and all) in the phone's page that already has it, else the empty page in front, else a new page. With "Show iPhone tabs on your Mac" on, the phone takes the page over at once (`took`, so it isn't view only here and the Mac's copy follows the phone), and when that Mac is connected it sends Take Over's `takeover-request`; the Mac's `takeover-state` answer carries its scroll position (`item.scroll`, or its live view), which the phone applies as soon as the page has loaded (`LivePages.apply`).
+
+On the Mac, `LimaTabHandoff` also publishes its tabs state when a Lima window stops being the active one (`deactivate`), so `active` turns false with a fresh `at` the moment you leave, and the phone's ten minutes count from then.
+
+Before this, the phone had no Continue at all: the only route was macOS Handoff (`LimaHandoff`), off by default, offered only while Lima was the Mac's front app, and opened in Safari rather than Lima; Pages promised the Macs' pages but showed none.
 
 ## Lima's own code, not a copy
 
@@ -41,6 +59,8 @@ Everything is under Application Support/Lima, one JSON file per record, written 
 - **Search lessons** (`Search/lessons.json`): the lessons `search-teach` `lessonFor` makes, with an id and time. Learned on this phone only.
 
 ## Locked notes
+
+In the Notebook, locked notes collapse into one row at the top ("3 locked notes · Open with Face ID"). One Face ID (or the passcode) opens them all: `NotebookStore.openAll` evaluates one `LAContext` and hands it to the Secure Enclave key for each note's wrapped key (`NoteKeys.unwrapAll`), then invalidates it. `Notebook/LockedNotes.swift` keeps only those keys, in memory, until Lima goes to the background (or Lock Them Again); each note's text is opened when you open it and leaves memory when you leave it or Lima goes to the background, as before. A note opened from Search while they're open doesn't ask again; one locked meanwhile joins them.
 
 Sealed exactly as the Mac's `SecureNotes.swift` seals them: the Markdown with AES-GCM under its own key, authenticated with `lima/note/<id>` (`sealed`), and that key wrapped with an ephemeral P-256 agreement, HKDF-SHA256 (`lima-secure-note-v1`) and AES-GCM (`wrappedKey`, `{ ephemeral, box }`). `markdown` is empty and the title stays readable. Locked notes keep no journal.
 
@@ -104,9 +124,29 @@ Each running timer, a Mac's included, has a time-sensitive local notification; a
 
 The honest limit: iOS doesn't keep Lima listening while it's closed, so a timer started on a Mac arrives the next time Lima is open on the phone. The Sync screen says so. Its notification is scheduled then. The phone's state stays on the relay a day, but the relay lets a device's state lapse about 90 seconds after its push connection ends; the Macs pass on what they heard, so the phone's changes outlive that.
 
+## Play Next and the mini player
+
+Touch and hold a video in the bottled YouTube for **Play Next** (after the one playing, before others you chose) or **Play Last**, each with a toast and Undo. `YouTubePlayer.PlayQueue` keeps them, on the phone only and only while Lima is open; they're never sent. The queue goes first wherever a next video is chosen: a video that ends (`youtube-player.js` asks `queueNext` on `ended`, before YouTube's autoplay), the page's next (Lock Screen, AirPods, a car's Now Playing: `__limaYT.next()` asks first), and the mini player's Next. A queued video that starts by any route leaves the queue. The YouTube tab shows "Play Next · n" while something is chosen; its sheet reorders and removes them.
+
+While a video is playing or paused and another section is on screen, `YouTube/MiniPlayer.swift` sits above the tab bar (`App/AppChrome.swift`, a bottom safe-area inset of each section but YouTube): artwork, title, the next chosen video or the channel, play/pause (`__limaYT.toggle()`) and Next. Tapping it goes back to YouTube.
+
+## Quick note
+
+`Notebook/QuickNoteSheet.swift`: a small sheet that saves an ordinary note (`NotebookStore.create`), so it syncs to your Macs at once through the Notebook's usual history, and says "Saved to Notebook" with Undo (Undo moves it to Recently Deleted, which syncs too). It opens from the Notebook's +, from a long press on the Notebook tab (`TabLongPress` in `App/AppChrome.swift`, a long-press recognizer on the tab bar), and from app state: `AppRouter.shared.newQuickNote()`, or setting `AppRouter.shared.showQuickNote = true` (`App/AppRouter.swift`); `RootView` presents the sheet over whatever is showing. A deep link such as `lima://note/new` should call `newQuickNote()`. `AppRouter.shared.goTo = .search` (any `Section`) switches sections.
+
+Lima's toast is `Shared/LimaToast.swift`, the phone's LimaToast: one line, an optional detail, and Undo in lime when it can be undone; 6 seconds with Undo, 2.5 without; drawn above the tab bar in every section.
+
+## Clean Up and Put Away
+
+Pages' Clean Up puts away the iPhone's pages not in front for two days (`Pages/PutAwayPages.swift` `stale`: never the page showing, never one using the camera or microphone), with one toast and Undo that puts them back where they were. Nothing is deleted: each goes to Put Away (`Pages/put-away.json`, newest first, at most 500), where opening one brings it back behind the page in front. When each page was last in front is now kept with the pages (`browse.used`); a page from before that counts from the update. Putting pages away closes them, so they leave the phone's synced tree and the iPhone container on your Macs, exactly as closing does; bringing one back adds it again.
+
+## Send to your Mac
+
+Long press a link, a page's More menu or a page in the page switcher, or a page's ⋯ in Pages: "Send to <your Mac>" ("Send to Your Macs" with more than one, since each Mac shows the iPhone container). The page joins the phone's synced tree as an ordinary item (`{ key, url, title, path }`, no new field), so each Mac opens it, unloaded, in its iPhone container (`LimaPhoneTabs`, unchanged), ready when you sit down; a page sent from Pages closes on the phone. The phone remembers what it sent (`sentToMac` in `Sync/tabs.json`): those items stay in its tree but never open here, and once a Mac closes one (the merged tree no longer has it after the phone published it), it's forgotten. A toast says "Sent to …" with Undo, which takes it out of the tree (and reopens a closed page). It needs "Show iPhone tabs on your Mac"; the switch off or Turn Off forgets what was sent, with the container.
+
 ## CarPlay
 
-Lima is a CarPlay audio app (`LimaPhone/CarPlay/CarPlayScene.swift`). The car shows one list, Up Next: the videos YouTube lists next to what's playing, or the home feed when nothing is. Each row has its title, its length and its views, as YouTube shows them ("8:01 · 15M views"), and its thumbnail. Choosing one plays it in the iPhone's bottled YouTube and opens Now Playing, whose Up Next button comes back to the list. CarPlay gets sound only; the video stays on the iPhone.
+Lima is a CarPlay audio app (`LimaPhone/CarPlay/CarPlayScene.swift`). The car shows one list: **Play Next**, the videos you chose (above), then **Up Next**, the videos YouTube lists next to what's playing, or the home feed when nothing is ("From YouTube"); a chosen video isn't listed twice, and both together stay inside CarPlay's item limit (`shelves`). Each row has its title and, under it, its channel, length and views, as YouTube shows them ("Nintendo UK · 8:01 · 15M views"), and its thumbnail. Choosing one plays it in the iPhone's bottled YouTube and opens Now Playing, whose Up Next button comes back to the list. CarPlay gets sound only; the video stays on the iPhone.
 
 `youtube-player.js` reads the list from the page (`upNext()`), sends it on `limaYouTube` whenever it changes, and plays a chosen video through its own link (`playVideo(id)`), YouTube's in-page navigation, so it plays on with the screen off. The YouTube tab and CarPlay share one player, `YouTubePlayer.shared`.
 
@@ -116,7 +156,7 @@ The scene is declared in `phone/LimaPhone-Info.plist`. The `com.apple.developer.
 
 - `make phone` builds for the simulator.
 - `make phone-run` builds, opens the Simulator app on screen and launches Lima.
-- `make phone-test` runs the Swift Testing tests (stores, the module bridge, recipe scaling, journals, sealing, ranking, pairing, timer sync and the iPhone container: `PhoneTabsTests`) and the UI flows (a real recipe page through to cooking mode; a note locked and opened with Face ID; Search), then the recipe bundle check, `phone/scripts/timer_sync_e2e.py` and, when `build/Lima.app` is there, `phone/scripts/notebook_sync_e2e.py` (below). The timer check: a local `services/sync-relay/relay.py`, a "Mac" played by `relay_crypto.py` that pairs and puts a running timer, and `LimaPhoneUITests/TimerSyncFlowTests` pairing through the Sync screen (a wrong code first), seeing the Mac's timer on its step, pausing it and starting another; the script checks the phone's state comes back named "iPhone" with both changes, then starts a third timer that the test sees arrive live. Without the script's relay the UI test skips. The UI flows need the network; for Face ID run `phone/scripts/sim_face_id.sh '<device>'` beside them. `TEST_RUNNER_LIMA_SHOTS=<folder>` saves each step's screenshot. Xcode 27 calls the Simulator app DeviceHub.
+- `make phone-test` runs the Swift Testing tests (stores, the module bridge, recipe scaling, journals, sealing, ranking, pairing, timer sync, the iPhone container: `PhoneTabsTests`, and `PhoneFeaturesTests`: Search's groups, Continue from your Mac's freshness and dedupe, Play Next's order and CarPlay's shelves, Clean Up's choice and Undo, Send to Mac's record, the locked notes row and quick notes) and the UI flows (a real recipe page through to cooking mode; a note locked and opened with Face ID, then the locked notes row; a quick note from + and from the tab's long press, with Undo; Search), then the recipe bundle check, `phone/scripts/timer_sync_e2e.py` and, when `build/Lima.app` is there, `phone/scripts/notebook_sync_e2e.py` (below). The timer check: a local `services/sync-relay/relay.py`, a "Mac" played by `relay_crypto.py` that pairs and puts a running timer, and `LimaPhoneUITests/TimerSyncFlowTests` pairing through the Sync screen (a wrong code first), seeing the Mac's timer on its step, pausing it and starting another; the script checks the phone's state comes back named "iPhone" with both changes, then starts a third timer that the test sees arrive live. Without the script's relay the UI test skips. The UI flows need the network; for Face ID run `phone/scripts/sim_face_id.sh '<device>'` beside them. `TEST_RUNNER_LIMA_SHOTS=<folder>` saves each step's screenshot. Xcode 27 calls the Simulator app DeviceHub.
 - `make phone-tabs-test` runs `browser/tests/phone_tabs.py` against packaged Lima (`make browser` first): a local relay, Lima pairing there, and `LimaPhoneUITests/PhoneTabsFlowTests` in the Simulator. The phone opens a page and the Mac's iPhone container has it, a tab the Mac opens there reaches the phone, the Mac follows the phone's scrolling view only, the Mac's first click takes it over (the phone's bar says so), and the switch off takes the container away.
 - The project uses Xcode's folder-synchronized groups: a file added under `phone/LimaPhone/` is part of the app with no project edit. Bundle id `dev.lima.phone`, team `575W282638`.
 - `make phone-sync-test` runs both end-to-end checks. `phone/scripts/notebook_sync_e2e.py [simulator] [Lima.app]` drives a real packaged Lima (`make browser`) as the Mac, with its own profile and a local relay, and `LimaPhoneUITests/NotebookSyncFlowTests` in the visible Simulator, step by step through files in a shared folder: the Mac's notes and recipe arrive on the phone and the phone's recipe in the Mac's Cookbook; an edit on the phone reaches the Mac's note; a note the Mac deletes leaves the phone, and a timer the Mac starts on its recipe shows on that step; a recipe deleted on the phone leaves the Mac; the phone's Notebook switched off while both edit the same note, then on, and both end with both edits; a note deleted on the phone goes to the Mac's Recently Deleted; and the relay holds nothing readable. `LIMA_TEST_VISIBLE=1` shows Lima too. `LimaPhoneTests/NotebookCookbookSyncTests` checks the same paths against a relay in memory.
