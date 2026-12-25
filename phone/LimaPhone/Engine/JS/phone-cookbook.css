@@ -1,0 +1,90 @@
+/* The Mac's Cookbook page (cookbook.css) at phone width, loaded after it.
+   Only layout changes here: the colours, type and drawings are the Mac's.
+   - One column: the recipe's two facing pages, one under the other, and the
+     page scrolls as a whole. The app's navigation bar does what the Mac's top
+     bar and page turns do, so those are hidden.
+   - Touch: every control at least 44 points.
+   - Safe areas: the page runs under the home indicator.
+   - Cook along fills the screen with the step you're on, large, its timer
+     and Next below. */
+
+html, body { margin: 0; -webkit-text-size-adjust: 100%; }
+body { -webkit-tap-highlight-color: transparent; }
+
+main.cookbook {
+  --page-pad-top: 18px;
+  --page-pad-side: 20px;
+  min-height: 100dvh;
+  display: block;
+}
+.cookbook-bar, .cookbook-turn, .cookbook-fold, .cookbook-page-number { display: none !important; }
+.cookbook-desk { display: block; padding: 0; }
+.cookbook-book {
+  display: flex;
+  flex-direction: column;
+  height: auto;
+  min-height: 100dvh;
+  border-radius: 0;
+  box-shadow: none;
+}
+.cookbook-book[data-side] .cookbook-left, .cookbook-book[data-side] .cookbook-right { display: flex; }
+.cookbook-page { overflow: visible; padding: var(--page-pad-top) var(--page-pad-side) 20px; }
+.cookbook-right { padding-bottom: calc(28px + env(safe-area-inset-bottom)); border-top: 1px solid var(--lima-book-rule); }
+.cookbook-book[data-view="contents"] .cookbook-right, .cookbook-book[data-view="pages"] .cookbook-right { border-top: none; }
+.cookbook-scroll { overflow: visible; flex: none; margin: 0; padding: 0; }
+.cookbook-status { margin: 0; padding: 8px 20px calc(8px + env(safe-area-inset-bottom)); }
+
+/* The recipe. */
+.cookbook-art { justify-content: center; }
+.cookbook-drawing-large { width: min(240px, 70%); }
+.cookbook-print { margin-left: -24px; }
+.cookbook-recipe-title { font-size: 30px; }
+.cookbook-need-head { flex-wrap: wrap; row-gap: 4px; }
+.cookbook-ingredients { font-size: 17px; gap: 0; }
+.cookbook-ingredient label { min-height: 44px; align-items: center; }
+.cookbook-step-text { font-size: 17px; }
+.cookbook-steps { gap: 16px; }
+.cookbook-notes { font-size: 17px; }
+.cookbook-tools { gap: 4px 18px; }
+
+/* Touch targets. */
+.cookbook-pill { min-height: 44px; height: auto; padding: 0 18px; font-size: 15px; box-sizing: border-box; }
+.cookbook-measure { display: inline-grid; place-items: center; min-width: 44px; min-height: 44px; font-size: 15px; }
+.cookbook-measures { align-items: center; font-size: 15px; }
+.cookbook-link, .cookbook-more summary { display: inline-flex; align-items: center; min-height: 44px; font-size: 15px; }
+.cookbook-select { min-height: 44px; font-size: 15px; }
+.cookbook-step-mark { display: grid; place-items: center; min-width: 44px; min-height: 44px; margin: -9px; }
+.cookbook-chapter, .cookbook-hit, .cookbook-card { min-height: 44px; }
+.cookbook-picker [role="option"] { padding: 6px; }
+
+/* ---------- Cook along: the step you're on, large ---------- */
+[data-cookbook-cooking] .cookbook-left { display: none !important; }
+[data-cookbook-cooking] .cookbook-book { min-height: 100dvh; }
+[data-cookbook-cooking] .cookbook-right {
+  height: 100dvh;
+  min-height: 0;
+  box-sizing: border-box;
+  border-top: none;
+  padding: 16px 22px calc(16px + env(safe-area-inset-bottom));
+  gap: 16px;
+}
+[data-cookbook-cooking] .cookbook-right-head { flex-wrap: wrap; row-gap: 0; }
+[data-cookbook-cooking] .cookbook-right-head .cookbook-label { font-size: 13px; }
+/* A long step scrolls in its place; the timer and Next stay on screen. */
+[data-cookbook-cooking] .cookbook-scroll { flex: 1 1 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; }
+[data-cookbook-cooking] .cookbook-scroll > .cookbook-steps { margin: auto 0; }
+/* One step at a time: the others wait their turn. */
+.cookbook-steps.cooking > :not([data-current]) { display: none; }
+.cookbook-steps.cooking .cookbook-step[data-current] { flex-direction: column; gap: 14px; }
+.cookbook-steps.cooking .cookbook-step[data-current] .cookbook-circle { width: 40px; height: 40px; font-size: 20px; }
+.cookbook-steps.cooking .cookbook-step[data-current] .cookbook-step-text { font-size: 27px; line-height: 1.38; hyphens: manual; }
+.cookbook-steps.cooking .cookbook-step[data-current][data-size="long"] .cookbook-step-text { font-size: 23px; }
+.cookbook-steps.cooking .cookbook-step[data-current][data-size="very-long"] .cookbook-step-text { font-size: 20px; }
+.cookbook-steps.cooking .cookbook-hint { font-size: 16px; }
+[data-cookbook-cooking] .cookbook-timer { flex: none; flex-wrap: wrap; justify-content: center; gap: 12px 18px; padding-top: 16px; }
+[data-cookbook-cooking] .cookbook-dial { width: 112px; height: 112px; }
+[data-cookbook-cooking] .cookbook-timer-side { flex: 1 1 180px; }
+[data-cookbook-cooking] .cookbook-timer .cookbook-actions .cookbook-pill { flex: 1 1 auto; justify-content: center; }
+[data-cookbook-cooking] .cookbook-timer .cookbook-actions .cookbook-pill.primary { flex-basis: 100%; min-height: 52px; font-size: 17px; }
+[data-cookbook-cooking] .cookbook-ask { font-size: 30px; }
+[data-cookbook-cooking] .cookbook-actions.column .cookbook-pill { align-self: stretch; justify-content: center; }

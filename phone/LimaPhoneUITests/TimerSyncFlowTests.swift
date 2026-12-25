@@ -35,27 +35,45 @@ final class TimerSyncFlowTests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["sync-paired"].waitForExistence(timeout: 15))
         shot(app, "2-paired")
 
-        // The Mac's running timer shows on step 2 of the recipe.
+        // The recipe is the Mac's own page; its timers are in Cook along, step by step.
         app.tabBars.buttons["Cookbook"].tap()
         let recipe = app.staticTexts[title].firstMatch
         XCTAssertTrue(recipe.waitForExistence(timeout: 10))
+        shot(app, "2b-cookbook")
         recipe.tap()
-        let macTimer = app.buttons["Pause the 10 min timer"]
-        XCTAssertTrue(macTimer.waitForExistence(timeout: 20), "the Mac's timer didn't show on its step")
-        shot(app, "3-mac-timer-on-step-2")
+        let page = app.webViews["recipe-page"]
+        let cook = page.buttons.matching(NSPredicate(format: "label IN {'Cook along', 'Back to cooking'}")).firstMatch
+        XCTAssertTrue(cook.waitForExistence(timeout: 20), "the recipe page didn't draw")
+        shot(app, "2c-recipe")
+        page.reveal(cook)
+        cook.tap()
+        shot(app, "3-cook-along")
+        let step = { (n: Int) in page.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@", "step \(n) of")).firstMatch }
+        XCTAssertTrue(step(1).waitForExistence(timeout: 10))
 
-        // Pause it here, start step 1's: both go back to the relay.
-        macTimer.tap()
-        XCTAssertTrue(app.buttons["Resume the 10 min timer"].waitForExistence(timeout: 5))
-        let start = app.buttons["Start a 5 min timer"]
-        XCTAssertTrue(start.exists)
+        // Start step 1's own 5 minutes here.
+        let start = page.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Start 5'")).firstMatch
+        XCTAssertTrue(start.waitForExistence(timeout: 5), "step 1 has no timer:\n\(app.debugDescription)")
         start.tap()
-        XCTAssertTrue(app.buttons["Pause the 5 min timer"].waitForExistence(timeout: 5))
-        shot(app, "4-paused-and-started")
+        XCTAssertTrue(page.buttons["Pause"].waitForExistence(timeout: 5))
+        shot(app, "3-started-step-1-timer")
+
+        // Step 2 shows the Mac's running 10 minutes; pause it here.
+        page.buttons["Next step"].tap()
+        XCTAssertTrue(step(2).waitForExistence(timeout: 5))
+        let macTimer = page.buttons["Pause"]
+        XCTAssertTrue(macTimer.waitForExistence(timeout: 20), "the Mac's timer didn't show on its step")
+        shot(app, "4-mac-timer-on-step-2")
+        macTimer.tap()
+        XCTAssertTrue(page.buttons["Resume"].waitForExistence(timeout: 5))
+        shot(app, "5-paused")
 
         // The Mac answers by starting step 3's: it arrives live.
-        XCTAssertTrue(app.buttons["Pause the 15 min timer"].waitForExistence(timeout: 40), "the Mac's new timer didn't arrive while Lima was open")
-        shot(app, "5-mac-started-another")
+        page.buttons["Next step"].tap()
+        XCTAssertTrue(step(3).waitForExistence(timeout: 5))
+        XCTAssertTrue(page.buttons["Pause"].waitForExistence(timeout: 40), "the Mac's new timer didn't arrive while Lima was open")
+        shot(app, "6-mac-started-another")
+        page.buttons["Leave Cook along"].tap()
     }
 
     private func shot(_ app: XCUIApplication, _ name: String) {

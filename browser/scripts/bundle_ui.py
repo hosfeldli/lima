@@ -24,11 +24,16 @@ SVG = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" 
 # tints an icon itself only when it is pure black, the fallback.
 MENU_SVG = SVG.replace('stroke="context-stroke #383838"', 'stroke="context-stroke #000"')
 
+def icons_module(icons: dict) -> str:
+    """icons.js, the pages' icon map, from icons.json (the phone builds the same file)."""
+    return "// Generated from icons.json by bundle_ui.py\nexport const ICONS = " + json.dumps(icons, indent=1) + ";\n"
+
+
 def main(src: Path, out: Path) -> None:
     # One icon set: a JS map for pages, and SVG files (used as masks) for the
     # rail and address bar, which live outside the page.
     icons = json.loads((src / "icons.json").read_text())
-    (src / "icons.js").write_text("// Generated from icons.json by bundle_ui.py\nexport const ICONS = " + json.dumps(icons, indent=1) + ";\n")
+    (src / "icons.js").write_text(icons_module(icons))
     # theme.css's token names, in order, for the Design System page: a page
     # can't read a resource:// stylesheet's rules from its about: origin.
     tokens = list(dict.fromkeys(re.findall(r"(--lima-[a-z0-9-]+)\s*:", (src / "theme.css").read_text())))

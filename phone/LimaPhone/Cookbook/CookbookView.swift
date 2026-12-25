@@ -29,8 +29,8 @@ struct CookbookView: View {
             }
             .navigationTitle("Cookbook")
             .navigationDestination(for: RecipeRoute.self) { route in
-                if let model = RecipeModel(id: route.id) {
-                    RecipeView(model: model) { path = NavigationPath() }
+                if store.record(route.id) != nil {
+                    RecipePage(source: .saved(route.id)) { path = NavigationPath() }
                 } else {
                     ContentUnavailableView("That recipe isn't in the Cookbook any more", systemImage: "frying.pan")
                 }

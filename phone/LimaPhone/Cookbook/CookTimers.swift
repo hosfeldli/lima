@@ -67,8 +67,11 @@ final class CookTimers: NSObject {
     /// Every timer the phone knows, synced and local, newest first. Resets are kept
     /// as tombstones (for the merge) but never shown.
     private(set) var all: [Timer] = []
-    /// Runs (Cook along's step) from the Macs, passed on unchanged.
-    @ObservationIgnored private var runs: [JSON] = []
+    /// Runs (Cook along's step), as timer-sync carries them: the Macs' and this
+    /// phone's, merged like the timers.
+    private(set) var runs: [JSON] = []
+    /// Runs of recipes that aren't in the Cookbook: on this phone only.
+    private(set) var localRuns: [JSON] = []
     /// Timers of recipes that aren't in the Cookbook: on this phone only.
     @ObservationIgnored private var local: Set<String> = []
     @ObservationIgnored private let file: URL
@@ -221,6 +224,48 @@ final class CookTimers: NSObject {
     }
 
     private func find(_ sid: String) -> Timer? { all.first { $0.sid == sid } }
+
+    // MARK: Cook along
+
+    /// The runs going now (none stopped), synced and local.
+    var activeRuns: [JSON] { (runs + localRuns).filter { $0["stopped"].bool != true } }
+
+    /// Cook along is on `step` of a recipe's `steps`, as LimaRecipeTimers `run` keeps
+    /// it: stamped like a timer, and (for a Cookbook recipe) on its way to the Macs.
+    func setRun(recipe: String, step: Int, steps: Int, title: String) {
+        let now = Timer.ms(Date())
+        let existing = (runs + localRuns).first { $0["cookbook"].string == recipe }
+        let count = max(1, min(200, steps))
+        let started = existing?["stopped"].bool == false ? existing?["startedAt"].number ?? now : now
+        if existing?["stopped"].bool == false, existing?["step"].int == min(count - 1, max(0, step)), existing?["steps"].int == count { return }
+        changeRun(["cookbook": .string(recipe), "stopped": false, "steps": JSON(count), "step": JSON(min(count - 1, max(0, step))),
+                   "startedAt": .number(started), "title": .string(String(title.prefix(120)))], existing: existing, at: now)
+    }
+
+    /// Cook along ended for a recipe, everywhere.
+    func stopRun(recipe: String) {
+        let existing = (runs + localRuns).first { $0["cookbook"].string == recipe }
+        guard existing?["stopped"].bool == false else { return }
+        changeRun(["cookbook": .string(recipe), "stopped": true, "steps": 1, "step": 0, "startedAt": 0, "title": ""],
+                  existing: existing, at: Timer.ms(Date()))
+    }
+
+    private func changeRun(_ fields: [String: JSON], existing: JSON?, at now: Double) {
+        load()
+        var run = fields
+        run["rev"] = .number(max(now, (existing?["rev"].number ?? 0) + 1))
+        run["by"] = .string(sync.handle ?? PhoneSync.name)
+        let recipe = fields["cookbook"]?.string ?? ""
+        runs.removeAll { $0["cookbook"].string == recipe }
+        localRuns.removeAll { $0["cookbook"].string == recipe }
+        if cookbook(recipe) {
+            runs.insert(.object(run), at: 0)
+            settle()
+            publishSoon()
+        } else if run["stopped"]?.bool != true {
+            localRuns.insert(.object(run), at: 0)
+        }
+    }
 
     /// Stamps a change by this phone and applies it. A change on a synced timer
     /// then goes to the relay.
