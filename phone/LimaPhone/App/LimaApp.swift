@@ -7,6 +7,8 @@ struct LimaApp: App {
     @Environment(\.scenePhase) private var phase
 
     init() {
+        Speed.watchMainThread()
+        Speed.mark("app init")
         // The widgets' snapshot follows the Notebook and the timers.
         NotebookStore.shared.onWrite = { WidgetPublisher.shared.update() }
         CookTimers.shared.onSettle = { WidgetPublisher.shared.update() }
@@ -40,11 +42,21 @@ struct LimaApp: App {
                 timers.watchAlarms(true)
                 WidgetPublisher.shared.update()
                 Task {
+                    // Your notes and recipes are read away from the main thread
+                    // first, so the first screen never waits on them.
+                    await NotebookStore.shared.preload()
+                    await CookbookStore.shared.preload()
                     await records.syncNow()
                     await notebook.pull()
                     await timers.pull()
                 }
                 PhoneSync.shared.startListening()
+                // The ad and tracker lists, ready before the first page opens,
+                // once the first screen is up.
+                Task {
+                    try? await Task.sleep(for: .seconds(1))
+                    ContentBlocker.shared.warm()
+                }
                 // Search and browse's pages as your Macs' iPhone container (PhoneTabs).
                 let tabs = PhoneTabs.shared
                 if tabs.browser == nil { tabs.attach(Browser.shared) } else { Task { await tabs.everything() } }

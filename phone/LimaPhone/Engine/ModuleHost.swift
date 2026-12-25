@@ -95,6 +95,7 @@ final class ModuleHost: NSObject {
     }
 
     fileprivate func ready(_ result: Result<Void, Error>) {
+        if case .success = result { Speed.mark("modules ready") }
         readyWaiter?.resume(with: result)
         readyWaiter = nil
     }

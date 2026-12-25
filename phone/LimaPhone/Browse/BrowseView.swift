@@ -51,6 +51,7 @@ struct BrowseView: View {
         }
         // Your Macs see the page in front only while Search and browse is on screen.
         .onAppear {
+            Speed.mark("first screen")
             PhoneTabs.shared.attach(browser)
             PhoneTabs.shared.setVisible(phase == .active)
         }

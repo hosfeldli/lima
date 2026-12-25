@@ -38,6 +38,7 @@ struct SearchResults: View {
         .task {
             try? await ModuleHost.shared.start()
             await SearchIndex.shared.prime()
+            Speed.mark("search ready")
         }
         .sheet(isPresented: $teaching) {
             TeachSheet(query: text) { said in
