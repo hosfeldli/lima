@@ -7,7 +7,7 @@
 	<key>CFBundleName</key>
 	<string>Lima Runtime</string>
 	<key>CFBundleShortVersionString</key>
-	<string>6.5.12</string>
+	<string>6.5.13</string>
 	<key>LSUIElement</key>
 	<true/>
 	<key>NSAppleEventsUsageDescription</key>
