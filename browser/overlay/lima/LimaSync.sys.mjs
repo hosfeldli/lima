@@ -41,7 +41,8 @@
  * nothing runs while Lima is closed. Turn Off Sync (turnOff) ends it on this
  * Mac. */
 import { CONTAINER_SYNC_PREF, containerChannel, containersForChannel, containerTabRecords, isFolderItem, syncableURL,
-  normalizeContainerChoice, pathKey, planTree, RECORD_KINDS, kindsOn, RUNTIME_KINDS, segment, segmentLabel, treeItems } from "resource://lima/ui/sync-kinds.sys.mjs";
+  normalizeContainerChoice, pathKey, phoneOfChannel, planTree, RECORD_KINDS, kindsOn, RUNTIME_KINDS, segment, segmentLabel, treeItems } from "resource://lima/ui/sync-kinds.sys.mjs";
+import { retargets } from "resource://lima/ui/phone-tabs.sys.mjs";
 import { buildMap, containerPlan, linkRecord, linksText, macRecord, planConnect, planDisconnect } from "resource://lima/ui/sync-map.sys.mjs";
 
 const lazy = {};
@@ -49,6 +50,7 @@ ChromeUtils.defineESModuleGetters(lazy, {
   ContextualIdentityService: "moz-src:///toolkit/components/contextualidentity/ContextualIdentityService.sys.mjs",
   LimaBridge: "resource://lima/LimaBridge.sys.mjs",
   LimaBackground: "resource://lima/LimaBackground.sys.mjs",
+  LimaPhoneTabs: "resource://lima/LimaPhoneTabs.sys.mjs",
   LimaZen: "resource://lima/LimaZenAdapter.sys.mjs",
   PrivateBrowsingUtils: "resource://gre/modules/PrivateBrowsingUtils.sys.mjs",
   clearTimeout: "resource://gre/modules/Timer.sys.mjs",
@@ -168,6 +170,7 @@ function containerRoot(win, container) {
   // Inside a container every tab is the container's: its name stays out of the
   // keys, so Bank here and Money there name a tab alike.
   return { win, spaceId, home: folder.groupContainer ?? folder, parentId: folder.id, folder, userContextId: container.id, container: true,
+    phone: container.choice?.mode === "phone",
     rows: () => walk(folder.groupContainer ?? folder, []).map(row => row.folder ? row : { ...row, container: "" }) };
 }
 
@@ -207,6 +210,9 @@ async function applyTree(root, synced) {
     place(folder, parent);
     folders.set(pathKey(item.path), folder);
   }
+  // An iPhone's container: a page the phone moved on from in the same tab,
+  // open here, goes to the phone's new page in place instead of closing.
+  if (root.phone) retarget(root, local, plan, tabs);
   for (const item of plan.add) {
     const path = item.path ?? [];
     const parent = homeOf(path);
@@ -243,6 +249,26 @@ async function applyTree(root, synced) {
   for (const item of [...plan.folders, ...plan.collapse]) {
     const folder = folders.get(pathKey(item.path));
     if (folder?.isConnected && !!folder.collapsed !== !!item.collapsed) folder.collapsed = !!item.collapsed;
+  }
+}
+
+/** Tabs open here (loaded) in an iPhone's container whose page the phone
+ * replaced in the same place load the phone's page instead (retargets). */
+function retarget(root, local, plan, tabs) {
+  const { win } = root;
+  const loaded = new Set(local.filter(item => !isFolderItem(item) && item.node?.linkedPanel && !item.node.hasAttribute("pending")).map(item => item.key));
+  for (const { from, to } of retargets(local, plan, loaded)) {
+    const tab = tabs.get(from.key);
+    if (!tab?.isConnected) continue;
+    try {
+      tab.linkedBrowser.loadURI(Services.io.newURI(to.url), { triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal() });
+      // It syncs by its new page from now on (see syncedURL).
+      win.gZenWindowSync?.setPinnedInitialState?.(tab, { url: to.url, title: to.title || to.url }, tab.getAttribute("image") || undefined);
+    } catch (error) { log(`retarget: ${error}`); continue; }
+    plan.remove = plan.remove.filter(key => key !== from.key);
+    plan.add = plan.add.filter(item => item.key !== to.key);
+    tabs.delete(from.key);
+    tabs.set(to.key, tab);
   }
 }
 
@@ -308,7 +334,7 @@ function layout(win, status) {
   const containers = containersHere(win).map(container => {
     let color = "";
     try { color = lazy.ContextualIdentityService.getPublicIdentityFromId(container.id)?.color ?? ""; } catch {}
-    return { name: container.name, color };
+    return { name: container.name, color, ...(container.choice.mode === "phone" ? { phone: true } : {}) };
   });
   return { name: status?.macName || "This Mac", containers };
 }
@@ -382,9 +408,14 @@ const apply = {
   /** A linked container's tree from another Mac: this Mac's container on
    * that channel takes it in, folders and order included. */
   async containerTabs(win, changes) {
-    const here = containersHere(win);
+    let here = containersHere(win);
     for (const change of changes) {
+      // An iPhone's channel: its container is made the first time it's
+      // heard from, and goes when the phone stops showing its tabs.
+      const phone = phoneOfChannel(change.i);
+      if (phone && !change.v) { await lazy.LimaPhoneTabs.stopped(win, phone); here = containersHere(win); continue; }
       if (!change.v) continue;
+      if (phone && !containersForChannel(here, change.i).length && await lazy.LimaPhoneTabs.ensure(win, phone)) here = containersHere(win);
       for (const target of containersForChannel(here, change.i)) await applyTree(containerRoot(win, target), change.v);
     }
   },
@@ -444,7 +475,7 @@ export const LimaSync = {
     // Space) are off until you link the container; sign-ins older Lima shared
     // on a link don't any more.
     const choices = containerChoices(), kept = {};
-    for (const [id, choice] of Object.entries(choices)) if (normalizeContainerChoice(choice).mode === "map") kept[id] = normalizeContainerChoice(choice);
+    for (const [id, choice] of Object.entries(choices)) if (["map", "phone"].includes(normalizeContainerChoice(choice).mode)) kept[id] = normalizeContainerChoice(choice);
     if (JSON.stringify(kept) !== JSON.stringify(choices)) Services.prefs.setStringPref(CONTAINER_SYNC_PREF, JSON.stringify(kept));
     // Pulls nobody asked for (startup, a window coming forward) wait for an
     // idle Mac on power (LimaBackground); Sync Now, publishing a change you
@@ -573,7 +604,11 @@ export const LimaSync = {
     const map = buildMap([...records.macs.values()], [...records.links.values()], status.mac, macRecord(status.mac, layout(win, status)).v);
     const { choices } = containerPlan(map);
     const next = {};
-    for (const container of containersHere(win)) if (choices[container.name]) next[container.id] = choices[container.name];
+    for (const container of containersHere(win)) {
+      // An iPhone's container follows its phone, never the map.
+      if (container.choice.mode === "phone") next[container.id] = container.choice;
+      else if (choices[container.name]) next[container.id] = choices[container.name];
+    }
     if (JSON.stringify(next) !== JSON.stringify(containerChoices())) Services.prefs.setStringPref(CONTAINER_SYNC_PREF, JSON.stringify(next));
     return map;
   },

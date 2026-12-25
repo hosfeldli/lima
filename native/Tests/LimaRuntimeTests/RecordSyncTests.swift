@@ -365,3 +365,34 @@ final class Heard: @unchecked Sendable {
         lock.withLock { list.append(data["catchUp"]?.boolValue == true ? "\(what) (catching up)" : what) }
     }
 }
+
+// MARK: Lima for iPhone's tabs (phone/LimaPhone/Sync/PhoneTabs.swift)
+
+@Test func theRecordsKeyIsTheOneThePhoneDerives() throws {
+    // The same value as phone/LimaPhoneTests/PhoneTabsTests and phone/scripts/relay_crypto.py.
+    let key = try RecordSync.key("7k2qm-8d4xr-ovnb3-hj5tc-wyp9g-a")
+    #expect(key.withUnsafeBytes { Data($0) }.map { String(format: "%02x", $0) }.joined() == "05211c601b964a594ab8fbffc6e2bd39c6881195b82312c561969880195fc2f6")
+}
+
+@Test func aPhonesTreeInItsOwnLogReachesAMacAndItsTombstoneToo() async throws {
+    let (root, folder) = try sandbox()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let a = try mac(root, "a", folder: folder)
+    let code = try await a.pairing.pair(code: nil)
+    let credentials = try RelayCredentials(code: code), key = try RecordSync.key(code)
+    let relay = TestRelays.memory(for: a.sync.folder)
+    let channel = "c:\u{2}phone\u{1}" + credentials.handle("iphone-1")
+    let escaped = #"c:\u0002phone\u0001"# + credentials.handle("iphone-1")
+    // As the phone writes it: its own JSON, sealed and framed, in the log for "<device>.tabs".
+    func put(_ record: String) async throws {
+        let frame = NotebookSync.frame(try NotebookSync.seal(Data(record.utf8), key))
+        try await relay.append(credentials, channel: credentials.channel("records"), device: credentials.handle("iphone-1.tabs"), generation: "g1", frames: frame)
+    }
+    let tabs = #"{"items":[{"key":"https:\/\/example.org\/a","path":[],"title":"A","url":"https:\/\/example.org\/a"}],"removed":[]}"#
+    try await put(#"{"d":"iphone-1","i":"\#(escaped)","k":"containerTabs","l":true,"t":1000,"v":\#(tabs)}"#)
+    let changes = try await exchange(a)
+    #expect(changes.count == 1 && changes[0].i == channel && keys(changes[0].v) == ["https://example.org/a"])
+    try await put(#"{"d":"iphone-1","i":"\#(escaped)","k":"containerTabs","l":true,"t":2000}"#)
+    let gone = try await exchange(a)
+    #expect(gone.count == 1 && gone[0].v == nil, "the phone turning its tabs off reaches the Mac as a tombstone")
+}

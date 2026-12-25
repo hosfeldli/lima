@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help bootstrap native test browser browser-source source-prepare run lint release-check release-rehearsal visual visual-update ui-test recipe-sites mini-fullscreen phone phone-run phone-test phone-sync-test clean
+.PHONY: help bootstrap native test browser browser-source source-prepare run lint release-check release-rehearsal visual visual-update ui-test recipe-sites mini-fullscreen phone phone-run phone-test phone-sync-test phone-tabs-test clean
 
 help:
 	@echo "make bootstrap  init submodules (Zen pinned in browser/lima.lock.json)"
@@ -220,6 +220,11 @@ phone-test:
 phone-sync-test:
 	python3 phone/scripts/timer_sync_e2e.py '$(PHONE_SIM)'
 	python3 phone/scripts/notebook_sync_e2e.py '$(PHONE_SIM)' build/Lima.app
+
+# The phone's pages as an iPhone container in packaged Lima (build/Lima.app, from
+# `make browser`), both ways and live, through a local relay, in the visible Simulator.
+phone-tabs-test:
+	python3 browser/tests/phone_tabs.py build/Lima.app '$(PHONE_SIM)'
 
 # Opens the Simulator app on screen, so you can watch and use it.
 phone-run: phone

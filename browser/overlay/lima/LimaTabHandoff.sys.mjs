@@ -38,6 +38,7 @@ import { handoffWords, itemFromTabState, tabStateFromItem } from "resource://lim
 import { ANSWER_MS, answerTakeOver, IN_USE_MS, inUseElsewhere, newerView, presenceKey, presenceTabs, SETTLE_MS, takeableTabs, VIEW_EVERY_MS,
   viewFields, viewOnlyWords, viewWatchers } from "resource://lima/ui/tab-elsewhere.sys.mjs";
 import { MOTION } from "resource://lima/LimaSidebarMotion.sys.mjs";
+import { phonesHeard } from "resource://lima/ui/phone-tabs.sys.mjs";
 import { registerSidebarAction } from "resource://lima/LimaSidebarActions.sys.mjs";
 
 const lazy = {};
@@ -46,6 +47,7 @@ ChromeUtils.defineESModuleGetters(lazy, {
   ContextualIdentityService: "moz-src:///toolkit/components/contextualidentity/ContextualIdentityService.sys.mjs",
   LimaBridge: "resource://lima/LimaBridge.sys.mjs",
   LimaCommands: "resource://lima/LimaCommands.sys.mjs",
+  LimaPhoneTabs: "resource://lima/LimaPhoneTabs.sys.mjs",
   callProtection: "resource://lima/LimaCallProtection.sys.mjs",
   LimaTabs: "resource://lima/LimaTabs.sys.mjs",
   LimaZen: "resource://lima/LimaZenAdapter.sys.mjs",
@@ -111,6 +113,7 @@ export const LimaTabHandoff = {
     lazy.LimaBridge.onEvent(({ event, data }) => {
       try { this.event(event, data); } catch (error) { log(`${event}: ${error}`); }
     });
+    lazy.LimaPhoneTabs.start();
     this.startLive();
     this.refresh().catch(() => {});
     registerSidebarAction({ id: "handoff-tab", kinds: ["tab"], section: 60, icon: "send",
@@ -425,6 +428,8 @@ export const LimaTabHandoff = {
     if (asked !== live.asked) return;
     live.macs = answer?.macs ?? [];
     if (answer?.me) live.me = answer.me;
+    // A paired iPhone showing its tabs here gets its container the first time.
+    try { lazy.LimaPhoneTabs.heard(phonesHeard(live.macs)); } catch (error) { log(`phone: ${error}`); }
     this.mark();
   },
 

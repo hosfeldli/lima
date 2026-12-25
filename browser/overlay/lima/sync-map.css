@@ -111,6 +111,9 @@
 
 /* Dragging a link: where it can go */
 #lima-sync-root[dragging] { cursor: grabbing; user-select: none; }
+/* An iPhone's container follows the phone and doesn't link: no grab, and a small "iPhone" mark. */
+#lima-sync-root .sync-node[data-phone="true"] { cursor: pointer; }
+.sync-node-phone { font-size: var(--lima-text-meta); }
 #lima-sync-root[dragging] .sync-node { cursor: grabbing; }
 #lima-sync-root .sync-node[data-drop="ok"] { border-color: var(--lima-signal); box-shadow: 0 0 0 2px var(--lima-signal-fill); }
 #lima-sync-root .sync-node[data-drop="blocked"] { opacity: .4; }

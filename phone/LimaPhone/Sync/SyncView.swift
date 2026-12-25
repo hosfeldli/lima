@@ -28,6 +28,7 @@ enum SettingsRoute: Hashable { case settings, sync }
 struct SyncView: View {
     private let sync = PhoneSync.shared
     private let records = PhoneRecordSync.shared
+    private let tabs = PhoneTabs.shared
     @State private var typed = ""
     @State private var working = false
     @State private var failure: String?
@@ -44,6 +45,7 @@ struct SyncView: View {
             }
             SwiftUI.Section {
                 Text("Your Notebook and Cookbook sync with your Macs: a note edited here and on a Mac merges, and a note or recipe you delete goes from both. Recipe timers follow too. Locked notes stay on each device. Everything is sealed on the device with your code; Lima's server sees only encrypted data.")
+                Text("With “Show iPhone tabs on your Mac” on, your Macs show the pages open in Search in an iPhone container, and a page opened there opens here. A page in front here follows on your Mac, view only; a click there takes it over. YouTube stays on this iPhone.")
                 Text("iOS doesn't keep Lima listening while it's closed, so what changed on your Mac arrives the next time Lima is open here.")
             }
             .font(.footnote)
@@ -55,7 +57,7 @@ struct SyncView: View {
         .confirmationDialog("Turn off sync on this iPhone?", isPresented: $confirmOff, titleVisibility: .visible) {
             Button("Turn Off", role: .destructive) { Task { await sync.turnOff() } }
         } message: {
-            Text("This iPhone forgets the code, and what it sent leaves Lima's server. Your notes and recipes stay here, and your Macs keep theirs. To sync again, enter the code.")
+            Text("This iPhone forgets the code, and what it sent leaves Lima's server: your Macs' iPhone containers go. Your notes and recipes stay here, and your Macs keep theirs. To sync again, enter the code.")
         }
     }
 
@@ -117,6 +119,8 @@ struct SyncView: View {
                     .font(.subheadline).foregroundStyle(.secondary)
             }
             .padding(.vertical, 6)
+            Toggle("Show iPhone tabs on your Mac", isOn: Binding(get: { tabs.on }, set: { value in Task { await tabs.setOn(value) } }))
+                .accessibilityIdentifier("sync-show-tabs")
             LabeledContent("Code", value: code).font(.subheadline.monospaced())
             Button("Turn Off", role: .destructive) { confirmOff = true }
         }

@@ -17,6 +17,10 @@ final class BrowserTab: NSObject, Identifiable {
     private(set) var canGoForward = false
     private(set) var blocked = 0
     var snapshot: UIImage?
+    /// The title a page had before it loaded here (a restored page, or one a Mac opened).
+    @ObservationIgnored private var givenTitle = ""
+    /// When this page was last in front (milliseconds), for your Macs.
+    @ObservationIgnored private(set) var lastUsed = 0.0
 
     /// Opens a link in a new page; set by `Browser`.
     @ObservationIgnored var openInNewTab: ((URLRequest?, WKWebViewConfiguration?) -> WKWebView?)?
@@ -25,8 +29,9 @@ final class BrowserTab: NSObject, Identifiable {
     @ObservationIgnored private var observations: [NSKeyValueObservation] = []
     @ObservationIgnored private var creating = false
 
-    init(url: URL?) {
+    init(url: URL?, title: String = "") {
         self.url = url
+        givenTitle = title
         super.init()
     }
 
@@ -37,13 +42,18 @@ final class BrowserTab: NSObject, Identifiable {
     }
 
     var hasPage: Bool { url != nil || webView?.url != nil }
-    var displayTitle: String { title.isEmpty ? AddressInput.displayHost(url) : title }
+    var displayTitle: String { title.isEmpty ? (givenTitle.isEmpty ? AddressInput.displayHost(url) : givenTitle) : title }
+    /// Its title as your Macs show it: the page's, else the one it came with.
+    var syncTitle: String { String((title.isEmpty ? givenTitle : title).prefix(300)) }
+
+    func used() { lastUsed = (Date().timeIntervalSince1970 * 1000).rounded() }
 
     /// Makes the web view (with Lima's page features) and loads the page.
     func start() async {
         guard webView == nil, !creating else { return }
         creating = true
-        let view = await WebViews.make()
+        // Live pages (LivePages) besides every page feature: followed by a Mac, or view only.
+        let view = await WebViews.make(features: [LivePages.shared])
         attach(view)
         if let url { view.load(URLRequest(url: url)) }
         creating = false
@@ -85,7 +95,11 @@ final class BrowserTab: NSObject, Identifiable {
         BlockedCounter.shared.observe(view) { [weak self] count in self?.blocked = count }
         observations = [
             view.observe(\.title, options: [.initial, .new]) { [weak self] view, _ in
-                MainActor.assumeIsolated { self?.title = view.title ?? "" }
+                MainActor.assumeIsolated {
+                    guard let self, self.title != view.title ?? "" else { return }
+                    self.title = view.title ?? ""
+                    if !self.title.isEmpty { self.onChange?() }
+                }
             },
             view.observe(\.url, options: [.initial, .new]) { [weak self] view, _ in
                 MainActor.assumeIsolated {

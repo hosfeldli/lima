@@ -42,9 +42,9 @@ All under `https://sync.lima.liamhosfeld.com/v1/g/<group>`, with `Authorization:
 |---|---|
 | `PUT /pairing` | Makes the group with its sealed pairing record (201), or confirms the same one (200); another record is 409. At most 20 new groups per address per hour |
 | `GET /pairing` | The sealed pairing record |
-| `POST /s/<channel>/<mac>?generation=G` | Appends a batch of framed records to that Mac's log. A new generation replaces the log (compaction) |
+| `POST /s/<channel>/<mac>?generation=G` | Appends a batch of framed records to that Mac's log. A new generation replaces the log (compaction). The iPhone app writes its container's tree to `records` under a handle of its own (`handle(<device>.tabs)`) |
 | `GET /s/<channel>?after=mac:gen:next,…` | Every Mac's batches after the reader's cursors (from the start when the generation changed), up to 24 MB, `more` to read on |
-| `PUT /state/<channel>/<mac>?ttl=N` | One small sealed blob per Mac (`tabs`: open tabs; `view`: the live view of the page it holds while another Mac follows it; `timers`: the Cookbook timers and Cook along runs it knows, while Cookbook sync is on, from a Mac or the iPhone app). Empty deletes. Fades 90 s after the Mac's push connection closes |
+| `PUT /state/<channel>/<mac>?ttl=N` | One small sealed blob per Mac (`tabs`: open tabs; `view`: the live view of the page it holds while another Mac follows it; `timers`: the Cookbook timers and Cook along runs it knows, while Cookbook sync is on, from a Mac or the iPhone app; the iPhone app puts `tabs` and `view` too, its `tabs` marked `phone: true`). Empty deletes. Fades 90 s after the Mac's push connection closes |
 | `GET /state/<channel>` | Every Mac's live blob |
 | `POST /m/<mac>` · `GET /m/<mac>` · `DELETE /m/<mac>/<id>` | A Mac's mailbox (Take Over): send, read, acknowledge |
 | `GET /devices` | Handles with logs or live state, and which are connected |

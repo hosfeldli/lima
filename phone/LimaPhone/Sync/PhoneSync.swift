@@ -58,6 +58,15 @@ final class PhoneSync {
     static let kinds = ["notebook", "cookbook"]
     private(set) var kindSwitches: [String: Bool] = [:]
 
+    /// Also told of every change by name ("tabs", "view", "records", "message"
+    /// for this phone's mail; "*" once connected), for features that share a
+    /// channel with another (PhoneTabs).
+    @ObservationIgnored var listeners: [@MainActor (String) async -> Void] = []
+    /// Run before Turn Off forgets the code, while the phone can still write.
+    @ObservationIgnored var beforeTurnOff: [@MainActor () async -> Void] = []
+    /// The channels the push connection names, besides `onChange`'s.
+    static let heardChannels = ["tabs", "view", "records"]
+
     init(root: URL, transport: RelayTransport? = nil) {
         self.root = root
         self.transport = transport ?? HTTPRelayTransport(base: Self.relayURL)
@@ -122,6 +131,7 @@ final class PhoneSync {
         startListening()
         for paired in onPaired { await paired() }
         for change in onChange.values { await change() }
+        for listener in listeners { await listener("*") }
     }
 
     /// Forgets the code, as a Mac's Turn Off Sync does: the phone's logs and
@@ -129,6 +139,7 @@ final class PhoneSync {
     /// it), and what it knew of your Macs leaves the phone. Your notes and
     /// recipes here stay, and your Macs keep theirs.
     func turnOff() async {
+        for hook in beforeTurnOff { await hook() }
         stopListening()
         if let credentials, let handle {
             do { try await transport.forget(credentials, device: handle) } catch {
@@ -210,14 +221,16 @@ final class PhoneSync {
     func startListening() {
         guard listening == nil, let credentials, let handle else { return }
         let transport = transport
-        let names = Dictionary(uniqueKeysWithValues: onChange.keys.map { (credentials.channel($0), $0) })
+        let names = Dictionary(uniqueKeysWithValues: Set(onChange.keys).union(Self.heardChannels).map { (credentials.channel($0), $0) })
         listening = Task { [weak self] in
             var delay: UInt64 = 500
             while !Task.isCancelled {
                 let began = Date()
                 do {
                     try await transport.listen(credentials, device: handle) { event in
-                        let name = event.kind == "open" ? "*" : event.channel.flatMap { names[$0] }
+                        // Mail is this phone's own (Take Over); a device going away changes who holds a page.
+                        let name = event.kind == "open" ? "*" : event.kind == "mail" ? "message"
+                            : event.kind == "away" || event.kind == "left" ? "tabs" : event.channel.flatMap { names[$0] }
                         guard let name else { return }
                         Task { @MainActor in await self?.heard(name) }
                     }
@@ -245,5 +258,6 @@ final class PhoneSync {
         } else {
             await onChange[name]?()
         }
+        for listener in listeners { await listener(name) }
     }
 }
