@@ -43,16 +43,6 @@ struct SyncTests {
         #expect(try await ModuleHost.shared.call("timer-sync.sys.mjs", "timerSyncId", ["r-1", 2, 0]) == .string(CookTimers.syncID("r-1", 2, 0)))
     }
 
-    @Test func aTimerKeepsItsPlaceInTheStepsOwnTimesWhenOthersAreHidden() async throws {
-        let record: JSON = ["id": "r-2", "title": "Bread", "recipe": ["title": "Bread", "steps": [
-            ["text": "Proof, then bake.", "timers": [["minutes": 5, "optional": true, "label": "5 min"], ["minutes": 30, "label": "30 min"]]],
-            ["text": "Let it cool on a rack."],
-        ]]]
-        let facts = try await ModuleHost.shared.call("phone-cookbook.js", "view", [record], as: RecipeFacts.self)
-        #expect(facts.steps[0].timers.map(\.index) == [1], "the hidden optional time keeps index 0")
-        #expect(facts.steps[1].timers.allSatisfy { $0.index == 0 && $0.typical })
-    }
-
     @Test func pairingChecksTheCodeAgainstTheRelay() async throws {
         let (relay, folder) = try await Self.macPaired()
         let sync = PhoneSync(root: folder, transport: relay)

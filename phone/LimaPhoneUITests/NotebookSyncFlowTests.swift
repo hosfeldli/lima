@@ -60,14 +60,23 @@ final class NotebookSyncFlowTests: XCTestCase {
         XCTAssertTrue(soup.waitForExistence(timeout: 30), "the Mac's recipe didn't arrive")
         XCTAssertTrue(app.staticTexts["Phone Bread"].firstMatch.exists, "the phone's own recipe stays")
         soup.tap()
-        XCTAssertTrue(app.buttons["Pause the 20 min timer"].waitForExistence(timeout: 30), "the Mac's timer didn't show on its step")
+        // The Mac's recipe page: Cook along's first step shows the Mac's running timer.
+        let page = app.webViews["recipe-page"]
+        let cook = page.buttons.matching(NSPredicate(format: "label IN {'Cook along', 'Back to cooking'}")).firstMatch
+        XCTAssertTrue(cook.waitForExistence(timeout: 20), "the recipe page didn't draw")
+        page.reveal(cook)
+        cook.tap()
+        XCTAssertTrue(page.buttons["Pause"].waitForExistence(timeout: 30), "the Mac's timer didn't show on its step")
         shot(app, "e5-mac-recipe-and-timer")
+        page.buttons["Leave Cook along"].tap()
         // Delete the phone's recipe: it leaves the Mac's Cookbook too.
         app.navigationBars.buttons.element(boundBy: 0).tap()
         app.staticTexts["Phone Bread"].firstMatch.tap()
-        app.navigationBars.buttons["More"].tap()
+        let delete = app.webViews["recipe-page"].buttons["Delete"]
+        XCTAssertTrue(delete.waitForExistence(timeout: 20))
+        app.webViews["recipe-page"].reveal(delete)
+        delete.tap()
         app.buttons["Delete Recipe"].firstMatch.tap()
-        app.sheets.buttons["Delete Recipe"].firstMatch.tap()
         XCTAssertTrue(waitUntilGone(app.staticTexts["Phone Bread"].firstMatch, timeout: 10))
         signal("recipe-deleted")
 

@@ -52,7 +52,7 @@ struct SearchResults: View {
                 SwiftUI.Section("Your recipes") {
                     ForEach(model.recipes) { row in
                         NavigationLink {
-                            if let recipe = RecipeModel(id: row.id) { RecipeView(model: recipe) }
+                            RecipePage(source: .saved(row.id))
                         } label: {
                             ResultLabel(row: row, symbol: "fork.knife",
                                         detail: CookbookStore.shared.record(row.id)?["recipe"]["source"]["site"].string ?? "")

@@ -2,8 +2,13 @@
 
 A module that needs Firefox (ChromeUtils, Services, IOUtils) can't run on the phone,
 so finding one stops the build instead of shipping something that fails at runtime.
+
+The Mac's Cookbook page comes too: cookbook.js (the page itself, with lib.js,
+recipe-view.js and everything they import) and its stylesheets. The phone shows
+that page, unchanged, in a web view (Cookbook/RecipePage.swift), and answers its
+`window.lima` calls itself (Engine/JS/phone-bridge.js, Cookbook/RecipePageBridge.swift).
 """
-import pathlib, re, shutil, sys
+import json, pathlib, re, shutil, sys
 
 # The modules the phone uses. Their imports come along automatically.
 ROOTS = [
@@ -19,6 +24,15 @@ ROOTS = [
     "tab-elsewhere.sys.mjs",   # live pages: who holds a page, Take Over, which fields follow
     "sync-kinds.sys.mjs",      # a linked container's tree (the phone's tabs on your Macs)
 ]
+# The Mac's own about:lima pages the phone shows. Their imports come along too.
+PAGES = [
+    "cookbook.js",             # the Cookbook page: a recipe, and Cook along
+]
+# The pages' stylesheets, as app.html loads them for the Cookbook.
+STYLES = ["theme.css", "cookbook.css"]
+# Made at build time from the Mac's sources, as the Mac's repack makes them
+# (browser/scripts/bundle_ui.py), rather than copied.
+GENERATED = {"icons.js"}
 # Classic scripts the modules are given rather than import: the vendored
 # ProseMirror bundle carries Yjs and y-prosemirror, which note-crdt needs.
 VENDOR = ["vendor/prosemirror.js"]
@@ -28,12 +42,14 @@ IMPORT = re.compile(r"""(?:from|import)\s*["'](\./[^"']+)["']""")
 
 def main(src: str, dest: str) -> None:
     src_dir, dest_dir = pathlib.Path(src).resolve(), pathlib.Path(dest)
-    seen, todo = set(), list(ROOTS)
+    seen, todo = set(), list(ROOTS) + list(PAGES)
     while todo:
         name = todo.pop()
         if name in seen:
             continue
         seen.add(name)
+        if name in GENERATED:
+            continue
         text = (src_dir / name).read_text()
         if FIREFOX.search(text):
             sys.exit(f"shared_js: {name} needs Firefox and can't run on the phone")
@@ -41,12 +57,20 @@ def main(src: str, dest: str) -> None:
     if dest_dir.exists():
         shutil.rmtree(dest_dir)
     dest_dir.mkdir(parents=True)
-    for name in sorted(seen):
+    for name in sorted(seen - GENERATED):
+        shutil.copy2(src_dir / name, dest_dir / name)
+    if "icons.js" in seen:
+        # The same file the Mac's repack writes from icons.json.
+        sys.path.insert(0, str(src_dir.parents[2] / "scripts"))
+        from bundle_ui import icons_module
+        (dest_dir / "icons.js").write_text(icons_module(json.loads((src_dir / "icons.json").read_text())))
+    for name in STYLES:
         shutil.copy2(src_dir / name, dest_dir / name)
     for name in VENDOR:
         (dest_dir / name).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(src_dir / name, dest_dir / name)
-    print(f"shared_js: copied {len(seen)} modules and {len(VENDOR)} vendored script: {', '.join(sorted(seen) + VENDOR)}")
+    print(f"shared_js: copied {len(seen)} modules, {len(STYLES)} stylesheets and {len(VENDOR)} vendored script: "
+          f"{', '.join(sorted(seen) + STYLES + VENDOR)}")
 
 
 if __name__ == "__main__":

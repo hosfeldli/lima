@@ -153,30 +153,17 @@ enum RecipeButton {
     }
 }
 
-/// A page's recipe on its own, with Save to Cookbook.
+/// A page's recipe on its own: the Mac's recipe page, with Save to Cookbook.
 struct PageRecipeSheet: View {
     let recipe: JSON
     @Environment(\.dismiss) private var dismiss
-    @State private var model: RecipeModel?
-    @State private var failure: String?
 
     var body: some View {
         NavigationStack {
-            Group {
-                if let model {
-                    RecipeView(model: model, showsSave: true)
-                } else if let failure {
-                    ContentUnavailableView("This recipe didn't open", systemImage: "exclamationmark.triangle", description: Text(failure))
-                } else {
-                    ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+            RecipePage(source: .found(recipe)) { dismiss() }
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } }
                 }
-            }
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } }
-            }
-        }
-        .task {
-            do { model = try await RecipeModel.fromPage(recipe: recipe) } catch { failure = error.localizedDescription }
         }
     }
 }

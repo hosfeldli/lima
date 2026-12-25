@@ -78,35 +78,7 @@ struct CookbookStoreTests {
 }
 
 @MainActor
-struct RecipeScalingTests {
-    private func view(_ state: JSON) async throws -> RecipeFacts {
-        var record: JSON = ["id": "dal-1", "title": "Dal", "recipe": pageRecipe]
-        record["state"] = state
-        return try await ModuleHost.shared.call("phone-cookbook.js", "view", [record], as: RecipeFacts.self)
-    }
-
-    @Test func doublingTheServingsDoublesAmountsButSeasoningGentler() async throws {
-        let base = try await view([:])
-        #expect(base.servings == 4)
-        #expect(base.ingredients.first { $0.index == 0 }?.amount == "200 g")
-        let doubled = try await view(["servings": 8])
-        #expect(doubled.scaled)
-        #expect(doubled.ingredients.first { $0.index == 0 }?.amount == "400 g")
-        let salt = try #require(doubled.ingredients.first { $0.index == 1 })
-        #expect(salt.gentle == true)
-        #expect(salt.amount != "2 tsp")
-        #expect(doubled.ingredients.first { $0.index == 2 }?.amount == "4")
-    }
-
-    @Test func cupsConvertWeightsAndStepsKeepTheirTimers() async throws {
-        let cups = try await view(["system": "cups"])
-        #expect(cups.system == "cups")
-        #expect(cups.ingredients.first { $0.index == 0 }?.amount?.hasSuffix("oz") == true)
-        let simmer = try #require(cups.steps.first { $0.index == 1 })
-        #expect(simmer.timers.first?.seconds == 1200)
-        #expect(simmer.timers.first?.typical == false)
-    }
-
+struct ShoppingListTests {
     @Test func aShoppingListAddsTheSameIngredientAcrossRecipes() async throws {
         let one: JSON = ["id": "a", "recipe": pageRecipe]
         var two: JSON = ["id": "b", "recipe": pageRecipe]
