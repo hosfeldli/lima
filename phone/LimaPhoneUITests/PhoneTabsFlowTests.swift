@@ -18,6 +18,8 @@ final class PhoneTabsFlowTests: XCTestCase {
         }
         let app = XCUIApplication()
         app.launchEnvironment["LIMA_RELAY_URL"] = relay
+        // No pages left from an earlier run.
+        app.launchArguments += ["-browse.pages", "()", "-browse.titles", "()"]
         app.launch()
 
         // Pair with the Mac's code; the switch is on by default.
@@ -41,7 +43,7 @@ final class PhoneTabsFlowTests: XCTestCase {
         address.typeText(plan + "\n")
         let web = app.webViews.firstMatch
         XCTAssertTrue(web.waitForExistence(timeout: 20))
-        XCTAssertTrue(web.staticTexts["Quarterly plan"].waitForExistence(timeout: 20), "the plan page loads")
+        XCTAssertTrue(app.staticTexts["Plan"].firstMatch.waitForExistence(timeout: 20), "the plan page loads (its title in the address bar)")
         shot(app, "2-plan")
 
         // The Mac opens a page in its iPhone container: it arrives here.
@@ -70,8 +72,10 @@ final class PhoneTabsFlowTests: XCTestCase {
         app.tabBars.buttons["Pages"].tap()
         if !toggle.waitForExistence(timeout: 3) { app.buttons["Sync"].firstMatch.tap() }
         XCTAssertTrue(toggle.waitForExistence(timeout: 10))
-        toggle.tap()
-        XCTAssertEqual(toggle.value as? String, "0")
+        // The switch itself, at the row's trailing edge (the middle is its label).
+        toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+        let off = expectation(for: NSPredicate(format: "value == '0'"), evaluatedWith: toggle)
+        wait(for: [off], timeout: 5)
         shot(app, "5-off")
         // phone_tabs.py checks the container leaves the Mac; stay open meanwhile.
         if let wait = environment["LIMA_TABS_WAIT_OFF"].flatMap(Double.init) { Thread.sleep(forTimeInterval: wait) }

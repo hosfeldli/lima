@@ -347,6 +347,8 @@ final class PhoneTabs {
         let order = synced["items"].items.filter { $0["folder"].bool != true }.compactMap { $0["key"].string }.compactMap { byKey[$0]?.id }
         browser.syncOrder(order)
         log.append("applied +\(plan["add"].items.count) -\(plan["remove"].items.count)")
+        // Your Macs see the pages here change too (which of them are open).
+        publishPresenceSoon(fast: true)
         // What the phone has now is what it took in, unless it has news of its own.
         if let now = await tree(), now.items == synced["items"].items { saved["sent"] = .array(now.items); save() }
     }

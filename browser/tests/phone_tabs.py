@@ -55,7 +55,7 @@ SHAPE = PHONE + r"""
 const folder = iphone();
 const others = [...win.gBrowser.tabs].filter(tab => !folder || !folder.contains(tab)).map(tab => tabURL(tab) + "|" + (tab.group?.label ?? ""));
 return { at: Date.now(), shape: folder ? containerShape("iPhone") : null, icon: (() => { try { return folder?.iconURL ?? null; } catch { return null; } })(),
-  window: !!folder && folder.ownerGlobal === win, others, phones: LimaPhoneTabs.debug(),
+  window: !!folder && folder.ownerDocument === win.document, others, phones: LimaPhoneTabs.debug(),
   containers: JSON.parse(Services.prefs.getStringPref("lima.sync.containers", "{}")) };
 """
 
@@ -168,7 +168,7 @@ def main(app, sim):
                                TEST_RUNNER_LIMA_TABS_PLAN=plan, TEST_RUNNER_LIMA_TABS_MAC_TITLE=MAC_TITLE, TEST_RUNNER_LIMA_TABS_WAIT_OFF="20")
             if os.environ.get("LIMA_SHOTS"):
                 environment["TEST_RUNNER_LIMA_SHOTS"] = os.environ["LIMA_SHOTS"]
-            ui_log = open(base / "ui.log", "w")
+            ui_log = open(DERIVED / "phone-tabs-ui.log", "w")
             ui = subprocess.Popen([str(a) for a in xcode] + ["test-without-building", "-only-testing:LimaPhoneUITests/PhoneTabsFlowTests"],
                                   env=environment, stdout=ui_log, stderr=subprocess.STDOUT)
 
@@ -195,8 +195,8 @@ def main(app, sim):
 
             # 3. Opened on the Mac, the phone's page is view only and follows the phone.
             time.sleep(3)  # the UI test closes the page list and goes back to the plan
-            chrome(lima, PHONE + LIVE_SELECT, {"url": plan})
-            held = chrome(lima, PHONE + LIVE_VIEW, {"url": plan, "phase": "held", "ms": 30000})
+            chrome(lima, COMMON + LIVE_SELECT, {"url": plan})
+            held = chrome(lima, COMMON + LIVE_VIEW, {"url": plan, "phase": "held", "ms": 30000})
             view = (held or {}).get("view") or {}
             check(view.get("phase") == "held" and "iPhone" in view.get("title", "") and view.get("action") == "Take Over",
                   f"the Mac shows the phone's page view only: In use on iPhone, click to take over: {view}")
@@ -204,18 +204,19 @@ def main(app, sim):
 
             def scrolled():
                 y = in_page(lima, "return Math.round(scrollY);", [])
-                if not ys or ys[-1] != y:
+                if y is not None and (not ys or ys[-1] != y):
                     ys.append(y)
                 return len(ys) >= 3 and max(ys) > 100
 
             followed = wait_for(scrolled, 60, 0.3)
             phone_view = next(iter(relay.states("view").values()), None)
-            check(bool(followed), f"and it follows the phone's scrolling live: Mac at {ys}, the phone's view {phone_view and phone_view.get('scroll')}")
+            check(bool(followed), f"and it follows the phone's scrolling live: Mac at {ys}, the phone's view {phone_view and phone_view.get('scroll')}"
+                  f" {chrome(lima, COMMON + HANDOFF + 'return { views: live().views, log: live().log.slice(-10) };')}")
 
             # 4. The first click takes it over; the phone's copy shows the bar (the UI test waits for it).
             clicked = time.time()
             page_input(lima, [("click", "h1")])
-            gone = chrome(lima, PHONE + LIVE_VIEW, {"url": plan, "phase": "none", "ms": 12000})
+            gone = chrome(lima, COMMON + LIVE_VIEW, {"url": plan, "phase": "none", "ms": 12000})
             if gone and not gone["view"]:
                 timings["takeOver"] = gone["at"] - int(clicked * 1000)
             check(bool(gone) and not gone["view"] and not gone["lock"], f"the Mac's first click takes it over: its page is live ({timings.get('takeOver')} ms) {gone and gone['log']}")
@@ -223,14 +224,14 @@ def main(app, sim):
             check(bool(given), "the phone stops claiming the page it handed over")
 
             # 5. Turned off on the phone: the iPhone container leaves the Mac.
-            off = chrome(lima, UNTIL_SHAPE, {"gone": True, "ms": 120000})
+            off = chrome(lima, UNTIL_SHAPE, {"gone": True, "ms": 100000})
             check(bool(off) and not off["there"], f"'Show iPhone tabs on your Mac' off: the iPhone container leaves the Mac: {off}")
             check(relay.phone() is None, "and the phone's tabs leave the relay")
             ui.wait(timeout=300)
             ui_log.close()
             ok = ui.returncode == 0
             if not ok:
-                tail = (base / "ui.log").read_text().splitlines()[-40:]
+                tail = (DERIVED / "phone-tabs-ui.log").read_text().splitlines()[-40:]
                 print("\n".join(tail))
             check(ok, "the phone's half (PhoneTabsFlowTests) passed")
         finally:
