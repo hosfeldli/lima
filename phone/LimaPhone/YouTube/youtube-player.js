@@ -47,7 +47,11 @@
 
   // ---- Now Playing -------------------------------------------------------------
   const videoID = () => new URL(location.href).searchParams.get("v");
-  const VIDEO_ITEMS = "ytm-playlist-panel-video-renderer, ytm-video-with-context-renderer, ytm-compact-video-renderer";
+  // Beside a playing video (the playlist, then YouTube's own Up Next), and on Home and the
+  // other feeds, where each video is a rich item.
+  const VIDEO_ITEMS = "ytm-playlist-panel-video-renderer, ytm-video-with-context-renderer, ytm-compact-video-renderer, ytm-rich-item-renderer";
+  const ADS = ".ad-showing, ytm-promoted-video-renderer, ytm-ad-slot-renderer, ad-slot-renderer";
+  const isAdItem = item => !!(item.closest(ADS) || item.querySelector(ADS));
   const metadata = () => {
     const session = navigator.mediaSession?.metadata;
     const v = video();
@@ -90,6 +94,25 @@
     const queued = await ask({ type: "queueNext" });
     if (typeof queued === "string" && queued) window.__limaYT?.playVideo(queued);
   }, true);
+
+  // ---- Sound for videos Lima started ------------------------------------------------
+  // A video that starts without a tap in the page (from the car, Play Next, next) is
+  // started muted by YouTube. Lima turns the sound on for the main player of a watch
+  // page it asked for; Home's silent previews stay silent. Kept in the tab's session
+  // storage, since a video can start in a new page load.
+  const SOUND = "__limaSound";
+  const wantSound = () => { try { sessionStorage.setItem(SOUND, String(Date.now())); } catch {} };
+  const soundWanted = () => { try { return Date.now() - Number(sessionStorage.getItem(SOUND) || 0) < 60000; } catch { return false; } };
+  const soundOn = v => {
+    if (!(v instanceof HTMLVideoElement) || !v.muted || isAd(v) || !videoID() || !v.closest("#movie_player, #player")) return false;
+    try { sessionStorage.removeItem(SOUND); } catch {}
+    const p = player();
+    if (p?.unMute) p.unMute();
+    v.muted = false;
+    if (v.paused) v.play().catch(() => {});
+    return true;
+  };
+  document.addEventListener("playing", event => { if (soundWanted()) soundOn(event.target); }, true);
 
   // ---- Sponsor skipping ---------------------------------------------------------
   let segments = [];
@@ -136,7 +159,9 @@
     // behind its back again, so Now Playing's play didn't hold.
     play() {
       pausedByUser = false;
+      wantSound();
       const p = player();
+      if (soundOn(video())) return;
       if (p?.playVideo) p.playVideo(); else video()?.play().catch(() => {});
       setTimeout(() => { const v = video(); if (v?.paused && !pausedByUser) v.play().catch(() => {}); }, 400);
     },
@@ -153,6 +178,7 @@
     // Play Next comes first: a video you chose in Lima plays before YouTube's own.
     async next() {
       pausedByUser = false;
+      wantSound();
       const queued = await ask({ type: "queueNext" });
       if (typeof queued === "string" && queued) return this.playVideo(queued) && "queue";
       const own = document.querySelector(".player-control-next-button:not([disabled]), button[aria-label='Next video' i]:not([disabled])");
@@ -168,7 +194,7 @@
       if (v && v.currentTime > 3) { this.seek(0); return "start"; }
       const own = document.querySelector(".player-control-previous-button:not([disabled]), button[aria-label='Previous video' i]:not([disabled])");
       if (own) { own.click(); return "button"; }
-      if (history.length > 1) { pausedByUser = false; history.back(); return "back"; }
+      if (history.length > 1) { pausedByUser = false; wantSound(); history.back(); return "back"; }
       if (v) v.currentTime = 0;
       return "start";
     },
@@ -177,6 +203,7 @@
     playVideo(id) {
       if (!/^[\w-]{6,20}$/.test(String(id))) return false;
       pausedByUser = false;
+      wantSound();
       const link = [...document.querySelectorAll(`a[href*='v=${id}']`)].find(a => a.closest(VIDEO_ITEMS));
       if (link) { link.click(); return "link"; }
       location.assign(`/watch?v=${id}`);
@@ -188,7 +215,7 @@
       if (!/^[\w-]{6,20}$/.test(String(id))) return null;
       for (const item of document.querySelectorAll(VIDEO_ITEMS)) {
         const link = item.querySelector(`a[href*='v=${id}']`);
-        if (link && !item.closest(".ad-showing, ytm-promoted-video-renderer, ytm-ad-slot-renderer")) return describeItem(item, id);
+        if (link && !isAdItem(item)) return describeItem(item, id);
       }
       return null;
     },
@@ -221,6 +248,62 @@
       thumbnail: `https://i.ytimg.com/vi/${id}/mqdefault.jpg`,
     };
   }
+  // YouTube only draws the tiles that are on screen, and Lima's page isn't on one while
+  // you're on another tab or the phone is locked in the car. The videos are still in the
+  // data the page loaded with, so Up Next reads them from there when no tiles are drawn.
+  // That data belongs to the address the page loaded at: YouTube keeps it as it is when
+  // you move to another page inside it.
+  const loadedAt = location.href.split("#")[0];
+  const content = text => (typeof text === "string" ? text : text?.content || text?.simpleText
+    || (text?.runs || []).map(run => run.text).join("") || "").trim();
+  function dataItem(key, value) {
+    if (key === "lockupViewModel") {
+      if (value.contentType !== "LOCKUP_CONTENT_TYPE_VIDEO" || !value.contentId) return null;
+      const meta = value.metadata?.lockupMetadataViewModel;
+      const parts = (meta?.metadata?.contentMetadataViewModel?.metadataRows || [])
+        .flatMap(row => (row.metadataParts || []).map(part => content(part.text)));
+      const badges = (value.contentImage?.thumbnailViewModel?.overlays || [])
+        .flatMap(overlay => overlay.thumbnailBottomOverlayViewModel?.badges || [])
+        .map(badge => badge.thumbnailBadgeViewModel?.text || "");
+      return { id: value.contentId, title: content(meta?.title), parts, length: badges.find(Boolean) || "" };
+    }
+    if (/^(videoRenderer|compactVideoRenderer|playlistPanelVideoRenderer|videoWithContextRenderer)$/.test(key)) {
+      if (!value.videoId) return null;
+      const parts = [content(value.shortBylineText || value.longBylineText || value.ownerText), content(value.shortViewCountText || value.viewCountText)];
+      return { id: value.videoId, title: content(value.title || value.headline), parts, length: content(value.lengthText) };
+    }
+    return null;
+  }
+  function dataItems(seen) {
+    const data = window.ytInitialData;
+    if (!data || location.href.split("#")[0] !== loadedAt) return [];
+    const items = [];
+    const walk = (node, depth) => {
+      if (!node || typeof node !== "object" || depth > 60 || items.length >= 20) return;
+      for (const [key, value] of Object.entries(node)) {
+        if (!value || typeof value !== "object") continue;
+        // Ads, Shorts and whatever YouTube marks as promoted are left out, with all inside them.
+        if (/^(adSlotRenderer|promotedVideoRenderer|promotedSparklesWebRenderer|reelShelfRenderer|reelItemRenderer|shortsLockupViewModel|richShelfRenderer)$/.test(key)) continue;
+        const found = dataItem(key, value);
+        if (found) {
+          if (found.title && !seen.has(found.id) && /^[\w-]{6,}$/.test(found.id)) {
+            seen.add(found.id);
+            const views = found.parts.find(part => /\bviews?\b|\bwatching\b/i.test(part)) || "";
+            items.push({
+              id: found.id, title: found.title,
+              channel: found.parts.find(part => part && part !== views && !/\bago\b/i.test(part)) || "",
+              length: found.length, views,
+              thumbnail: `https://i.ytimg.com/vi/${found.id}/mqdefault.jpg`,
+            });
+          }
+          continue;
+        }
+        walk(value, depth + 1);
+      }
+    };
+    walk(data, 0);
+    return items;
+  }
   function upNext() {
     const current = videoID();
     const seen = new Set(current ? [current] : []);
@@ -229,13 +312,14 @@
       const link = item.querySelector("a[href*='/watch']");
       let id = null;
       try { id = link && new URL(link.href, location.href).searchParams.get("v"); } catch {}
-      if (!id || seen.has(id) || item.closest(".ad-showing, ytm-promoted-video-renderer, ytm-ad-slot-renderer")) continue;
+      if (!id || seen.has(id) || isAdItem(item)) continue;
       const described = describeItem(item, id);
       if (!described) continue;
       seen.add(id);
       items.push(described);
       if (items.length >= 20) break;
     }
+    if (!items.length) items.push(...dataItems(seen));
     return { type: "upNext", watching: !!current, items };
   }
   let lastUpNext = "";
@@ -248,6 +332,7 @@
   };
   new MutationObserver(() => { if (!upNextTimer) upNextTimer = setTimeout(sendUpNext, 1500); })
     .observe(document, { childList: true, subtree: true });
+  window.addEventListener("load", () => setTimeout(sendUpNext, 500));
 
   // ---- The Lock Screen's, Control Center's, the car's and AirPods' buttons --------
   // WebKit hands every one of them to the page's media session, never to the app,

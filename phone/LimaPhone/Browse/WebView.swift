@@ -64,12 +64,24 @@ struct WebViewHost: UIViewRepresentable {
     func updateUIView(_ host: HostView, context: Context) { host.show(view) }
 
     final class HostView: UIView {
+        private weak var child: UIView?
+
         func show(_ child: UIView) {
+            self.child = child
             guard child.superview !== self else { return }
             subviews.forEach { $0.removeFromSuperview() }
             child.frame = bounds
+            child.alpha = 1
+            child.isUserInteractionEnabled = true
             child.autoresizingMask = [.flexibleWidth, .flexibleHeight]
             addSubview(child)
+        }
+
+        // A view parked elsewhere while this one was off screen (YouTube's, so it plays on)
+        // comes back when this one is on screen again.
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            if window != nil, let child, child.superview !== self { show(child) }
         }
     }
 }

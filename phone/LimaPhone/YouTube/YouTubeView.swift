@@ -58,6 +58,8 @@ struct YouTubeView: View {
         .animation(reduceMotion ? .easeInOut(duration: 0.2) : .snappy, value: player.note)
         .animation(.easeInOut(duration: 0.2), value: player.nowPlaying?.playing)
         .task { await player.start() }
+        // Leaving the tab takes the page out of its window; it's kept in one so it plays on.
+        .onDisappear { DispatchQueue.main.async { player.park() } }
     }
 }
 

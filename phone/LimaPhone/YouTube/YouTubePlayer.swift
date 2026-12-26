@@ -1,4 +1,5 @@
 import AVFoundation
+import CarPlay
 import SwiftUI
 import WebKit
 import os
@@ -13,7 +14,7 @@ final class YouTubePlayer: NSObject {
     static let shared = YouTubePlayer()
 
     /// A video the page lists to play next, as YouTube shows it ("8:01", "15M views").
-    struct Video: Equatable, Identifiable {
+    struct Video: Equatable, Identifiable, Codable {
         var id: String
         var title: String
         var channel: String
@@ -97,10 +98,29 @@ final class YouTubePlayer: NSObject {
     /// A short note when Lima acted ("Skipped sponsor"); clears itself.
     private(set) var note: String?
     private(set) var canGoBack = false
-    /// What the page lists next: a video's Up next, else the home feed.
-    private(set) var upNext: [Video] = []
+    /// What the page lists next: a video's Up next, else the home feed. The last list is
+    /// kept on the phone, so CarPlay shows it at once, before the page has loaded again.
+    private(set) var upNext: [Video] = Saved.read()?.items ?? []
     /// Whether `upNext` is a video's Up next (true) or the home feed (false).
-    private(set) var upNextIsWatching = false
+    private(set) var upNextIsWatching = Saved.read()?.watching ?? false
+
+    /// The last Up Next, in Caches on the phone only. Readable once the phone has been
+    /// unlocked after starting, so a phone locked in the car can still show it.
+    private struct Saved: Codable {
+        var items: [Video]
+        var watching: Bool
+
+        static var file: URL {
+            FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("up-next.json")
+        }
+        static func read() -> Saved? {
+            (try? Data(contentsOf: file)).flatMap { try? JSONDecoder().decode(Saved.self, from: $0) }
+        }
+        func write() {
+            guard let data = try? JSONEncoder().encode(self) else { return }
+            try? data.write(to: Self.file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        }
+    }
     /// Play Next: what plays before YouTube's own Up Next.
     private(set) var queue = PlayQueue()
 
@@ -137,19 +157,58 @@ final class YouTubePlayer: NSObject {
         if let text = UserDefaults.standard.string(forKey: "LimaShowNote") {
             Task { try? await Task.sleep(for: .seconds(6)); show(note: text) }
         }
-        // -LimaProbe <script>: logs what the script returns every 5 s, for checking by hand.
-        if let probe = UserDefaults.standard.string(forKey: "LimaProbe") {
+        // -LimaProbe <script>, or the script in Caches/probe.js (put there with devicectl, for a
+        // phone that's locked in a car): logs what it returns every 5 s, also to Caches/probe.log.
+        let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+        let script = caches.appendingPathComponent("probe.js")
+        if UserDefaults.standard.string(forKey: "LimaProbe") != nil || FileManager.default.fileExists(atPath: script.path) {
+            let out = caches.appendingPathComponent("probe.log")
             Task { [weak view] in
                 while let view {
                     try? await Task.sleep(for: .seconds(5))
+                    // Read again each time, so a new probe.js needs no relaunch.
+                    guard let probe = UserDefaults.standard.string(forKey: "LimaProbe")
+                        ?? (try? String(contentsOf: script, encoding: .utf8)) else { continue }
+                    let asked = Date()
                     let result = try? await view.evaluateJavaScript(probe)
-                    Self.log.notice("probe: \(String(describing: result), privacy: .public)")
-                    FileHandle.standardError.write(Data("probe: \(String(describing: result))\n".utf8))
+                    let waited = String(format: "%.1fs", Date().timeIntervalSince(asked))
+                    let state = UIApplication.shared.applicationState == .active ? "active" : "background"
+                    let line = "\(Date().formatted(date: .omitted, time: .standard)) \(state), answered in \(waited): \(String(describing: result))\n"
+                    Self.log.notice("probe: \(line, privacy: .public)")
+                    FileHandle.standardError.write(Data(line.utf8))
+                    if let handle = try? FileHandle(forWritingTo: out) { handle.seekToEndOfFile(); handle.write(Data(line.utf8)); try? handle.close() }
+                    else { try? Data(line.utf8).write(to: out) }
                 }
             }
         }
         #endif
         watchAppState()
+        // Not yet on screen in the YouTube tab (CarPlay started it): kept in a window anyway.
+        DispatchQueue.main.async { [weak self] in self?.park() }
+    }
+
+    /// WebKit loads no video in a web view that isn't in a window, and YouTube draws no
+    /// tiles there. When the YouTube tab isn't showing the page (you're on another tab,
+    /// or CarPlay started Lima on a locked phone), it waits out of sight behind Lima's
+    /// own screens, or in CarPlay's window when the phone has none. The tab takes it back.
+    func park() {
+        guard let view = webView, view.window == nil else { return }
+        let scenes = UIApplication.shared.connectedScenes
+        let phone = scenes.compactMap { $0 as? UIWindowScene }.filter { $0.activationState != .unattached }
+            .sorted { $0.activationState.rawValue < $1.activationState.rawValue }
+            .lazy.compactMap { $0.windows.first { $0.isKeyWindow } ?? $0.windows.first }.first
+        let car = scenes.compactMap { ($0 as? CPTemplateApplicationScene)?.carWindow }.first
+        guard let window = phone ?? car else {
+            Self.log.notice("no window to keep YouTube in")
+            return
+        }
+        view.removeFromSuperview()
+        view.frame = window.bounds
+        view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        view.alpha = 0.01
+        view.isUserInteractionEnabled = false
+        window.insertSubview(view, at: 0)
+        Self.log.notice("kept YouTube in the \(phone != nil ? "phone's" : "car's", privacy: .public) window")
     }
 
     /// Plays one of `upNext` (CarPlay), in the page, so it plays on with the screen off.
@@ -157,8 +216,9 @@ final class YouTubePlayer: NSObject {
         let id = video.id.filter { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_") }
         guard !id.isEmpty, let url = YouTubeLinks.watch(id) else { return }
         if webView == nil {
-            Task { await start(); webView?.load(URLRequest(url: url)) }
+            Task { await start(); park(); webView?.load(URLRequest(url: url)) }
         } else {
+            park()
             call("window.__limaYT ? window.__limaYT.playVideo('\(id)') : location.assign('/watch?v=\(id)')")
         }
     }
@@ -300,8 +360,12 @@ extension YouTubePlayer: WKScriptMessageHandlerWithReply {
         case "stopped":
             update(nil)
         case "upNext":
-            upNext = (body["items"] as? [[String: Any]] ?? []).compactMap(Video.init)
+            let items = (body["items"] as? [[String: Any]] ?? []).compactMap(Video.init)
+            // A page that lists nothing yet (still loading) doesn't empty the car's list.
+            guard !items.isEmpty || upNext.isEmpty else { break }
+            upNext = items
             upNextIsWatching = body["watching"] as? Bool ?? false
+            Saved(items: items, watching: upNextIsWatching).write()
             Self.log.notice("up next: \(self.upNext.count) videos, first \(self.upNext.first.map { "\($0.title) | \($0.detail)" } ?? "-", privacy: .public)")
             #if DEBUG
             // -LimaPlayUpNext YES: plays the first video listed, as choosing it in CarPlay does.
