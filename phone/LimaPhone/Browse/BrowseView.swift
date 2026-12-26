@@ -10,6 +10,11 @@ struct BrowseView: View {
     @State private var text = ""
     @State private var selection: TextSelection?
     @State private var showingTabs = false
+    /// Where the page is on screen, for the pages' zoom.
+    @State private var pageFrame = CGRect.zero
+    /// How far a swipe along the address bar has moved the page.
+    @State private var swipe: CGFloat = 0
+    @State private var swiping = false
     @FocusState private var editing: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -18,6 +23,7 @@ struct BrowseView: View {
     var body: some View {
         VStack(spacing: 0) {
             AddressBar(tab: tab, text: $text, selection: $selection, editing: $editing, submit: submit)
+                .simultaneousGesture(betweenPages, including: editing ? .subviews : .all)
             ZStack {
                 if tab.hasPage {
                     PageView(tab: tab)
@@ -32,15 +38,31 @@ struct BrowseView: View {
                         .transition(.opacity)
                 }
             }
+            .offset(x: swipe)
+            .overlay { if swipe != 0 { besides } }
             .frame(maxHeight: .infinity)
+            .clipped()
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("browse")) } action: { pageFrame = $0 }
             if !editing {
                 BrowseToolbar(tab: tab, pages: tab.isPrivate ? browser.privateTabs.count : browser.tabs.count,
                               showTabs: showTabs, newPage: newPage, newPrivatePage: newPrivatePage)
-                    .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+                    .transition(Motion.slide(.bottom, reduceMotion))
+                    // A swipe up from the bar shows the pages, as in Safari.
+                    .simultaneousGesture(DragGesture(minimumDistance: 24).onEnded { drag in
+                        if drag.translation.height < -36, abs(drag.translation.height) > abs(drag.translation.width) { showTabs() }
+                    })
             }
         }
-        .animation(reduceMotion ? .easeInOut(duration: 0.2) : .snappy(duration: 0.25), value: editing)
-        .animation(.easeInOut(duration: 0.2), value: tab.id)
+        .animation(Motion.quick(reduceMotion), value: editing)
+        .animation(Motion.fade, value: tab.id)
+        .accessibilityHidden(showingTabs)
+        .overlay {
+            if showingTabs {
+                TabOverview(browser: browser, pageFrame: pageFrame, newPage: newPage, newPrivatePage: newPrivatePage) { showingTabs = false }
+                    .transition(.identity)
+            }
+        }
+        .coordinateSpace(.named("browse"))
         // A private page is covered while Lima isn't in front, so the app
         // switcher's picture (which iOS keeps on disk) never shows it.
         .overlay {
@@ -52,9 +74,6 @@ struct BrowseView: View {
             YouTubeView()
         }
         #endif
-        .sheet(isPresented: $showingTabs) {
-            TabSwitcher(browser: browser) { showingTabs = false }
-        }
         // Your Macs see the page in front only while Search and browse is on screen.
         .onAppear {
             Speed.mark("first screen")
@@ -93,7 +112,74 @@ struct BrowseView: View {
         editing = true
     }
 
+    // MARK: Swiping along the address bar
+
+    /// The pages either side of the one in front, as they were, while a swipe shows them.
+    private var besides: some View {
+        GeometryReader { space in
+            ForEach([-1, 1], id: \.self) { side in
+                if let next = browser.neighbour(side) {
+                    PagePicture(tab: next)
+                        .frame(width: space.size.width, height: space.size.height)
+                        .offset(x: swipe + CGFloat(side) * space.size.width)
+                } else if side == 1 {
+                    Image(systemName: "plus")
+                        .font(.largeTitle)
+                        .foregroundStyle(.secondary)
+                        .frame(width: space.size.width, height: space.size.height)
+                        .background(Color(uiColor: .systemGroupedBackground))
+                        .offset(x: swipe + space.size.width)
+                }
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    private var betweenPages: some Gesture {
+        DragGesture(minimumDistance: 14)
+            .onChanged { drag in
+                if !swiping {
+                    guard abs(drag.translation.width) > abs(drag.translation.height) * 1.4 else { return }
+                    swiping = true
+                    let leaving = tab
+                    Task { await leaving.takeSnapshot() }
+                }
+                let width = drag.translation.width
+                // Nothing that way (before the first page, or a new page beside an empty one): it only gives a little.
+                swipe = canSwipe(width < 0 ? 1 : -1) ? width : width / 5
+            }
+            .onEnded { drag in
+                guard swiping else { return }
+                swiping = false
+                let side = swipe < 0 ? 1 : -1
+                let far = abs(drag.predictedEndTranslation.width) > pageFrame.width * 0.45 && drag.predictedEndTranslation.width * swipe > 0
+                guard far, canSwipe(side), pageFrame.width > 0 else {
+                    withAnimation(Motion.settle(reduceMotion)) { swipe = 0 }
+                    return
+                }
+                let next = browser.neighbour(side)
+                withAnimation(Motion.quick(reduceMotion), completionCriteria: .logicallyComplete) {
+                    swipe = -CGFloat(side) * pageFrame.width
+                } completion: {
+                    // A swipe begun meanwhile, or the page closed: nothing to land on.
+                    guard !swiping else { return }
+                    var still = Transaction()
+                    still.disablesAnimations = true
+                    withTransaction(still) {
+                        swipe = 0
+                        if let next, browser.siblings.contains(where: { $0.id == next.id }) { browser.select(next) }
+                    }
+                    if next == nil { tab.isPrivate ? newPrivatePage() : newPage() }
+                }
+            }
+    }
+
+    private func canSwipe(_ side: Int) -> Bool { browser.neighbour(side) != nil || (side == 1 && tab.hasPage) }
+
     private func showTabs() {
+        guard !showingTabs else { return }
+        editing = false
         Task {
             await tab.takeSnapshot()
             showingTabs = true
@@ -113,7 +199,7 @@ private struct PageView: View {
             if let view = tab.webView {
                 WebViewHost(view: view)
             } else {
-                Color(uiColor: .systemBackground)
+                PagePicture(tab: tab)
             }
         }
         .task { await tab.start() }
@@ -370,129 +456,6 @@ private struct BrowseToolbar: View {
     }
 
     @Environment(\.colorScheme) private var colorScheme
-}
-
-/// The open pages, as cards. Tap one to show it, the cross to close it.
-private struct TabSwitcher: View {
-    let browser: Browser
-    var done: () -> Void
-
-    private let columns = [GridItem(.flexible(), spacing: 14), GridItem(.flexible(), spacing: 14)]
-
-    var body: some View {
-        NavigationStack {
-            ScrollView {
-                LazyVGrid(columns: columns, spacing: 16) {
-                    ForEach(browser.tabs) { tab in
-                        card(tab)
-                    }
-                }
-                .padding(16)
-                // Private pages, apart from the rest, only while there are any.
-                if !browser.privateTabs.isEmpty {
-                    HStack {
-                        Label(browser.privateTabs.count == 1 ? "1 Private Page" : "\(browser.privateTabs.count) Private Pages",
-                              systemImage: "hand.raised.fill")
-                            .font(.headline)
-                            .accessibilityIdentifier("private-section")
-                        Spacer()
-                        Button("Close All") { browser.closeAllPrivate() }
-                            .font(.subheadline.weight(.semibold))
-                            .accessibilityIdentifier("close-private")
-                    }
-                    .padding(.horizontal, 16)
-                    .padding(.top, 8)
-                    LazyVGrid(columns: columns, spacing: 16) {
-                        ForEach(browser.privateTabs) { tab in
-                            card(tab)
-                        }
-                    }
-                    .padding(16)
-                }
-            }
-            .background(Color(uiColor: .systemGroupedBackground))
-            .navigationTitle(browser.tabs.count == 1 ? "1 Page" : "\(browser.tabs.count) Pages")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Menu("Close All") {
-                        Button("Close All Pages", role: .destructive) { browser.closeAll(); done() }
-                    }
-                    .disabled(browser.tabs.count < 2 && !browser.tabs[0].hasPage)
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("Done", action: done).fontWeight(.semibold)
-                }
-                ToolbarItem(placement: .bottomBar) {
-                    // Tap for a new page; press and hold for a private one.
-                    Menu {
-                        Button("New Private Page", systemImage: "hand.raised") { browser.newPrivateTab(); done() }
-                    } label: {
-                        Label("New Page", systemImage: "plus")
-                    } primaryAction: {
-                        browser.newTab()
-                        done()
-                    }
-                    .accessibilityIdentifier("new-page")
-                }
-            }
-        }
-        .presentationDragIndicator(.visible)
-    }
-
-    private func card(_ tab: BrowserTab) -> some View {
-        let isSelected = tab.id == browser.selectedID
-        return Button {
-            browser.select(tab)
-            done()
-        } label: {
-            VStack(alignment: .leading, spacing: 6) {
-                ZStack {
-                    Color(uiColor: .secondarySystemBackground)
-                    if let snapshot = tab.snapshot {
-                        Image(uiImage: snapshot)
-                            .resizable()
-                            .scaledToFill()
-                            .frame(maxHeight: .infinity, alignment: .top)
-                    } else {
-                        Image(systemName: tab.hasPage ? "globe" : "magnifyingglass")
-                            .font(.largeTitle)
-                            .foregroundStyle(.tertiary)
-                    }
-                }
-                .frame(height: 220)
-                .clipShape(.rect(cornerRadius: 14))
-                .overlay {
-                    RoundedRectangle(cornerRadius: 14)
-                        .strokeBorder(isSelected ? Theme.accent : tab.isPrivate ? Theme.privateChrome : Color(uiColor: .separator),
-                                      lineWidth: isSelected ? 2.5 : tab.isPrivate ? 1.5 : 0.5)
-                }
-                .overlay(alignment: .topTrailing) {
-                    Button("Close", systemImage: "xmark") { browser.close(tab) }
-                        .labelStyle(.iconOnly)
-                        .font(.caption.weight(.bold))
-                        .foregroundStyle(.primary)
-                        .frame(width: 26, height: 26)
-                        .background(.regularMaterial, in: .circle)
-                        .padding(8)
-                }
-                HStack(spacing: 4) {
-                    if tab.isPrivate { Image(systemName: "hand.raised.fill").foregroundStyle(.secondary) }
-                    Text(tab.hasPage ? tab.displayTitle : (tab.isPrivate ? "Private" : "Search"))
-                        .foregroundStyle(.primary)
-                }
-                .font(.footnote.weight(.medium))
-                .lineLimit(1)
-            }
-        }
-        .buttonStyle(.plain)
-        .contextMenu {
-            if let url = tab.url, !tab.isPrivate { SendToMacButton(tab: tab, url: url) }
-            Button("Close Page", systemImage: "xmark", role: .destructive) { browser.close(tab) }
-        }
-        .accessibilityLabel(tab.isPrivate ? "Private, \(tab.hasPage ? tab.displayTitle : "Search")" : (tab.hasPage ? tab.displayTitle : "Search"))
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
-    }
 }
 
 /// Over a private page while Lima isn't in front (the app switcher).

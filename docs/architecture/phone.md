@@ -201,6 +201,18 @@ The editor (`Notebook/NoteEditorView.swift`, `MarkdownTextView.swift`) edits the
 
 Pages' Clean Up puts away the iPhone's pages not in front for two days (`Pages/PutAwayPages.swift` `stale`: never the page showing, never one using the camera or microphone), with one toast and Undo that puts them back where they were. Nothing is deleted: each goes to Put Away (`Pages/put-away.json`, newest first, at most 500), where opening one brings it back behind the page in front. When each page was last in front is now kept with the pages (`browse.used`); a page from before that counts from the update. Putting pages away closes them, so they leave the phone's synced tree and the iPhone container on your Macs, exactly as closing does; bringing one back adds it again.
 
+## The open pages
+
+`Browse/TabOverview.swift` replaces the page switcher's sheet. It covers Search and browse (the tab bar stays), from the pages button or a swipe up on the bottom bar.
+
+- **The zoom.** The page's last picture (`PagePicture`) moves from the page's place to its card, and a tapped card's picture to the page's, over the live web view; both are measured in the `browse` coordinate space. Without a picture, or with Reduce Motion, the overview fades.
+- **Closing.** The cross, a sideways swipe on a card, Close Other Pages and Close All Pages go through `Browser.closeWithUndo`: one toast, whose Undo puts the same pages back in place, still loaded, with the page that was in front. Private pages close with no toast and leave nothing.
+- **Recently Closed** (`ClosedPages.swift`): the last 40 ordinary pages you closed, in the app's defaults (`browse.closed`), on this phone only. An address is listed once; pages Clean Up put away are in Put Away instead.
+- **Order and search.** Hold and drag a card onto another to take its place (`Browser.move`); the synced tree follows the new order as for any change. Search matches every word in titles and addresses.
+- **Swipe along the address bar** for the page beside, among its own kind (private pages never lead to ordinary ones); past the last page, a new one.
+
+`App/Motion.swift` names the phone's motions (`quick`, `settle`, `zoom`, and `slide` and `pop` for things arriving); each is a short fade under Reduce Motion. The pages, the toast, the mini player and YouTube's note use them.
+
 ## Send to your Mac
 
 Long press a link, a page's More menu or a page in the page switcher, or a page's ⋯ in Pages: "Send to <your Mac>" ("Send to Your Macs" with more than one, since each Mac shows the iPhone container). The page joins the phone's synced tree as an ordinary item (`{ key, url, title, path }`, no new field), so each Mac opens it, unloaded, in its iPhone container (`LimaPhoneTabs`, unchanged), ready when you sit down; a page sent from Pages closes on the phone. The phone remembers what it sent (`sentToMac` in `Sync/tabs.json`): those items stay in its tree but never open here, and once a Mac closes one (the merged tree no longer has it after the phone published it), it's forgotten. A toast says "Sent to …" with Undo, which takes it out of the tree (and reopens a closed page). It needs "Show iPhone tabs on your Mac"; the switch off or Turn Off forgets what was sent, with the container.

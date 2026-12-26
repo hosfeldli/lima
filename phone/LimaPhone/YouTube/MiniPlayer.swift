@@ -61,10 +61,10 @@ struct MiniPlayer: View {
                 .shadow(color: .black.opacity(0.1), radius: 8, y: 2)
                 .padding(.horizontal, 10)
                 .padding(.bottom, 6)
-                .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+                .transition(Motion.slide(.bottom, reduceMotion))
             }
         }
-        .animation(reduceMotion ? .easeInOut(duration: 0.2) : .snappy(duration: 0.3), value: player.nowPlaying == nil)
+        .animation(Motion.settle(reduceMotion), value: player.nowPlaying == nil)
     }
 }
 

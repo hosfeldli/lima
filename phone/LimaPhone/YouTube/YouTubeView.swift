@@ -20,7 +20,7 @@ struct YouTubeView: View {
             if let note = player.note {
                 LimaNote(text: note)
                     .padding(.top, 8)
-                    .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
+                    .transition(Motion.slide(.top, reduceMotion))
             }
         }
         .overlay(alignment: .bottomTrailing) {
@@ -55,7 +55,7 @@ struct YouTubeView: View {
         }
         .sheet(isPresented: $showingQueue) { PlayNextSheet() }
         .animation(.easeInOut(duration: 0.2), value: player.queue.isEmpty)
-        .animation(reduceMotion ? .easeInOut(duration: 0.2) : .snappy, value: player.note)
+        .animation(Motion.quick(reduceMotion), value: player.note)
         .animation(.easeInOut(duration: 0.2), value: player.nowPlaying?.playing)
         .task { await player.start() }
         // Leaving the tab takes the page out of its window; it's kept in one so it plays on.

@@ -87,10 +87,10 @@ struct LimaToastView: View {
                 .id(item.id)
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("toast")
-                .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+                .transition(Motion.slide(.bottom, reduceMotion))
                 .gesture(DragGesture(minimumDistance: 12).onEnded { if $0.translation.height > 10 { toast.dismiss() } })
             }
         }
-        .animation(reduceMotion ? .easeInOut(duration: 0.2) : .snappy(duration: 0.3), value: toast.current)
+        .animation(Motion.settle(reduceMotion), value: toast.current)
     }
 }

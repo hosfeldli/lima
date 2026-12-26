@@ -21,6 +21,8 @@ final class Browser {
     /// The ordinary page that was in front before a private one, to go back to.
     @ObservationIgnored private var lastOrdinaryID: BrowserTab.ID?
     var selectedID: BrowserTab.ID?
+    /// Pages you closed, newest first, to open again.
+    private(set) var closed: [ClosedPage] = []
     /// Pages opened, closed, moved or given a new address or title (`true`:
     /// another page came to front).
     @ObservationIgnored var onTabsChanged: ((Bool) -> Void)?
@@ -31,6 +33,7 @@ final class Browser {
     private static let titlesKey = "browse.titles"
     private static let selectedKey = "browse.selected"
     private static let usedKey = "browse.used"
+    private static let closedKey = "browse.closed"
 
     /// `defaults`: where the pages are kept (another suite in tests).
     init(restore: Bool = true, defaults: UserDefaults = .standard) {
@@ -47,6 +50,9 @@ final class Browser {
                                                     used: used.indices.contains(index) && used[index] > 0 ? used[index] : now)) }
         }
         if tabs.isEmpty { tabs = [wire(BrowserTab(url: nil))] }
+        if restore, let data = defaults.data(forKey: Self.closedKey) {
+            closed = (try? JSONDecoder().decode([ClosedPage].self, from: data)) ?? []
+        }
         let index = defaults.integer(forKey: Self.selectedKey)
         selectedID = tabs[min(max(index, 0), tabs.count - 1)].id
         #if DEBUG
@@ -130,6 +136,70 @@ final class Browser {
         insert(tab, select: select)
         if url != nil { Task { await tab.start() } }
         return tab
+    }
+
+    // MARK: Closing with Undo, reopening and moving between pages
+
+    /// The pages beside the one in front: private ones when it's private.
+    var siblings: [BrowserTab] { selected.isPrivate ? privateTabs : tabs }
+
+    /// The page `offset` places along from the one in front.
+    func neighbour(_ offset: Int) -> BrowserTab? {
+        guard let index = siblings.firstIndex(where: { $0.id == selectedID }), siblings.indices.contains(index + offset) else { return nil }
+        return siblings[index + offset]
+    }
+
+    /// Closes pages you chose to close, with a toast whose Undo puts them back as
+    /// they were, still loaded. A private page just goes: nothing of it is kept.
+    func closeWithUndo(_ closing: [BrowserTab], toast: LimaToast = .shared) {
+        for tab in closing where tab.isPrivate { close(tab) }
+        let front = selectedID
+        let before = closed
+        let gone = putAway(closing.filter { !$0.isPrivate }.map(\.id))
+        let pages = gone.filter { $0.0.hasPage }
+        guard !pages.isEmpty else { return }
+        for (tab, _) in pages.reversed() {
+            guard let url = tab.url else { continue }
+            closed = ClosedPage.adding(ClosedPage(url: url.absoluteString, title: tab.syncTitle, at: LocalFiles.now()), to: closed)
+        }
+        saveClosed()
+        toast.show(pages.count == 1 ? "Page closed" : "\(pages.count) pages closed",
+                   detail: pages.count == 1 ? pages[0].0.displayTitle : nil) { [weak self] in
+            guard let self else { return }
+            self.putBack(gone)
+            if let front, self.tabs.contains(where: { $0.id == front }) { self.selectedID = front; self.save(front: true) }
+            self.closed = before
+            self.saveClosed()
+        }
+    }
+
+    /// Opens a page you closed again, in front.
+    func reopenClosed(_ page: ClosedPage) {
+        guard let url = URL(string: page.url) else { return }
+        closed.removeAll { $0.id == page.id }
+        saveClosed()
+        select(reopen(url, title: page.title, used: LocalFiles.now()))
+    }
+
+    func forgetClosed() {
+        closed = []
+        saveClosed()
+    }
+
+    /// Puts a page in another's place, among its own kind.
+    func move(_ id: BrowserTab.ID, to target: BrowserTab.ID) {
+        func moved(_ list: [BrowserTab]) -> [BrowserTab]? {
+            guard id != target, let from = list.firstIndex(where: { $0.id == id }), let to = list.firstIndex(where: { $0.id == target }) else { return nil }
+            var next = list
+            next.insert(next.remove(at: from), at: to)
+            return next
+        }
+        if let next = moved(tabs) { tabs = next; save() } else if let next = moved(privateTabs) { privateTabs = next }
+    }
+
+    private func saveClosed() {
+        guard persists, let data = try? JSONEncoder().encode(closed) else { return }
+        defaults.set(data, forKey: Self.closedKey)
     }
 
     // MARK: Clean Up and Send to Mac
