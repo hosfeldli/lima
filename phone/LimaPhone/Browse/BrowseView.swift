@@ -2,7 +2,7 @@ import SwiftUI
 import WebKit
 
 /// Search and browse: one box for the web and your own things, and the pages you
-/// open from it. Web results come from Google, as on the Mac. The bars follow
+/// open from it. Web results come from your search engine (Google unless you chose another). The bars follow
 /// Safari on the iPhone: the address at the top, back, forward, share and pages below.
 struct BrowseView: View {
     @State private var browser = Browser.shared
@@ -72,7 +72,7 @@ struct BrowseView: View {
     }
 
     private func submit() {
-        guard let url = AddressInput.destination(for: text) else { return }
+        guard let url = Self.destination(for: text) else { return }
         open(url)
     }
 
@@ -100,8 +100,10 @@ struct BrowseView: View {
         }
     }
 
-    /// An address opens directly; anything else searches Google.
-    static func destination(for text: String) -> URL? { AddressInput.destination(for: text) }
+    /// An address opens directly; anything else searches your search engine.
+    static func destination(for text: String) -> URL? {
+        AddressInput.destination(for: text, engine: AppRouter.shared.settings.searchEngine)
+    }
 }
 
 /// The page itself, made the first time it's shown.

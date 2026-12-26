@@ -1,10 +1,23 @@
 import Foundation
 import Observation
 
-/// Which page Lima opens on: Search (as it always has), one of the other pages,
-/// or the page you were on. Kept in `settings.json` under Application Support/Lima,
-/// on this phone only (the phone syncs no settings).
+/// Lima's settings on the phone: which page Lima opens on (Search, as it always
+/// has, another page or the page you were on), the search engine, blocking, links
+/// from other apps and YouTube's. Kept in `settings.json` under Application
+/// Support/Lima, on this phone only (the phone syncs no settings).
 struct AppSettings: Codable, Equatable, Sendable {
+    /// Where a link from another app opens (Lima as your default browser).
+    enum LinkOpening: String, Codable, CaseIterable, Identifiable, Sendable {
+        case newPage, privatePage
+        var id: String { rawValue }
+        var title: String {
+            switch self {
+            case .newPage: "New Page"
+            case .privatePage: "Private Page"
+            }
+        }
+    }
+
     enum StartPage: String, Codable, CaseIterable, Identifiable, Sendable {
         case search, youtube, notebook, cookbook, pages, lastUsed
         var id: String { rawValue }
@@ -20,17 +33,35 @@ struct AppSettings: Codable, Equatable, Sendable {
     var startPage: StartPage = .search
     /// The page on screen last, for "Where I Left Off".
     var lastPage: LimaPage?
+    /// Where web searches go: Google unless you choose another.
+    var searchEngine: SearchEngine = .google
+    /// Lima's ad and tracker lists on Search and browse's pages. YouTube in Lima
+    /// stays without ads either way.
+    var blockAds = true
+    /// Links from other apps: in a new page, or a private one.
+    var linksOpenIn: LinkOpening = .newPage
+    /// YouTube skips sponsor segments (SponsorBlock).
+    var skipSponsors = true
+    /// YouTube plays on, from where it was, when the iPhone connects to CarPlay.
+    var playInCar = true
 
     init(startPage: StartPage = .search, lastPage: LimaPage? = nil) {
         self.startPage = startPage
         self.lastPage = lastPage
     }
 
-    /// Fields this version doesn't know are dropped; a value it doesn't know is Search.
+    /// Fields this version doesn't know are dropped; one it doesn't have, or a
+    /// value it doesn't know, is the default.
     init(from decoder: any Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
+        let defaults = AppSettings()
         startPage = (try? values.decode(StartPage.self, forKey: .startPage)) ?? .search
         lastPage = try? values.decode(LimaPage.self, forKey: .lastPage)
+        searchEngine = (try? values.decode(SearchEngine.self, forKey: .searchEngine)) ?? defaults.searchEngine
+        blockAds = (try? values.decode(Bool.self, forKey: .blockAds)) ?? defaults.blockAds
+        linksOpenIn = (try? values.decode(LinkOpening.self, forKey: .linksOpenIn)) ?? defaults.linksOpenIn
+        skipSponsors = (try? values.decode(Bool.self, forKey: .skipSponsors)) ?? defaults.skipSponsors
+        playInCar = (try? values.decode(Bool.self, forKey: .playInCar)) ?? defaults.playInCar
     }
 
     /// The page a cold launch opens on. A link (a widget's, the control's) wins.
@@ -91,6 +122,26 @@ final class AppRouter {
             settings.lastPage = page
             settings.save(to: file)
         }
+    }
+
+    /// Changes the other settings (search engine, blocking, links, YouTube's), saved at once.
+    func update(_ change: (inout AppSettings) -> Void) {
+        var next = settings
+        change(&next)
+        guard next != settings else { return }
+        settings = next
+        settings.save(to: file)
+    }
+
+    /// A link from another app (Lima as your default browser), or a web link
+    /// another way: opened in Search and browse, in a new page or a private one
+    /// as Settings says. False if it isn't a web address.
+    @discardableResult
+    func openWeb(_ url: URL, in browser: Browser = .shared) -> Bool {
+        guard let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https", url.host?.isEmpty == false else { return false }
+        page = .search
+        browser.openFromAnotherApp(url, privately: settings.linksOpenIn == .privatePage)
+        return true
     }
 
     private func remember(_ page: LimaPage) {

@@ -81,10 +81,11 @@ final class BrowserTab: NSObject, Identifiable {
         creating = true
         // Live pages (LivePages) besides every page feature: followed by a Mac, or view only.
         // A private page gets the page features (ad blocking) only, in its own store.
+        let blocking = AppRouter.shared.settings.blockAds
         let view = if let privateStore {
-            await WebViews.make(dataStore: privateStore)
+            await WebViews.make(dataStore: privateStore, blocking: blocking)
         } else {
-            await WebViews.make(features: [LivePages.shared])
+            await WebViews.make(features: [LivePages.shared], blocking: blocking)
         }
         attach(view)
         if let url { view.load(URLRequest(url: url)) }

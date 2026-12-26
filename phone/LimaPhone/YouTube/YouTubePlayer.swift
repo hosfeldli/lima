@@ -459,7 +459,8 @@ extension YouTubePlayer: WKScriptMessageHandlerWithReply {
         Self.log.notice("page: \(type, privacy: .public) \(String(describing: body["id"] ?? body["category"] ?? ""), privacy: .public)")
         switch type {
         case "segments":
-            guard let id = body["id"] as? String, !id.isEmpty else { return ([], nil) }
+            // Settings' Skip Sponsors off: no segments, and SponsorBlock isn't asked.
+            guard AppRouter.shared.settings.skipSponsors, let id = body["id"] as? String, !id.isEmpty else { return ([], nil) }
             let segments = await SponsorBlock.fetch(id)
             return (segments.map { ["segment": $0.segment, "category": $0.category, "UUID": $0.UUID] }, nil)
         case "skipped":

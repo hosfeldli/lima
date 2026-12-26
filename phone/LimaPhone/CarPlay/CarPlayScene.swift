@@ -52,9 +52,12 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         nowPlaying.upNextTitle = "Up Next"
         nowPlaying.add(self)
 
-        // Plays on as you get in, as a car's radio does, and shows what's playing.
-        Task { [weak self] in
-            if await player.playForCar() { self?.showNowPlaying() }
+        // Plays on as you get in, as a car's radio does, and shows what's playing
+        // (unless Settings' Play When CarPlay Connects is off).
+        if AppRouter.shared.settings.playInCar {
+            Task { [weak self] in
+                if await player.playForCar() { self?.showNowPlaying() }
+            }
         }
         YouTubeFeeds.shared.refresh()
         refresh()

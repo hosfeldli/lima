@@ -226,6 +226,14 @@ Settings (Pages' gear) has Open Lima To: Search (the default), YouTube, Notebook
 
 The choice is `settings.json` under Application Support/Lima, `{ startPage, lastPage }` (`App/AppRouter.swift` `AppSettings`), on this phone only: the phone syncs no settings. `lastPage` is written each time you change pages only while Where I Left Off is chosen. A value this version doesn't know opens Search. `AppRouter` holds the page on screen (the tab bar's selection) and opens `lima://` links.
 
+## Settings
+
+Settings (the gear in Pages, `App/SettingsView.swift`) keeps everything in `AppSettings`, written to `settings.json` on this phone only; the phone syncs no settings. A field an older file lacks takes its default. Besides the page Lima opens to and Sync it holds the search engine (Google unless you choose DuckDuckGo, Bing, Ecosia or Brave Search, as `AddressInput.search` builds the address), Block Ads and Trackers (Search and browse's pages only: turned off, `WebViews.make` leaves `AdBlocking` out and the lists leave the open pages at once; YouTube in Lima stays without ads either way), where links from other apps open (a new page or a private one), Clear Cookies and Website Data (the default store; private pages have their own), Skip Sponsors (no SponsorBlock request when off) and Play When CarPlay Connects (`CarPlayScene` asks before `playForCar`).
+
+## Default browser
+
+Lima declares `http` and `https` in `CFBundleURLTypes`. `RootView.onOpenURL` sends a web link that isn't a `lima://` one to `AppRouter.openWeb`, which goes to Search and opens the address directly, in the empty search page in front or a new page, ordinary or private as Settings says. Nothing is diverted elsewhere, as Apple's rules require. iOS lists Lima as a browser choice only once the app carries the managed `com.apple.developer.web-browser` entitlement. The Account Holder requests it at developer.apple.com/contact/request/default-browser-entitlement; until Apple grants it, the entitlement stays out of `LimaPhone.entitlements`, because an entitlement the App ID lacks breaks signing. Settings shows whether Lima is the default (`UIApplication.isDefault(.webBrowser)`, iOS 18.2 and later, rate-limited by iOS) and opens iOS's Default Apps settings. With the entitlement Lima may not claim Universal Links for any domain, and must not ask for the usage descriptions Apple lists (full photo library, always-on location, HomeKit, always-on Bluetooth, Health).
+
 ## Widgets
 
 The `LimaWidgets` extension (`phone/LimaWidgets/`, embedded in the app as `LimaWidgets.appex`, bundle id `dev.lima.phone.widgets`) has Lima's look: graphite on the system background, San Francisco, round corners; lime is never used for them.
