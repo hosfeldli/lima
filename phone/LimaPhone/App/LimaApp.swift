@@ -81,6 +81,7 @@ typealias Section = LimaPage
 
 struct RootView: View {
     @Bindable private var router = AppRouter.shared
+    @State private var browser = Browser.shared
 
     var body: some View {
         TabView(selection: $router.page) {
@@ -96,6 +97,19 @@ struct RootView: View {
         .sheet(item: $router.quickNote) { _ in QuickNoteSheet() }
         // Quick note from anywhere: the Notebook's +, a long press on its tab, a link.
         .background { TabLongPress(title: Section.notebook.title) { router.newQuickNote() } }
+        // A private page in front: the whole app is dark (every tab, sheet and menu),
+        // so you can tell at a glance. Set on the windows, which SwiftUI's own
+        // preferredColorScheme doesn't always undo.
+        .onChange(of: browser.selected.isPrivate, initial: true) { _, isPrivate in
+            Self.dark(isPrivate)
+        }
+    }
+
+    static func dark(_ on: Bool) {
+        for scene in UIApplication.shared.connectedScenes {
+            guard let scene = scene as? UIWindowScene else { continue }
+            for window in scene.windows { window.overrideUserInterfaceStyle = on ? .dark : .unspecified }
+        }
     }
 
     @ViewBuilder

@@ -56,6 +56,11 @@ final class Browser {
             tabs.append(tab)
             selectedID = tab.id
         }
+        // -LimaOpenPrivate YES: opens on an empty private page.
+        if UserDefaults.standard.bool(forKey: "LimaOpenPrivate") {
+            let made = Task { @MainActor [weak self] in self?.newPrivateTab() }
+            _ = made
+        }
         #endif
     }
 
