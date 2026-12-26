@@ -6,6 +6,11 @@ import WebKit
 @Observable
 final class BrowserTab: NSObject, Identifiable {
     let id = UUID()
+    /// A private page: its own in-memory website data store, no live pages, and
+    /// never saved, synced or remembered (Browser keeps it apart).
+    let isPrivate: Bool
+    /// The private pages' shared store (`nil` for an ordinary page).
+    @ObservationIgnored private let privateStore: WKWebsiteDataStore?
     private(set) var webView: WKWebView?
     /// Where the page is, or will be once its web view exists (a restored page
     /// loads only when you open it).
@@ -31,6 +36,8 @@ final class BrowserTab: NSObject, Identifiable {
 
     /// `used`: when it was last in front; a new page counts from now.
     init(url: URL?, title: String = "", used: Double? = nil) {
+        isPrivate = false
+        privateStore = nil
         self.url = url
         givenTitle = title
         lastUsed = used ?? (Date().timeIntervalSince1970 * 1000).rounded()
@@ -43,8 +50,20 @@ final class BrowserTab: NSObject, Identifiable {
         return webView.cameraCaptureState != .none || webView.microphoneCaptureState != .none
     }
 
-    /// A page WebKit opened for a link (target=_blank, window.open).
-    init(child view: WKWebView) {
+    /// A new private page using `privateStore` (non-persistent).
+    init(url: URL?, privateStore: WKWebsiteDataStore) {
+        isPrivate = true
+        self.privateStore = privateStore
+        self.url = url
+        lastUsed = (Date().timeIntervalSince1970 * 1000).rounded()
+        super.init()
+    }
+
+    /// A page WebKit opened for a link (target=_blank, window.open); private
+    /// when its opener is (the view's configuration has the private store).
+    init(child view: WKWebView, isPrivate: Bool = false) {
+        self.isPrivate = isPrivate
+        privateStore = isPrivate ? view.configuration.websiteDataStore : nil
         super.init()
         attach(view)
     }
@@ -61,7 +80,12 @@ final class BrowserTab: NSObject, Identifiable {
         guard webView == nil, !creating else { return }
         creating = true
         // Live pages (LivePages) besides every page feature: followed by a Mac, or view only.
-        let view = await WebViews.make(features: [LivePages.shared])
+        // A private page gets the page features (ad blocking) only, in its own store.
+        let view = if let privateStore {
+            await WebViews.make(dataStore: privateStore)
+        } else {
+            await WebViews.make(features: [LivePages.shared])
+        }
         attach(view)
         if let url { view.load(URLRequest(url: url)) }
         creating = false
@@ -169,7 +193,7 @@ extension BrowserTab: WKUIDelegate {
         guard let link = elementInfo.linkURL else { return nil }
         // Send to your Mac: it opens there in the iPhone container (PhoneTabs.send).
         let tabs = PhoneTabs.shared
-        let send = tabs.canSend && PhoneTabs.syncable(link.absoluteString) ? tabs.sendTitle : nil
+        let send = !isPrivate && tabs.canSend && PhoneTabs.syncable(link.absoluteString) ? tabs.sendTitle : nil
         return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { [weak self, weak webView] _ in
             UIMenu(children: [
                 UIAction(title: "Open", image: UIImage(systemName: "safari")) { _ in

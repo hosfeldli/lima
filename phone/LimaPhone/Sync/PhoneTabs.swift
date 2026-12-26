@@ -490,7 +490,8 @@ final class PhoneTabs {
     /// and browse is on screen) claims its page.
     private func presence() async -> [JSON] {
         guard let browser else { return [] }
-        let selected = visible ? browser.selected : nil
+        // A private page in front claims nothing: your Macs never hear of it.
+        let selected = visible ? browser.frontPage : nil
         let frontKey = selected?.url.map { Self.pageKey($0) } ?? nil
         if front.tab != selected?.id || front.key != frontKey {
             for taken in took.keys where taken != frontKey { took[taken] = nil }
@@ -626,9 +627,9 @@ final class PhoneTabs {
 
     private func updateWatch() {
         guard let browser else { return }
-        let tab = browser.selected
+        let tab = browser.frontPage
         var target: (UUID, String)?
-        if active, visible, let key = Self.pageKey(tab.url), held[key] == nil, tab.webView != nil {
+        if active, visible, let tab, let key = Self.pageKey(tab.url), held[key] == nil, tab.webView != nil {
             let watchers = macs.filter { mac in
                 mac["connected"].bool != false && LocalFiles.now() - (mac["at"].number ?? 0) < 10 * 60_000
                     && mac["tabs"].items.contains { $0["key"].string == key && $0["viewing"].bool == true }
@@ -637,7 +638,7 @@ final class PhoneTabs {
         }
         if let watch, let target, watch.tab == target.0, watch.key == target.1 { return }
         if watch != nil { stopWatching(clear: target == nil) }
-        guard let target, let view = tab.webView else { return }
+        guard let target, let view = tab?.webView else { return }
         watch = Watch(tab: target.0, key: target.1)
         LivePages.shared.setWatch(view, true)
         log.append("watching \(target.1)")
@@ -681,7 +682,7 @@ final class PhoneTabs {
 
     /// The live view a Mac sends of a page it holds that's in front here.
     func readViews() async {
-        guard active, let key = front.key, let item = held[key], let tab = browser?.selected, let view = tab.webView,
+        guard active, let key = front.key, let item = held[key], let tab = browser?.frontPage, let view = tab.webView,
               let states = try? await sync.states("view") else { return }
         guard let state = states.first(where: { $0.device == item.device && $0.value["key"].string == key })?.value else { return }
         let before = applied[key].map { JSON.object(["at": .number($0.at), "seq": .number($0.seq)]) } ?? .null
@@ -825,8 +826,8 @@ final class PhoneTabs {
         if let open = browser.tabs.first(where: { Self.pageKey($0.url) == card.key }) {
             tab = open
             browser.select(open)
-        } else if !browser.selected.hasPage {
-            tab = browser.selected
+        } else if let front = browser.frontPage, !front.hasPage {
+            tab = front
             tab.load(url)
         } else {
             tab = browser.newTab(url: url, select: true)

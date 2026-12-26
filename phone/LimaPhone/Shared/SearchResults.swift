@@ -12,6 +12,9 @@ struct SearchResults: View {
     var open: (URL) -> Void
     /// Continue from your Mac was tapped (PhoneTabs opens the page itself).
     var continued: () -> Void = {}
+    /// Searching from a private page: no Continue from your Mac, and nothing
+    /// taught (Teach Search keeps the words you typed).
+    var isPrivate = false
 
     @State private var model = SearchModel()
     @State private var teaching = false
@@ -20,7 +23,13 @@ struct SearchResults: View {
     var body: some View {
         let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
         Group {
-            if text.isEmpty {
+            if text.isEmpty, isPrivate {
+                ContentUnavailableView(
+                    "Private Page",
+                    systemImage: "hand.raised.fill",
+                    description: Text("Lima won't keep the pages you visit here, what you search for or your sign-ins, and they stay off your Macs. Close the page to forget them."))
+                .accessibilityIdentifier("private-intro")
+            } else if text.isEmpty {
                 VStack(spacing: 0) {
                     ContinueCardView(continued: continued)
                     ContentUnavailableView(
@@ -96,7 +105,7 @@ struct SearchResults: View {
                     Label { Text("Search the web for “\(text)”").foregroundStyle(.primary) } icon: { Image(systemName: "globe") }
                 }
             } footer: {
-                if model.offerTeach && model.hasAnything {
+                if model.offerTeach && model.hasAnything && !isPrivate {
                     Button("Not what you're looking for? Teach Lima") { teaching = true }
                         .font(.footnote.weight(.medium))
                         .padding(.top, 6)
@@ -112,7 +121,7 @@ struct SearchResults: View {
 
     @ViewBuilder
     private func notThis(_ row: SearchModel.Row, _ text: String) -> some View {
-        if row.teachable {
+        if row.teachable, !isPrivate {
             Button("Not This for “\(text)”", systemImage: "hand.thumbsdown") {
                 Task {
                     if let said = await SearchLessons.shared.teach(query: text, kind: row.kind, id: row.id, lesson: "not") { taught = said }

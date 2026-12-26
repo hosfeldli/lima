@@ -23,10 +23,10 @@ struct BrowseView: View {
                     PageView(tab: tab)
                         .id(tab.id)
                         .transition(.opacity)
-                        .overlay(alignment: .top) { HeldBar(tab: tab) }
+                        .overlay(alignment: .top) { if !tab.isPrivate { HeldBar(tab: tab) } }
                 }
                 if !tab.hasPage || editing {
-                    SearchResults(query: editing ? text : "", open: { open($0) }, continued: { editing = false })
+                    SearchResults(query: editing ? text : "", open: { open($0) }, continued: { editing = false }, isPrivate: tab.isPrivate)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .background(Color(uiColor: .systemBackground))
                         .transition(.opacity)
@@ -34,12 +34,18 @@ struct BrowseView: View {
             }
             .frame(maxHeight: .infinity)
             if !editing {
-                BrowseToolbar(tab: tab, pages: browser.tabs.count, showTabs: showTabs, newPage: newPage)
+                BrowseToolbar(tab: tab, pages: tab.isPrivate ? browser.privateTabs.count : browser.tabs.count,
+                              showTabs: showTabs, newPage: newPage, newPrivatePage: newPrivatePage)
                     .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
             }
         }
         .animation(reduceMotion ? .easeInOut(duration: 0.2) : .snappy(duration: 0.25), value: editing)
         .animation(.easeInOut(duration: 0.2), value: tab.id)
+        // A private page is covered while Lima isn't in front, so the app
+        // switcher's picture (which iOS keeps on disk) never shows it.
+        .overlay {
+            if tab.isPrivate && phase != .active { PrivateCover() }
+        }
         #if DEBUG
         // For checking by hand without tapping: -LimaShowYouTube YES [-LimaYouTubeOpen <address>]
         .fullScreenCover(isPresented: .constant(UserDefaults.standard.bool(forKey: "LimaShowYouTube"))) {
@@ -77,6 +83,12 @@ struct BrowseView: View {
 
     private func newPage() {
         browser.newTab()
+        text = ""
+        editing = true
+    }
+
+    private func newPrivatePage() {
+        browser.newPrivateTab()
         text = ""
         editing = true
     }
@@ -169,7 +181,7 @@ private struct AddressBar: View {
                 }
             }
             .frame(height: 44)
-            .background(Color(uiColor: .secondarySystemBackground), in: .rect(cornerRadius: 14))
+            .background(tab.isPrivate ? Color.white.opacity(0.12) : Color(uiColor: .secondarySystemBackground), in: .rect(cornerRadius: 14))
             .overlay(alignment: .bottom) { progress }
             if editing.wrappedValue {
                 Button("Cancel") { editing.wrappedValue = false }
@@ -179,15 +191,27 @@ private struct AddressBar: View {
         .padding(.horizontal, 14)
         .padding(.top, 6)
         .padding(.bottom, 8)
+        // A private page: the bar goes graphite (drawn dark), as Safari's does.
+        .background { if tab.isPrivate { Theme.privateChrome.ignoresSafeArea(edges: .top) } }
+        .environment(\.colorScheme, tab.isPrivate ? .dark : colorScheme)
     }
+
+    @Environment(\.colorScheme) private var colorScheme
 
     private var showsField: Bool { editing.wrappedValue || !tab.hasPage }
 
     private var field: some View {
         HStack(spacing: 8) {
-            Image(systemName: "magnifyingglass")
-                .foregroundStyle(.secondary)
-            TextField("Search or enter address", text: $text, selection: $selection)
+            if tab.isPrivate {
+                Image(systemName: "hand.raised.fill")
+                    .foregroundStyle(.secondary)
+                    .accessibilityLabel("Private")
+                    .accessibilityIdentifier("private-marker")
+            } else {
+                Image(systemName: "magnifyingglass")
+                    .foregroundStyle(.secondary)
+            }
+            TextField(tab.isPrivate ? "Private search or address" : "Search or enter address", text: $text, selection: $selection)
                 .accessibilityIdentifier("address")
                 .focused(editing)
                 .keyboardType(.webSearch)
@@ -212,6 +236,12 @@ private struct AddressBar: View {
                 Text(tab.displayTitle)
                     .font(.subheadline.weight(.semibold))
                 HStack(spacing: 3) {
+                    if tab.isPrivate {
+                        Text("Private ·")
+                            .fontWeight(.semibold)
+                            .accessibilityLabel("Private")
+                            .accessibilityIdentifier("private-marker")
+                    }
                     if tab.url?.scheme == "https" {
                         Image(systemName: "lock.fill").imageScale(.small)
                     }
@@ -275,6 +305,7 @@ private struct BrowseToolbar: View {
     let pages: Int
     var showTabs: () -> Void
     var newPage: () -> Void
+    var newPrivatePage: () -> Void
 
     var body: some View {
         HStack {
@@ -307,11 +338,13 @@ private struct BrowseToolbar: View {
             Spacer()
             Menu {
                 Button("New Page", systemImage: "plus", action: newPage)
+                Button("New Private Page", systemImage: "hand.raised", action: newPrivatePage)
+                    .accessibilityIdentifier("new-private-page")
                 if tab.hasPage {
                     Button("Find in Page", systemImage: "doc.text.magnifyingglass") { tab.findInPage() }
                     if let url = tab.url {
                         Button("Copy Link", systemImage: "link") { UIPasteboard.general.url = url }
-                        SendToMacButton(tab: tab, url: url)
+                        if !tab.isPrivate { SendToMacButton(tab: tab, url: url) }
                     }
                     Button(tab.isLoading ? "Stop" : "Reload", systemImage: tab.isLoading ? "xmark" : "arrow.clockwise") {
                         tab.reloadOrStop()
@@ -324,13 +357,19 @@ private struct BrowseToolbar: View {
             } label: {
                 Label("More", systemImage: "ellipsis.circle")
             }
+            .accessibilityIdentifier("browse-more")
         }
         .labelStyle(.iconOnly)
         .font(.title3)
         .padding(.horizontal, 22)
         .frame(height: 46)
-        .background(.bar)
+        .background {
+            if tab.isPrivate { Theme.privateChrome } else { Rectangle().fill(.bar) }
+        }
+        .environment(\.colorScheme, tab.isPrivate ? .dark : colorScheme)
     }
+
+    @Environment(\.colorScheme) private var colorScheme
 }
 
 /// The open pages, as cards. Tap one to show it, the cross to close it.
@@ -349,6 +388,27 @@ private struct TabSwitcher: View {
                     }
                 }
                 .padding(16)
+                // Private pages, apart from the rest, only while there are any.
+                if !browser.privateTabs.isEmpty {
+                    HStack {
+                        Label(browser.privateTabs.count == 1 ? "1 Private Page" : "\(browser.privateTabs.count) Private Pages",
+                              systemImage: "hand.raised.fill")
+                            .font(.headline)
+                            .accessibilityIdentifier("private-section")
+                        Spacer()
+                        Button("Close All") { browser.closeAllPrivate() }
+                            .font(.subheadline.weight(.semibold))
+                            .accessibilityIdentifier("close-private")
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.top, 8)
+                    LazyVGrid(columns: columns, spacing: 16) {
+                        ForEach(browser.privateTabs) { tab in
+                            card(tab)
+                        }
+                    }
+                    .padding(16)
+                }
             }
             .background(Color(uiColor: .systemGroupedBackground))
             .navigationTitle(browser.tabs.count == 1 ? "1 Page" : "\(browser.tabs.count) Pages")
@@ -358,13 +418,22 @@ private struct TabSwitcher: View {
                     Menu("Close All") {
                         Button("Close All Pages", role: .destructive) { browser.closeAll(); done() }
                     }
-                    .disabled(browser.tabs.count < 2 && !browser.selected.hasPage)
+                    .disabled(browser.tabs.count < 2 && !browser.tabs[0].hasPage)
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Done", action: done).fontWeight(.semibold)
                 }
                 ToolbarItem(placement: .bottomBar) {
-                    Button("New Page", systemImage: "plus") { browser.newTab(); done() }
+                    // Tap for a new page; press and hold for a private one.
+                    Menu {
+                        Button("New Private Page", systemImage: "hand.raised") { browser.newPrivateTab(); done() }
+                    } label: {
+                        Label("New Page", systemImage: "plus")
+                    } primaryAction: {
+                        browser.newTab()
+                        done()
+                    }
+                    .accessibilityIdentifier("new-page")
                 }
             }
         }
@@ -395,7 +464,8 @@ private struct TabSwitcher: View {
                 .clipShape(.rect(cornerRadius: 14))
                 .overlay {
                     RoundedRectangle(cornerRadius: 14)
-                        .strokeBorder(isSelected ? Theme.accent : Color(uiColor: .separator), lineWidth: isSelected ? 2.5 : 0.5)
+                        .strokeBorder(isSelected ? Theme.accent : tab.isPrivate ? Theme.privateChrome : Color(uiColor: .separator),
+                                      lineWidth: isSelected ? 2.5 : tab.isPrivate ? 1.5 : 0.5)
                 }
                 .overlay(alignment: .topTrailing) {
                     Button("Close", systemImage: "xmark") { browser.close(tab) }
@@ -406,19 +476,35 @@ private struct TabSwitcher: View {
                         .background(.regularMaterial, in: .circle)
                         .padding(8)
                 }
-                Text(tab.hasPage ? tab.displayTitle : "Search")
-                    .font(.footnote.weight(.medium))
-                    .lineLimit(1)
-                    .foregroundStyle(.primary)
+                HStack(spacing: 4) {
+                    if tab.isPrivate { Image(systemName: "hand.raised.fill").foregroundStyle(.secondary) }
+                    Text(tab.hasPage ? tab.displayTitle : (tab.isPrivate ? "Private" : "Search"))
+                        .foregroundStyle(.primary)
+                }
+                .font(.footnote.weight(.medium))
+                .lineLimit(1)
             }
         }
         .buttonStyle(.plain)
         .contextMenu {
-            if let url = tab.url { SendToMacButton(tab: tab, url: url) }
+            if let url = tab.url, !tab.isPrivate { SendToMacButton(tab: tab, url: url) }
             Button("Close Page", systemImage: "xmark", role: .destructive) { browser.close(tab) }
         }
-        .accessibilityLabel(tab.hasPage ? tab.displayTitle : "Search")
+        .accessibilityLabel(tab.isPrivate ? "Private, \(tab.hasPage ? tab.displayTitle : "Search")" : (tab.hasPage ? tab.displayTitle : "Search"))
         .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+}
+
+/// Over a private page while Lima isn't in front (the app switcher).
+private struct PrivateCover: View {
+    var body: some View {
+        ZStack {
+            Theme.privateChrome.ignoresSafeArea()
+            Label("Private", systemImage: "hand.raised.fill")
+                .font(.headline)
+                .foregroundStyle(.white.opacity(0.8))
+        }
+        .accessibilityHidden(true)
     }
 }
 

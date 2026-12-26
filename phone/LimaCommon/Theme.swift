@@ -8,6 +8,8 @@ enum Theme {
     static let signalFill = Color(light: 0xE5EDCF, dark: 0x3A4524)
     /// The desk under the Cookbook (theme.css `--lima-book-desk`).
     static let bookDesk = Color(light: 0xE8DFCF, dark: 0x1B1A18)
+    /// The bars around a private page: graphite in light and dark, drawn dark.
+    static let privateChrome = Color(light: 0x2C2F34, dark: 0x2C2F34)
 }
 
 extension Color {
