@@ -2,7 +2,9 @@ import XCTest
 
 /// Drives the real app in the Simulator: a real recipe page, its Recipe button, the
 /// Mac's own recipe page (cookbook.js in a web view), Save to Cookbook, Cook along
-/// one step at a time with a swipe, and the Cookbook. Needs the network.
+/// one step at a time with a swipe, and the Cookbook tab as the Mac's book: its
+/// contents, a swipe turning the page, a recipe opened from the contents and back.
+/// Needs the network.
 /// LIMA_SHOTS (a folder) also saves each step's screenshot there, to look at.
 final class RecipeFlowTests: XCTestCase {
     static let page = ProcessInfo.processInfo.environment["LIMA_RECIPE_URL"]
@@ -77,26 +79,53 @@ final class RecipeFlowTests: XCTestCase {
         app.buttons["Close"].firstMatch.tap()
 
         app.tabBars.buttons["Cookbook"].tap()
-        sleep(1)
-        shot(app, "7-cookbook")
 
-        // From the Cookbook it's the same page, and Cook along keeps you in the Cookbook.
-        let row = app.cells.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Best Chocolate Chip'")).firstMatch
-        XCTAssertTrue(row.waitForExistence(timeout: 5))
-        row.tap()
-        let again = app.webViews["recipe-page"]
-        let cookAgain = again.buttons.matching(NSPredicate(format: "label IN {'Cook along', 'Back to cooking'}")).firstMatch
-        XCTAssertTrue(cookAgain.waitForExistence(timeout: 20), "the recipe page didn't draw from the Cookbook")
-        shot(app, "8-from-cookbook")
-        again.reveal(cookAgain)
+        // The Cookbook is the Mac's book, open at its contents.
+        let book = app.webViews["recipe-page"]
+        XCTAssertTrue(app.navigationBars["Cookbook"].waitForExistence(timeout: 10))
+        let contents = book.staticTexts.matching(NSPredicate(format: "label BEGINSWITH[c] 'Volume one'")).firstMatch
+        XCTAssertTrue(contents.waitForExistence(timeout: 20), "the Cookbook didn't open on the book's contents:\n\(app.debugDescription)")
+        shot(app, "7-cookbook-contents")
+
+        // A swipe turns the page: the contents' second page, what's on the stove.
+        book.swipeLeft()
+        let stove = book.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] 'on the stove'")).firstMatch
+        XCTAssertTrue(stove.waitForExistence(timeout: 5), "a swipe didn't turn the page")
+        shot(app, "8-turned")
+        book.swipeRight()
+        XCTAssertTrue(contents.waitForExistence(timeout: 5), "a swipe back didn't turn back to the contents")
+        XCTAssertFalse(app.navigationBars.buttons["Contents"].exists, "the contents have no Contents button")
+        book.swipeLeft()
+
+        // A recipe opens from the contents, on its own page in the book.
+        let card = book.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Best Chocolate Chip'")).firstMatch
+        XCTAssertTrue(card.waitForExistence(timeout: 5), "the recipe isn't on the contents' second page")
+        card.tap()
+        XCTAssertTrue(app.navigationBars.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Best Chocolate Chip'")).firstMatch.waitForExistence(timeout: 10),
+                      "the recipe's page didn't open")
+        XCTAssertTrue(book.buttons["More servings"].waitForExistence(timeout: 5), "the recipe's first page has its ingredients")
+        shot(app, "9-recipe-in-book")
+        // Its method is the next page; Cook along keeps you in the Cookbook.
+        let cookAgain = book.buttons.matching(NSPredicate(format: "label IN {'Cook along', 'Back to cooking'}")).firstMatch
+        book.reveal(cookAgain)
+        XCTAssertTrue(cookAgain.isHittable, "turning the page didn't show the method")
+        shot(app, "10-method")
         cookAgain.tap()
-        let first2 = again.buttons["In the recipe's order"]
+        let first2 = book.buttons["In the recipe's order"]
         if first2.waitForExistence(timeout: 2) { first2.tap() }
-        shot(app, "9-cooking-from-cookbook")
-        XCTAssertTrue(again.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] 'step ' AND label CONTAINS[c] ' of '")).firstMatch.waitForExistence(timeout: 10),
+        shot(app, "11-cooking-from-cookbook")
+        XCTAssertTrue(book.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] 'step ' AND label CONTAINS[c] ' of '")).firstMatch.waitForExistence(timeout: 10),
                       "Cook along didn't start from the Cookbook")
         XCTAssertTrue(app.tabBars.buttons["Cookbook"].isSelected, "the Cookbook tab stays in front")
-        again.buttons["Leave Cook along"].tap()
+        book.buttons["Leave Cook along"].tap()
+
+        // Contents turns back to the front of the book.
+        let back = app.navigationBars.buttons["Contents"]
+        XCTAssertTrue(back.waitForExistence(timeout: 5))
+        back.tap()
+        XCTAssertTrue(contents.waitForExistence(timeout: 5), "Contents didn't go back to the contents")
+        XCTAssertTrue(app.navigationBars["Cookbook"].exists)
+        shot(app, "12-back-to-contents")
     }
 
     /// "Cook along · step 3 of 9" → 3.
@@ -120,8 +149,9 @@ final class RecipeFlowTests: XCTestCase {
 
 extension XCUIElement {
     /// Scrolls the recipe page until `element` is on screen and clear of the
-    /// floating tab bar (the method, with Cook along, is under the ingredients
-    /// on a phone, and a tap under the tab bar lands on a tab).
+    /// floating tab bar (in a found recipe's sheet the method, with Cook along,
+    /// is under the ingredients, and a tap under the tab bar lands on a tab). In
+    /// the Cookbook's book the method is the recipe's next page: a swipe turns to it.
     func reveal(_ element: XCUIElement, tries: Int = 8) {
         let bar = XCUIApplication().tabBars.firstMatch
         func clear() -> Bool {
@@ -129,9 +159,27 @@ extension XCUIElement {
             guard bar.exists else { return true }
             return element.frame.maxY < bar.frame.minY
         }
+        if !element.waitForExistence(timeout: 2) || !element.isHittable, XCUIApplication().navigationBars.buttons["Contents"].exists {
+            swipeLeft()
+            _ = element.waitForExistence(timeout: 3)
+        }
         for _ in 0..<tries where !clear() {
             let from = coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7))
             from.press(forDuration: 0.05, thenDragTo: coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35)))
         }
+    }
+}
+
+extension XCUIApplication {
+    /// A recipe's card in the Cookbook's book, on the contents' second page (what's
+    /// on the stove this week, the four last changed), turned to from the front.
+    func cookbookCard(_ title: String) -> XCUIElement {
+        let book = webViews["recipe-page"]
+        let card = book.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", title)).firstMatch
+        let front = book.staticTexts.matching(NSPredicate(format: "label BEGINSWITH[c] 'Volume one'")).firstMatch
+        if book.waitForExistence(timeout: 10), !card.waitForExistence(timeout: 3), front.exists {
+            book.swipeLeft()
+        }
+        return card
     }
 }

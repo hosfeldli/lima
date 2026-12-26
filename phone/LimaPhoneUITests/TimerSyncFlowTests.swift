@@ -37,7 +37,7 @@ final class TimerSyncFlowTests: XCTestCase {
 
         // The recipe is the Mac's own page; its timers are in Cook along, step by step.
         app.tabBars.buttons["Cookbook"].tap()
-        let recipe = app.staticTexts[title].firstMatch
+        let recipe = app.cookbookCard(title)
         XCTAssertTrue(recipe.waitForExistence(timeout: 10))
         shot(app, "2b-cookbook")
         recipe.tap()
