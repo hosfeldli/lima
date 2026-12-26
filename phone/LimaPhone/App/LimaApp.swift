@@ -57,6 +57,12 @@ struct LimaApp: App {
                     try? await Task.sleep(for: .seconds(1))
                     ContentBlocker.shared.warm()
                 }
+                // YouTube, open in the background from the start, so it's ready to
+                // play on the phone and in the car (YouTubePlayer).
+                Task {
+                    try? await Task.sleep(for: .seconds(1.5))
+                    await YouTubePlayer.shared.start()
+                }
                 // Search and browse's pages as your Macs' iPhone container (PhoneTabs).
                 let tabs = PhoneTabs.shared
                 if tabs.browser == nil { tabs.attach(Browser.shared) } else { Task { await tabs.everything() } }

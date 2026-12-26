@@ -7,6 +7,7 @@ import os
 ///   Up next, else the home feed), each with its channel, length and views.
 /// - Home: YouTube's own (YouTubeFeeds), opening with a strip of thumbnails, then
 ///   the videos as rows.
+/// Connecting plays on: what was playing, else the last video from where it was.
 /// Choosing one plays it in the iPhone's YouTube and shows Now Playing, with Lima's
 /// speed and repeat buttons; its Up Next comes back to the first tab.
 /// Audio only, as CarPlay asks of audio apps; the video stays on the iPhone.
@@ -51,7 +52,10 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         nowPlaying.upNextTitle = "Up Next"
         nowPlaying.add(self)
 
-        Task { await player.start() }
+        // Plays on as you get in, as a car's radio does, and shows what's playing.
+        Task { [weak self] in
+            if await player.playForCar() { self?.showNowPlaying() }
+        }
         YouTubeFeeds.shared.refresh()
         refresh()
         watchList()

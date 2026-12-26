@@ -35,15 +35,52 @@
     return fake;
   };
 
-  let keepPlaying = false;
-  let playingBefore = false;
-  let pausedByUser = false;
+  // ---- Playing until you pause --------------------------------------------------
+  // Once a video plays, it plays on until you pause it: with a pause button (YouTube's
+  // own, the mini player's, the Lock Screen's, the car's, AirPods'). Any other pause,
+  // from opening or leaving Lima, the page moving between windows, or WebKit or YouTube
+  // pausing it, is undone. A call or Siri holds it, and it plays on after. Kept in the
+  // tab's session storage, since a chosen video can start in a new page load.
+  const WANT = "__limaWant";
+  let wanted = (() => { try { return sessionStorage.getItem(WANT) === "1"; } catch { return false; } })();
+  let held = false;
+  const want = on => { wanted = !!on; try { sessionStorage.setItem(WANT, wanted ? "1" : "0"); } catch {} };
+  const isMain = v => v instanceof HTMLVideoElement && !!videoID() && !!v.closest("#movie_player, #player");
+  const atEnd = v => v.ended || (Number.isFinite(v.duration) && v.duration > 0 && v.currentTime >= v.duration - 0.6);
+  // A pause right after your finger was on the player is yours.
+  let touched = { at: 0, player: false };
+  for (const name of ["pointerdown", "touchstart", "click", "keydown"]) {
+    document.addEventListener(name, event => {
+      if (event.isTrusted) touched = { at: Date.now(), player: !!event.target?.closest?.("#player, #movie_player, ytm-custom-control, .player-controls-content, ytm-player") };
+    }, true);
+  }
+  const tappedPause = () => touched.player && Date.now() - touched.at < 1500;
+  let resumeTimers = [];
+  const resume = () => {
+    resumeTimers.forEach(clearTimeout);
+    resumeTimers = [50, 400, 1200, 2500, 5000, 9000].map(ms => setTimeout(() => {
+      const v = video();
+      if (!wanted || held || !isMain(v) || !v.paused || atEnd(v) || isAd(v)) return;
+      const p = player();
+      if (p?.playVideo) p.playVideo();
+      setTimeout(() => { if (wanted && !held && v.paused && !atEnd(v)) v.play().catch(() => {}); }, 150);
+    }, ms));
+  };
   document.addEventListener("pause", event => {
-    // A pause while Lima is in the background that you didn't ask for is the page's.
-    if (keepPlaying && !pausedByUser && event.target instanceof HTMLVideoElement && !event.target.ended) {
-      setTimeout(() => event.target.play().catch(() => {}), 50);
-    }
+    const v = event.target;
+    if (!isMain(v) || atEnd(v) || isAd(v)) return;
+    if (tappedPause()) { want(false); return; }
+    if (wanted && !held) resume();
   }, true);
+  document.addEventListener("playing", event => {
+    if (isMain(event.target) && !isAd(event.target)) want(true);
+  }, true);
+  // A video you chose (here, in the car, or next) that loads paused starts.
+  for (const name of ["loadeddata", "canplay"]) {
+    document.addEventListener(name, event => {
+      if (wanted && !held && isMain(event.target) && event.target.paused) resume();
+    }, true);
+  }
 
   // ---- Now Playing -------------------------------------------------------------
   const videoID = () => new URL(location.href).searchParams.get("v");
@@ -65,6 +102,8 @@
       duration: Number.isFinite(v?.duration) ? v.duration : 0,
       position: v?.currentTime || 0,
       playing: !!v && !v.paused && !v.ended,
+      // Whether it plays on (false once you've paused it).
+      wanted,
       ad: isAd(v),
     };
   };
@@ -155,27 +194,24 @@
 
   // ---- What the app can ask -------------------------------------------------------
   window.__limaYT = {
-    background(on) {
-      keepPlaying = on;
-      if (on) pausedByUser = false;
-      const v = video();
-      if (on && v && v.paused && !v.ended && v.currentTime > 0 && playingBefore) v.play().catch(() => {});
-    },
-    willBackground() {
-      const v = video();
-      playingBefore = !!v && !v.paused && !v.ended;
-    },
+    // Lima left the screen, came back, or moved the page: plays on if it was playing.
+    background() { if (wanted && !held) resume(); },
+    willBackground() {},
+    // A call or Siri has the audio (on), and gave it back (off).
+    hold(on) { held = !!on; if (!held && wanted) resume(); },
+    wanted: () => wanted,
     // Through YouTube's own player where it has one: it pauses a video started
     // behind its back again, so Now Playing's play didn't hold.
     play() {
-      pausedByUser = false;
+      want(true);
+      held = false;
       wantSound();
       const p = player();
       if (soundOn(video())) return;
       if (p?.playVideo) p.playVideo(); else video()?.play().catch(() => {});
-      setTimeout(() => { const v = video(); if (v?.paused && !pausedByUser) v.play().catch(() => {}); }, 400);
+      resume();
     },
-    pause() { pausedByUser = true; const p = player(); if (p?.pauseVideo) p.pauseVideo(); else video()?.pause(); },
+    pause() { want(false); resumeTimers.forEach(clearTimeout); const p = player(); if (p?.pauseVideo) p.pauseVideo(); else video()?.pause(); },
     toggle() { const v = video(); if (!v || v.paused) this.play(); else this.pause(); },
     seek(seconds) {
       const p = player(), to = Math.max(0, seconds);
@@ -187,7 +223,7 @@
     // goes back to the start, or to the video before if it's in its first seconds.
     // Play Next comes first: a video you chose in Lima plays before YouTube's own.
     async next() {
-      pausedByUser = false;
+      want(true);
       wantSound();
       const queued = await ask({ type: "queueNext" });
       if (typeof queued === "string" && queued) return this.playVideo(queued) && "queue";
@@ -204,7 +240,7 @@
       if (v && v.currentTime > 3) { this.seek(0); return "start"; }
       const own = document.querySelector(".player-control-previous-button:not([disabled]), button[aria-label='Previous video' i]:not([disabled])");
       if (own) { own.click(); return "button"; }
-      if (history.length > 1) { pausedByUser = false; wantSound(); history.back(); return "back"; }
+      if (history.length > 1) { want(true); wantSound(); history.back(); return "back"; }
       if (v) v.currentTime = 0;
       return "start";
     },
@@ -212,7 +248,7 @@
     // link (YouTube's in-page navigation, so it keeps playing with the screen off).
     playVideo(id) {
       if (!/^[\w-]{6,20}$/.test(String(id))) return false;
-      pausedByUser = false;
+      want(true);
       wantSound();
       const link = [...document.querySelectorAll(`a[href*='v=${id}']`)].find(a => a.closest(VIDEO_ITEMS));
       if (link) { link.click(); return "link"; }

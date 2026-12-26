@@ -90,6 +90,36 @@ final class YouTubePlayer: NSObject {
         var duration: Double
         var position: Double
         var playing: Bool
+        /// False once you've paused it; true while it plays, or is only stopped for a moment.
+        var wanted = true
+    }
+
+    /// The video playing last and where, in Caches on the phone only, so getting into
+    /// the car plays on from there even after Lima was closed.
+    struct LastPlayed: Codable, Equatable {
+        var video: Video
+        var position: Double
+        var duration: Double
+
+        static var file: URL {
+            FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("last-played.json")
+        }
+        static func read() -> LastPlayed? {
+            (try? Data(contentsOf: file)).flatMap { try? JSONDecoder().decode(LastPlayed.self, from: $0) }
+        }
+        func write() {
+            guard let data = try? JSONEncoder().encode(self) else { return }
+            try? data.write(to: Self.file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        }
+
+        /// Its watch page, from where it was (not from the very start or end).
+        var link: URL? {
+            guard var parts = YouTubeLinks.watch(video.id).flatMap({ URLComponents(url: $0, resolvingAgainstBaseURL: false) }) else { return nil }
+            if position > 5, duration <= 0 || position < duration - 15 {
+                parts.queryItems = (parts.queryItems ?? []) + [URLQueryItem(name: "t", value: "\(Int(position))s")]
+            }
+            return parts.url
+        }
     }
 
     private(set) var webView: WKWebView?
@@ -133,10 +163,14 @@ final class YouTubePlayer: NSObject {
     @ObservationIgnored private var playedUpNext = false
     #endif
     @ObservationIgnored private var noteTask: Task<Void, Never>?
+    /// The page loading now is a video to play (`load(playing:)`).
+    @ObservationIgnored fileprivate var playOnLoad = false
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
     @ObservationIgnored private var backObservation: NSKeyValueObservation?
 
-    func start() async {
+    /// Makes the page and loads YouTube (or `opening`, a video). Lima does this as soon
+    /// as it opens, so YouTube is always ready to play, on the phone and in the car.
+    func start(opening: URL? = nil) async {
         guard webView == nil else { return }
         let view = await WebViews.make(features: [YouTubeFeature(handler: self)],
                                        dataStore: Self.dataStore)
@@ -147,11 +181,12 @@ final class YouTubePlayer: NSObject {
             MainActor.assumeIsolated { self?.canGoBack = view.canGoBack }
         }
         webView = view
-        var first = YouTubeLinks.home
+        var first = opening ?? YouTubeLinks.home
         #if DEBUG
         if let text = UserDefaults.standard.string(forKey: "LimaYouTubeOpen"), let url = URL(string: text) { first = url }
         #endif
-        activateAudio()
+        prepareAudio()
+        if opening != nil { activateAudio(); playOnLoad = true }
         view.load(URLRequest(url: first))
         #if DEBUG
         // -LimaShowNote <text>: shows Lima's note for checking its look by hand.
@@ -218,6 +253,8 @@ final class YouTubePlayer: NSObject {
         view.alpha = 0.01
         view.isUserInteractionEnabled = false
         window.insertSubview(view, at: 0)
+        // Moving it can pause the video: it plays on.
+        call("window.__limaYT?.background()")
         Self.log.notice("kept YouTube in \(phone != nil ? "the phone's window" : "a window of its own", privacy: .public)")
     }
 
@@ -225,12 +262,39 @@ final class YouTubePlayer: NSObject {
     func play(_ video: Video) {
         let id = video.id.filter { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_") }
         guard !id.isEmpty, let url = YouTubeLinks.watch(id) else { return }
+        activateAudio()
         if webView == nil {
-            Task { await start(); park(); webView?.load(URLRequest(url: url)) }
+            Task { await start(opening: url); park() }
+        } else if webView?.url == nil {
+            // Made, but nothing loaded yet: no page to ask.
+            playOnLoad = true
+            webView?.load(URLRequest(url: url))
         } else {
             park()
             call("window.__limaYT ? window.__limaYT.playVideo('\(id)') : location.assign('/watch?v=\(id)')")
         }
+    }
+
+    /// The car connected: plays on, as a car's radio does. What was playing, else the
+    /// video played last from where it was, else the first one listed.
+    /// False when there's nothing to play yet.
+    @discardableResult
+    func playForCar() async -> Bool {
+        let resumable = webView != nil && nowPlaying != nil
+        if nowPlaying?.playing == true { return true }
+        activateAudio()
+        if resumable {
+            call("window.__limaYT?.play()")
+        } else if let last = LastPlayed.read(), let link = last.link {
+            Self.log.notice("car: playing on \(last.video.id, privacy: .public) from \(Int(last.position))s")
+            if webView == nil { await start(opening: link); park() } else { playOnLoad = true; webView?.load(URLRequest(url: link)) }
+        } else if let first = queue.videos.first ?? upNext.first {
+            queue.started(first.id)
+            play(first)
+        } else {
+            return false
+        }
+        return true
     }
 
     // MARK: Play Next and the mini player
@@ -320,35 +384,58 @@ final class YouTubePlayer: NSObject {
                 MainActor.assumeIsolated { self?.enteredBackground() }
             },
             center.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.call("window.__limaYT?.background(false)") }
+                MainActor.assumeIsolated { self?.call("window.__limaYT?.background()") }
+            },
+            center.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.call("window.__limaYT?.background()") }
+            },
+            // A call or Siri takes the audio; it plays on once they give it back.
+            center.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] note in
+                let began = (note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt) == AVAudioSession.InterruptionType.began.rawValue
+                MainActor.assumeIsolated {
+                    if !began { self?.audioReady = false; self?.activateAudio() }
+                    self?.call("window.__limaYT?.hold(\(began))")
+                }
+            },
+            // Headphones taken out or the car gone: a pause, as in every player, so it
+            // never goes on out of the phone's speaker.
+            center.addObserver(forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main) { [weak self] note in
+                let reason = (note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt).flatMap(AVAudioSession.RouteChangeReason.init)
+                guard reason == .oldDeviceUnavailable else { return }
+                MainActor.assumeIsolated {
+                    guard self?.nowPlaying?.playing == true else { return }
+                    Self.log.notice("audio route gone: paused")
+                    self?.call("window.__limaYT?.pause()")
+                }
             },
         ]
     }
 
-    /// WebKit and YouTube both pause a video when the app leaves the screen; play
-    /// on if it was playing. A few tries, as the pause can come a moment later.
+    /// WebKit and YouTube both pause a video when the app leaves the screen; the page
+    /// plays on unless you paused it (youtube-player.js), trying a few times, as the
+    /// pause can come a moment later.
     private func enteredBackground() {
-        guard nowPlaying?.playing == true else { return }
-        activateAudio()
-        Task { [weak self] in
-            for delay in [0.0, 0.4, 1.2, 2.5] {
-                try? await Task.sleep(for: .seconds(delay))
-                self?.call("window.__limaYT?.background(true)")
-            }
-        }
+        if nowPlaying?.playing == true { activateAudio() }
+        call("window.__limaYT?.background()")
     }
 
     /// Set once, before anything plays. Setting the category or activating the
     /// session while a video plays counts as an interruption: iOS sends the page a
     /// pause, and youtube-player.js (rightly) obeys pauses from the system.
     @ObservationIgnored private var audioReady = false
+    /// The category only: making it active as Lima opens would stop other apps' audio.
+    private func prepareAudio() {
+        let session = AVAudioSession.sharedInstance()
+        guard session.category != .playback || session.mode != .moviePlayback else { return }
+        do { try session.setCategory(.playback, mode: .moviePlayback) }
+        catch { Self.log.error("audio category: \(error.localizedDescription, privacy: .public)") }
+    }
+
     private func activateAudio() {
         guard !audioReady else { return }
         let session = AVAudioSession.sharedInstance()
         do {
-            if session.category != .playback || session.mode != .moviePlayback {
-                try session.setCategory(.playback, mode: .moviePlayback)
-            }
+            prepareAudio()
             try session.setActive(true)
             audioReady = true
         } catch {
@@ -395,7 +482,14 @@ extension YouTubePlayer: WKScriptMessageHandlerWithReply {
                 artwork: (body["artwork"] as? String).flatMap(URL.init(string:)),
                 duration: body["duration"] as? Double ?? 0,
                 position: body["position"] as? Double ?? 0,
-                playing: (body["playing"] as? Bool ?? false) && !(body["ad"] as? Bool ?? false)))
+                playing: (body["playing"] as? Bool ?? false) && !(body["ad"] as? Bool ?? false),
+                wanted: body["wanted"] as? Bool ?? true))
+            if !(body["ad"] as? Bool ?? false), let now = nowPlaying, !now.title.isEmpty {
+                let known = upNext.first { $0.id == id }
+                LastPlayed(video: Video(id: id, title: now.title, channel: known?.channel ?? now.artist, length: known?.length ?? "",
+                                        views: known?.views ?? "", thumbnail: now.artwork ?? known?.thumbnail),
+                           position: now.position, duration: now.duration).write()
+            }
         case "stopped":
             update(nil)
         case "upNext":
@@ -437,6 +531,19 @@ extension YouTubePlayer: WKNavigationDelegate {
 
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
         BlockedCounter.shared.reset(webView)
+    }
+
+    /// A video Lima loaded by its link (the car, a cold start): played with its sound,
+    /// as YouTube starts one without a tap muted, if at all.
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        guard playOnLoad else { return }
+        playOnLoad = false
+        Task { [weak self] in
+            for delay in [0.0, 1.5, 4.0] {
+                try? await Task.sleep(for: .seconds(delay))
+                self?.call("window.__limaYT?.play()")
+            }
+        }
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {

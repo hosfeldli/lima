@@ -194,6 +194,17 @@ struct PlayNextTests {
         let video = try #require(YouTubePlayer.Video(["id": "wpnb9mJ83SU", "title": "Treasure", "channel": "Nintendo UK", "length": "8:01", "views": "15M views"]))
         #expect(video.detail == "Nintendo UK · 8:01 · 15M views")
     }
+
+    @Test func theCarPlaysOnFromWhereTheLastVideoWas() {
+        let video = YouTubePlayer.Video(id: "wpnb9mJ83SU", title: "Treasure")
+        let link = { (position: Double, duration: Double) in
+            YouTubePlayer.LastPlayed(video: video, position: position, duration: duration).link?.absoluteString
+        }
+        #expect(link(125.7, 600) == "https://m.youtube.com/watch?v=wpnb9mJ83SU&t=125s")
+        #expect(link(2, 600) == "https://m.youtube.com/watch?v=wpnb9mJ83SU", "its first seconds play from the start")
+        #expect(link(595, 600) == "https://m.youtube.com/watch?v=wpnb9mJ83SU", "nearly over: from the start, not its last seconds")
+        #expect(link(90, 0) == "https://m.youtube.com/watch?v=wpnb9mJ83SU&t=90s", "a length not known yet")
+    }
 }
 
 /// Clean Up for the iPhone's pages: two days unopened, one toast, Undo, nothing deleted.
