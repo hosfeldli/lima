@@ -2,8 +2,8 @@ import SwiftUI
 
 /// youtube.com itself, with Shorts, ads and YouTube's own bars taken out, in Lima's
 /// colours (youtube-look.js). YouTube's own feed and player; Lima's bar under them
-/// goes everywhere in YouTube and searches it (YouTubeBar), and a quiet note says
-/// when Lima skipped something.
+/// goes everywhere in YouTube and searches it (YouTubeBar), while a video plays on in a
+/// small window (VideoWindow); a quiet note says when Lima skipped something.
 struct YouTubeView: View {
     @State private var player = YouTubePlayer.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -14,8 +14,17 @@ struct YouTubeView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            ZStack {
-                if let view = player.webView { WebViewHost(view: view) } else { Theme.page }
+            GeometryReader { space in
+                ZStack(alignment: .topLeading) {
+                    Theme.page
+                    if let browser = player.browser {
+                        WebViewHost(view: browser.view).accessibilityHidden(!player.browsing)
+                    }
+                    if let page = player.page, !player.browsing || player.page?.isWatching == true && player.videoPlace == .small {
+                        VideoWindow(player: player, page: page, small: player.browsing, space: space.size)
+                            .transition(.opacity)
+                    }
+                }
             }
             .frame(maxHeight: .infinity)
             .accessibilityHidden(finding)
@@ -53,6 +62,7 @@ struct YouTubeView: View {
             if finding { leave() } else { player.toTop() }
         }
         .task { await player.start() }
+        .onAppear { player.shown() }
         // Leaving the tab takes the page out of its window; it's kept in one so it plays on.
         .onDisappear {
             leave()

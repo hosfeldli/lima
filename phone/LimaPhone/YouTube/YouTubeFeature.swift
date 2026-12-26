@@ -1,19 +1,22 @@
 import WebKit
 
 /// The scripts that bottle YouTube, each in its own file so it's easy to update
-/// when YouTube changes: youtube-shorts.js, youtube-ads.js, youtube-feed.js,
+/// when YouTube changes: youtube-move.js, youtube-browse.js, youtube-shorts.js, youtube-ads.js, youtube-feed.js,
 /// youtube-look.js and youtube-player.js.
 /// Installed only in the YouTube web view, on top of `PageFeatures.all`.
 struct YouTubeFeature: PageFeature {
-    static let scripts = ["youtube-shorts", "youtube-ads", "youtube-feed", "youtube-player", "youtube-look"]
+    static let scripts = ["youtube-shorts", "youtube-ads", "youtube-feed", "youtube-player", "youtube-move", "youtube-look"]
+    /// The page beside the video: it finds things and plays nothing.
+    static let browsingScripts = ["youtube-shorts", "youtube-ads", "youtube-browse", "youtube-move", "youtube-look"]
     static let handlerName = "limaYouTube"
 
     /// Hears from the page (Now Playing, sponsor segments, skips).
     let handler: any WKScriptMessageHandlerWithReply
+    var browsing = false
 
     func install(into config: WKWebViewConfiguration) async {
         let controller = config.userContentController
-        for name in Self.scripts {
+        for name in browsing ? Self.browsingScripts : Self.scripts {
             #if DEBUG
             // -LimaSkip <names>: leaves scripts or the content rules out, for finding what breaks a page.
             if (UserDefaults.standard.string(forKey: "LimaSkip") ?? "").split(separator: ",").contains(Substring(name)) { continue }

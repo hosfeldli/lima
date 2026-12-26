@@ -88,7 +88,7 @@ struct RootView: View {
             ForEach(Section.tabs) { item in
                 Tab(item.title, systemImage: item.symbol, value: item) {
                     // The toast, and the mini player above the tab bar (AppChrome.swift).
-                    screen(for: item).sectionChrome(item) { router.page = .youtube }
+                    screen(for: item).sectionChrome(item) { YouTubePlayer.shared.expand(); router.page = .youtube }
                 }
             }
         }

@@ -54,6 +54,18 @@
       if (event.isTrusted) touched = { at: Date.now(), player: !!event.target?.closest?.("#player, #movie_player, ytm-custom-control, .player-controls-content, ytm-player") };
     }, true);
   }
+  // A link out of the video's page (its channel, a hashtag): Lima opens it beside the
+  // video, which plays on in the small window (YouTubePlayer.shrink).
+  window.addEventListener("click", event => {
+    const link = videoID() && event.target?.closest?.("a[href]");
+    if (!link) return;
+    let to;
+    try { to = new URL(link.href, location.href); } catch { return; }
+    if (to.hostname !== location.hostname || to.pathname === location.pathname || /^\/(watch|shorts|redirect|signin|logout)/.test(to.pathname)) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    post({ type: "leave", href: to.href });
+  }, true);
   const tappedPause = () => touched.player && Date.now() - touched.at < 1500;
   let resumeTimers = [];
   const resume = () => {
@@ -254,25 +266,6 @@
       if (link) { link.click(); return "link"; }
       location.assign(`/watch?v=${id}`);
       return "load";
-    },
-    // Lima's bar: to another part of YouTube inside the page, as YouTube's own tabs
-    // go there, so nothing loads again. If YouTube doesn't follow, an ordinary load.
-    go(path) {
-      const to = new URL(path, location.href);
-      const shown = () => (document.querySelector(".page-container")?.innerText || "").slice(0, 600);
-      const before = shown();
-      if (to.pathname + to.search === location.pathname + location.search || !document.querySelector("ytm-app")) {
-        location.assign(to.href);
-        return "load";
-      }
-      history.pushState(null, "", to.href);
-      window.dispatchEvent(new PopStateEvent("popstate", { state: null }));
-      window.scrollTo(0, 0);
-      setTimeout(() => {
-        // Gone somewhere else meanwhile: leave it.
-        if (shown() === before && location.pathname === to.pathname) location.replace(to.href);
-      }, 3000);
-      return "page";
     },
     upNext: () => upNext(),
     // CarPlay's Now Playing buttons: the speed (through YouTube's player, which keeps

@@ -15,7 +15,9 @@ struct YouTubeBar: View {
     var body: some View {
         HStack(spacing: 6) {
             if !finding {
-                Button("Back", systemImage: "chevron.backward") { player.goBack() }
+                Button(player.watching ? "Make Video Small" : "Back", systemImage: player.watching ? "chevron.down" : "chevron.backward") { player.goBack() }
+                    .contentTransition(.symbolEffect(.replace))
+                    .accessibilityIdentifier("youtube-back")
                     .labelStyle(.iconOnly).font(.title3).frame(width: 40, height: 44)
                     .disabled(!player.canGoBack)
             }
@@ -27,7 +29,7 @@ struct YouTubeBar: View {
                 if !finding { name }
             }
             .barField()
-            .overlay(alignment: .bottom) { BarProgress(value: player.progress, loading: player.isLoading && !finding) }
+            .overlay(alignment: .bottom) { BarProgress(value: player.front?.progress ?? 0, loading: player.front?.isLoading != false && !finding) }
             // Up for the list, as in Search; along the bar to go back.
             .highPriorityGesture(DragGesture(minimumDistance: 14).onEnded { drag in
                 let up = -drag.translation.height, along = drag.translation.width
@@ -41,7 +43,7 @@ struct YouTubeBar: View {
             if finding {
                 Button("Cancel", action: leave).padding(.horizontal, 6).frame(minHeight: 44)
             } else {
-                if player.nowPlaying?.playing == true {
+                if player.playingHere {
                     Button("Picture in Picture", systemImage: "pip.enter") { player.pictureInPicture() }
                         .labelStyle(.iconOnly).font(.title3).frame(width: 40, height: 44)
                         .transition(.opacity)
@@ -53,7 +55,8 @@ struct YouTubeBar: View {
         .padding(.trailing, 6)
         .limaBar()
         .animation(Motion.quick(reduceMotion), value: finding)
-        .animation(Motion.quick(reduceMotion), value: player.nowPlaying?.playing)
+        .animation(Motion.quick(reduceMotion), value: player.playingHere)
+        .animation(Motion.quick(reduceMotion), value: player.watching)
     }
 
     private var name: some View {
@@ -116,7 +119,7 @@ struct YouTubeBar: View {
                 ShareLink(item: url) { Label("Share", systemImage: "square.and.arrow.up") }
                 Button("Copy Link", systemImage: "link") { UIPasteboard.general.url = url }
             }
-            Button("Reload", systemImage: "arrow.clockwise") { player.webView?.reload() }
+            Button("Reload", systemImage: "arrow.clockwise") { player.front?.view.reload() }
             Divider()
             Button("Play Next", systemImage: "text.line.first.and.arrowtriangle.forward", action: showQueue)
             Button("Settings", systemImage: "gearshape") { AppRouter.shared.showingSettings = true }
@@ -145,7 +148,7 @@ struct YouTubePanel: View {
                     Theme.line.frame(height: 0.5).padding(.horizontal, 10).padding(.vertical, 4)
                 }
                 ForEach(YouTubeLinks.Place.allCases) { place in
-                    row(place.title, place.symbol, here: YouTubeLinks.Place.of(player.url) == place) { player.go(place); leave() }
+                    row(place.title, place.symbol, here: YouTubeLinks.Place.of(player.front?.url) == place) { player.go(place); leave() }
                         .accessibilityIdentifier("youtube-\(place.rawValue)")
                 }
             } else {

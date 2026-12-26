@@ -32,7 +32,7 @@ struct YouTubeBarTests {
 
     @MainActor @Test func theLookIsInstalledWithTheOtherScripts() throws {
         #expect(YouTubeFeature.scripts.contains("youtube-look"))
-        for name in YouTubeFeature.scripts { #expect(Bundle.main.url(forResource: name, withExtension: "js") != nil) }
+        for name in YouTubeFeature.scripts + YouTubeFeature.browsingScripts { #expect(Bundle.main.url(forResource: name, withExtension: "js") != nil) }
     }
 
     @Test func suggestionsAreReadAndNeverRepeatWhatYouTyped() throws {

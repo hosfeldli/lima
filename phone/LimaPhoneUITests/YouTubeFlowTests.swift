@@ -60,20 +60,78 @@ final class YouTubeFlowTests: XCTestCase {
             .waitForExistence(timeout: 25), "the bar names the video")
         sleep(5)
         shot(app, "8-video")
-        // Home, and back to the video from the list; the tab tapped again goes Home.
-        let bar = app.buttons["youtube-bar"]
-        app.tabBars.buttons["YouTube"].tap()
-        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier == 'youtube-bar' AND label CONTAINS 'Home'")).firstMatch.waitForExistence(timeout: 8), "the tab again goes Home")
-        bar.tap()
-        XCTAssertTrue(app.buttons["youtube-resume"].waitForExistence(timeout: 5), "the video you left")
-        sleep(1)
-        shot(app, "8b-back-to-video")
-        app.buttons["youtube-resume"].tap()
-        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier == 'youtube-bar' AND label CONTAINS 'Big Buck Bunny'")).firstMatch.waitForExistence(timeout: 20))
+        // Down to the small window: YouTube behind it, the video still playing.
+        let bar = app.buttons["youtube-bar"], video = app.descendants(matching: .any)["small-video"], toggle = app.buttons["small-video-toggle"]
+        app.buttons["youtube-back"].tap()
+        XCTAssertTrue(video.waitForExistence(timeout: 5), "the video goes small")
+        XCTAssertTrue(barSays(app, "Home", within: 15), "YouTube is behind it")
         sleep(5)
+        XCTAssertEqual(toggle.label, "Pause", "it plays on")
+        shot(app, "8b-small")
+        // Searching keeps it playing.
+        bar.tap()
+        app.textFields["youtube-search"].typeText("blender open movie\n")
+        XCTAssertTrue(barSays(app, "blender open movie", within: 15))
+        sleep(5)
+        XCTAssertTrue(video.exists)
+        XCTAssertEqual(toggle.label, "Pause", "it plays on while you search")
+        shot(app, "8c-small-search")
+        // A tap makes it full again, the same video; the tab again makes it small.
+        video.tap()
+        XCTAssertTrue(barSays(app, "Big Buck Bunny", within: 5))
+        XCTAssertFalse(video.exists)
+        sleep(1)
+        shot(app, "8d-full-again")
+        app.tabBars.buttons["YouTube"].tap()
+        XCTAssertTrue(video.waitForExistence(timeout: 5))
+        XCTAssertTrue(barSays(app, "blender open movie", within: 5), "the search is still behind it")
+        // Another video, chosen behind it, plays full.
+        app.buttons["small-video-close"].tap()
+        XCTAssertTrue(video.waitForNonExistence(timeout: 5))
+        bar.tap()
+        XCTAssertTrue(app.buttons["youtube-resume"].waitForExistence(timeout: 5), "the video you closed")
+        app.buttons["youtube-resume"].tap()
+        XCTAssertTrue(barSays(app, "Big Buck Bunny", within: 20))
+        sleep(6)
         app.tabBars.buttons["Search"].tap()
         sleep(1)
         shot(app, "9-mini-player")
+    }
+
+    /// A video chosen in the page behind the small window takes its place, full.
+    @MainActor
+    func testAVideoChosenBehindTheSmallWindowPlaysFull() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["-LimaYouTubeOpen", "https://m.youtube.com/watch?v=aqz-KE-bpKQ"]
+        app.launch()
+        app.tabBars.buttons["YouTube"].tap()
+        XCTAssertTrue(barSays(app, "Big Buck Bunny", within: 25))
+        // From down in the comments: the small window still shows the video.
+        sleep(4)
+        app.webViews.firstMatch.swipeUp()
+        app.buttons["youtube-bar"].tap()
+        app.textFields["youtube-search"].typeText("sintel open movie\n")
+        let video = app.descendants(matching: .any)["small-video"]
+        XCTAssertTrue(video.waitForExistence(timeout: 5))
+        XCTAssertTrue(barSays(app, "sintel", within: 15))
+        sleep(6)
+        shot(app, "8f-small-after-scrolling")
+        // Blender's own upload: others by that name may not play in a phone's browser.
+        let chosen = app.webViews.links.matching(NSPredicate(format: "label CONTAINS[c] 'Open Movie by Blender'")).firstMatch
+        XCTAssertTrue(chosen.waitForExistence(timeout: 10))
+        chosen.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5)).tap()
+        XCTAssertTrue(video.waitForNonExistence(timeout: 8), "it opens full")
+        XCTAssertTrue(app.buttons["Make Video Small"].waitForExistence(timeout: 15))
+        sleep(6)
+        shot(app, "8e-chosen")
+        XCTAssertTrue(barSays(app, "Sintel", within: 5))
+        // Only there while the video on screen is the one playing.
+        XCTAssertTrue(app.buttons["Picture in Picture"].waitForExistence(timeout: 15), "the new video plays")
+    }
+
+    @MainActor
+    private func barSays(_ app: XCUIApplication, _ words: String, within seconds: TimeInterval) -> Bool {
+        app.buttons.matching(NSPredicate(format: "identifier == 'youtube-bar' AND label CONTAINS[c] %@", words)).firstMatch.waitForExistence(timeout: seconds)
     }
 
     @MainActor

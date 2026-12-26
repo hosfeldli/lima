@@ -126,12 +126,16 @@ final class YouTubePlayer: NSObject {
     private(set) var nowPlaying: NowPlaying?
     /// A short note when Lima acted ("Skipped sponsor"); clears itself.
     private(set) var note: String?
-    private(set) var canGoBack = false
-    /// Where the page is, and its title, for the bar (YouTubeBar).
-    private(set) var url: URL?
-    private(set) var pageTitle = ""
-    private(set) var isLoading = false
-    private(set) var progress = 0.0
+    /// The page that plays, as the bar sees it.
+    private(set) var page: YouTubePage?
+    /// The page beside it, for finding things while a video plays on in the small
+    /// window. Made when a video has been on for a moment; nil until then.
+    private(set) var browser: YouTubePage?
+    /// Where the video is: the whole screen, the small window, or closed.
+    enum VideoPlace { case full, small, closed }
+    private(set) var videoPlace = VideoPlace.full
+    /// Where you were in YouTube before the video, for the page beside it.
+    @ObservationIgnored private var lastPlace = YouTubeLinks.home
     /// What the page lists next: a video's Up next, else the home feed. The last list is
     /// kept on the phone, so CarPlay shows it at once, before the page has loaded again.
     private(set) var upNext: [Video] = Saved.read()?.items ?? []
@@ -171,12 +175,11 @@ final class YouTubePlayer: NSObject {
     /// The page loading now is a video to play (`load(playing:)`).
     @ObservationIgnored fileprivate var playOnLoad = false
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
-    @ObservationIgnored private lazy var refresh: UIRefreshControl = {
-        let control = UIRefreshControl()
-        control.addAction(UIAction { [weak self] _ in self?.webView?.reload() }, for: .valueChanged)
-        return control
+    @ObservationIgnored private lazy var edge: UIScreenEdgePanGestureRecognizer = {
+        let edge = UIScreenEdgePanGestureRecognizer(target: self, action: #selector(edgeSwiped(_:)))
+        edge.edges = .left
+        return edge
     }()
-    @ObservationIgnored private var pageObservations: [NSKeyValueObservation] = []
 
     /// Makes the page and loads YouTube (or `opening`, a video). Lima does this as soon
     /// as it opens, so YouTube is always ready to play, on the phone and in the car.
@@ -187,31 +190,8 @@ final class YouTubePlayer: NSObject {
         view.navigationDelegate = self
         view.uiDelegate = self
         view.scrollView.contentInsetAdjustmentBehavior = .automatic
-        pageObservations = [
-            view.observe(\.canGoBack, options: [.initial, .new]) { [weak self] view, _ in
-                MainActor.assumeIsolated { self?.canGoBack = view.canGoBack }
-            },
-            view.observe(\.url, options: [.initial, .new]) { [weak self] view, _ in
-                MainActor.assumeIsolated {
-                    guard let self else { return }
-                    self.url = view.url
-                    // Pulling down loads a list again, never the video you're watching.
-                    view.scrollView.refreshControl = YouTubeLinks.videoID(view.url) == nil ? self.refresh : nil
-                }
-            },
-            view.observe(\.isLoading, options: [.new]) { [weak self] view, _ in
-                MainActor.assumeIsolated {
-                    self?.isLoading = view.isLoading
-                    if !view.isLoading { self?.refresh.endRefreshing() }
-                }
-            },
-            view.observe(\.estimatedProgress, options: [.new]) { [weak self] view, _ in
-                MainActor.assumeIsolated { self?.progress = view.estimatedProgress }
-            },
-            view.observe(\.title, options: [.initial, .new]) { [weak self] view, _ in
-                MainActor.assumeIsolated { self?.pageTitle = view.title ?? "" }
-            },
-        ]
+        view.addGestureRecognizer(edge)
+        page = YouTubePage(view) { [weak self] page in self?.playerMoved(page) }
         webView = view
         var first = opening ?? YouTubeLinks.home
         #if DEBUG
@@ -295,6 +275,7 @@ final class YouTubePlayer: NSObject {
         let id = video.id.filter { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_") }
         guard !id.isEmpty, let url = YouTubeLinks.watch(id) else { return }
         activateAudio()
+        if videoPlace == .closed { videoPlace = .small }
         if webView == nil {
             Task { await start(opening: url); park() }
         } else if webView?.url == nil {
@@ -372,54 +353,168 @@ final class YouTubePlayer: NSObject {
     }
 
     /// A video a link points at, as the page lists it (title, channel), for Play Next.
-    func video(for link: URL) async -> Video? {
+    func video(for link: URL, in view: WKWebView? = nil) async -> Video? {
         guard let id = YouTubeLinks.videoID(link), id.count <= 20,
               id.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_") }) else { return nil }
         if let listed = upNext.first(where: { $0.id == id }) { return listed }
-        let found = try? await webView?.callAsyncJavaScript("return window.__limaYT ? window.__limaYT.describe(id) : null",
+        let found = try? await (view ?? webView)?.callAsyncJavaScript("return window.__limaYT ? window.__limaYT.describe(id) : null",
                                                            arguments: ["id": id], in: nil, contentWorld: .page)
         if let item = found as? [String: Any], let video = Video(item) { return video }
         return Video(id: id, title: "YouTube video", thumbnail: URL(string: "https://i.ytimg.com/vi/\(id)/mqdefault.jpg"))
     }
 
+    /// YouTube from the start, as after signing out: one page, no video.
     func goHome() {
+        browser = nil
+        videoPlace = .full
+        lastPlace = YouTubeLinks.home
+        nowPlaying = nil
         webView?.load(URLRequest(url: YouTubeLinks.home))
     }
 
+    // MARK: The small window
+
+    /// The page beside the video is the one you see.
+    var browsing: Bool {
+        guard page?.isWatching == true else { return browser != nil }
+        return videoPlace != .full
+    }
+    /// The page the bar speaks for; nil while the one beside the video is being made.
+    var front: YouTubePage? { browsing ? browser : page }
+    /// The video fills the screen.
+    var watching: Bool { !browsing && page?.isWatching == true }
+
+    /// The video on the whole screen is the one playing, not the last one's news.
+    var playingHere: Bool {
+        guard watching, let now = nowPlaying else { return false }
+        return now.playing && now.id == YouTubeLinks.videoID(page?.url)
+    }
+
+    private func playerMoved(_ page: YouTubePage) {
+        let watching = page.isWatching
+        // On a video, back from the edge makes it small; YouTube's own back would stop it.
+        page.view.allowsBackForwardNavigationGestures = !watching
+        edge.isEnabled = watching
+        guard watching else {
+            if browser == nil, YouTubeLinks.isYouTube(page.url), let url = page.url { lastPlace = url }
+            return
+        }
+        // Ready beside the video before you ask, once it's clear you're staying.
+        guard browser == nil else { return }
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(4))
+            guard let self, self.watching, UIApplication.shared.applicationState == .active, AppRouter.shared.page == .youtube else { return }
+            await self.makeBrowser()
+        }
+    }
+
+    @ObservationIgnored private var making: Task<Void, Never>?
+
+    /// Makes the page beside the video, at `url` or where you were.
+    private func makeBrowser(at url: URL? = nil) async {
+        if let making { await making.value }
+        if let browser {
+            if let url { browser.move(to: url) }
+            return
+        }
+        let first = url ?? lastPlace
+        let work = Task {
+            let view = await WebViews.make(features: [YouTubeFeature(handler: self, browsing: true)], dataStore: Self.dataStore) { config in
+                // Nothing plays here by itself, not even YouTube's silent previews.
+                config.mediaTypesRequiringUserActionForPlayback = .all
+            }
+            view.navigationDelegate = self
+            view.uiDelegate = self
+            browser = YouTubePage(view) { [weak self] page in
+                if YouTubeLinks.isYouTube(page.url), let url = page.url { self?.lastPlace = url }
+            }
+            view.load(URLRequest(url: first))
+        }
+        making = work
+        await work.value
+        making = nil
+    }
+
+    /// The video plays on in the small window, with YouTube behind it: at `url`, or
+    /// where you were.
+    func shrink(to url: URL? = nil) {
+        guard page?.isWatching == true else { return }
+        withAnimation(Motion.settle(UIAccessibility.isReduceMotionEnabled)) { videoPlace = .small }
+        Task { await makeBrowser(at: url) }
+    }
+
+    func expand() {
+        guard page?.isWatching == true else { return }
+        withAnimation(Motion.settle(UIAccessibility.isReduceMotionEnabled)) { videoPlace = .full }
+    }
+
+    /// Stops the video and puts its window away. The list still offers it (`leftVideo`).
+    func closeVideo() {
+        withAnimation(Motion.quick(UIAccessibility.isReduceMotionEnabled)) { videoPlace = .closed }
+        nowPlaying = nil
+        guard let webView else { return }
+        webView.evaluateJavaScript("window.__limaYT?.pause()") { [weak self] _, _ in
+            MainActor.assumeIsolated {
+                webView.load(URLRequest(url: YouTubeLinks.home))
+                self?.park()
+            }
+        }
+    }
+
+    /// YouTube's tab is on screen again: the page behind a small video is there.
+    func shown() {
+        if browser == nil, page?.isWatching == true, videoPlace != .full { Task { await makeBrowser() } }
+    }
+
+    /// A video chosen in the page beside the player: it plays, full.
+    func watch(_ link: URL) {
+        guard let id = YouTubeLinks.videoID(link) else { return }
+        videoPlace = .full
+        if id == YouTubeLinks.videoID(page?.url) { return }
+        if YouTubeLinks.query("list", in: link) != nil || YouTubeLinks.query("t", in: link) != nil {
+            activateAudio()
+            playOnLoad = true
+            webView?.load(URLRequest(url: link))
+        } else {
+            play(Video(id: id, title: ""))
+        }
+    }
+
+    @objc private func edgeSwiped(_ swipe: UIScreenEdgePanGestureRecognizer) {
+        if swipe.state == .recognized, swipe.translation(in: swipe.view).x > 60 { shrink() }
+    }
+
+    // MARK: Moving about
+
     func go(_ place: YouTubeLinks.Place) { move(to: place.url) }
 
-    /// Within the page when YouTube is showing (youtube-player.js `go`), else a load.
+    /// In the page you see; a video on the whole screen goes small, and plays on.
     private func move(to url: URL) {
-        guard let webView else { return }
-        guard YouTubeLinks.isYouTube(webView.url) else { webView.load(URLRequest(url: url)); return }
-        Task {
-            let went = try? await webView.callAsyncJavaScript("return window.__limaYT?.go ? window.__limaYT.go(path) : null",
-                                                              arguments: ["path": url.absoluteString], in: nil, contentWorld: .page)
-            if !(went is String) { webView.load(URLRequest(url: url)) }
-        }
+        if watching { shrink(to: url) }
+        else if browsing { Task { await makeBrowser(at: url) } }
+        else { page?.move(to: url) }
     }
 
-    /// YouTube's tab tapped again: to the top of the page, and from there Home.
+    /// YouTube's tab tapped again: to the top of the page, and from there Home. From the
+    /// top of a video, the small window, with YouTube behind it where you left it.
     func toTop() {
-        guard let scroll = webView?.scrollView else { return }
-        let top = -scroll.adjustedContentInset.top
-        if scroll.contentOffset.y > top + 8 {
-            scroll.setContentOffset(CGPoint(x: 0, y: top), animated: true)
-        } else if YouTubeLinks.Place.of(url) != .home {
-            go(.home)
-        }
+        guard let front, !front.toTop() else { return }
+        if watching { shrink(); return }
+        guard YouTubeLinks.Place.of(front.url) != .home else { return }
+        go(.home)
     }
 
-    /// The video you left, to go back to from elsewhere in YouTube.
+    /// The video you closed or left, to go back to from elsewhere in YouTube.
     var leftVideo: LastPlayed? {
-        guard let last = LastPlayed.read(), last.video.id != YouTubeLinks.videoID(url) else { return nil }
-        return last
+        guard page?.isWatching != true else { return nil }
+        return LastPlayed.read()
     }
 
     func resume(_ last: LastPlayed) {
         guard let link = last.link, let webView else { return }
         activateAudio()
         playOnLoad = true
+        videoPlace = .full
         webView.load(URLRequest(url: link))
     }
 
@@ -428,16 +523,18 @@ final class YouTubePlayer: NSObject {
         move(to: url)
     }
 
-    func goBack() { webView?.goBack() }
+    var canGoBack: Bool { watching || front?.canGoBack == true }
+
+    func goBack() { if watching { shrink() } else { front?.view.goBack() } }
 
     /// What the bar says: the video, or where you are in YouTube.
     var place: (title: String, detail: String) {
-        YouTubeLinks.name(url, title: pageTitle, playing: nowPlaying.map { ($0.id, $0.title, $0.artist) })
+        YouTubeLinks.name(front?.url, title: front?.title ?? "", playing: nowPlaying.map { ($0.id, $0.title, $0.artist) })
     }
 
     /// The page's address to share: a video's own, without where you came from.
     var shareLink: URL? {
-        guard YouTubeLinks.isYouTube(url) else { return nil }
+        guard let url = front?.url, YouTubeLinks.isYouTube(url) else { return nil }
         if let id = YouTubeLinks.videoID(url) { return URL(string: "https://youtu.be/\(id)") }
         return url
     }
@@ -476,6 +573,10 @@ final class YouTubePlayer: NSObject {
             },
             center.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated { self?.call("window.__limaYT?.background()") }
+            },
+            // Short of memory: the page beside the video goes while it isn't on screen.
+            center.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { if AppRouter.shared.page != .youtube { self?.browser = nil } }
             },
             // A call or Siri takes the audio; it plays on once they give it back.
             center.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] note in
@@ -579,6 +680,10 @@ extension YouTubePlayer: WKScriptMessageHandlerWithReply {
                                         views: known?.views ?? "", thumbnail: now.artwork ?? known?.thumbnail),
                            position: now.position, duration: now.duration).write()
             }
+        case "open":
+            if let link = (body["href"] as? String).flatMap(URL.init(string:)), YouTubeLinks.isYouTube(link) { watch(link) }
+        case "leave":
+            if let link = (body["href"] as? String).flatMap(URL.init(string:)), YouTubeLinks.isYouTube(link) { shrink(to: link) }
         case "stopped":
             update(nil)
         case "upNext":
@@ -607,6 +712,11 @@ extension YouTubePlayer: WKScriptMessageHandlerWithReply {
 extension YouTubePlayer: WKNavigationDelegate {
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
         guard let url = action.request.url else { return .allow }
+        // A video opened in the page beside the player plays in the player.
+        if webView === browser?.view, action.targetFrame?.isMainFrame != false, YouTubeLinks.videoID(url) != nil {
+            watch(YouTubeLinks.watchURL(forShorts: url) ?? url)
+            return .cancel
+        }
         // Shorts open as ordinary videos.
         if action.targetFrame?.isMainFrame != false, let watch = YouTubeLinks.watchURL(forShorts: url) {
             webView.load(URLRequest(url: watch))
@@ -625,7 +735,7 @@ extension YouTubePlayer: WKNavigationDelegate {
     /// A video Lima loaded by its link (the car, a cold start): played with its sound,
     /// as YouTube starts one without a tap muted, if at all.
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        guard playOnLoad else { return }
+        guard playOnLoad, webView === self.webView else { return }
         playOnLoad = false
         Task { [weak self] in
             for delay in [0.0, 1.5, 4.0] {
@@ -657,7 +767,7 @@ extension YouTubePlayer: WKUIDelegate {
     /// A video link's menu: Play Next and Play Last besides YouTube's usual.
     func webView(_ webView: WKWebView, contextMenuConfigurationFor elementInfo: WKContextMenuElementInfo) async -> UIContextMenuConfiguration? {
         guard let link = elementInfo.linkURL, YouTubeLinks.isYouTube(link), YouTubeLinks.shortsID(link) == nil,
-              YouTubeLinks.videoID(link) != nil, let video = await video(for: link) else { return nil }
+              YouTubeLinks.videoID(link) != nil, let video = await video(for: link, in: webView) else { return nil }
         return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { [weak self, weak webView] _ in
             UIMenu(title: video.title, children: [
                 UIAction(title: "Play Next", image: UIImage(systemName: "text.line.first.and.arrowtriangle.forward")) { _ in
@@ -667,7 +777,7 @@ extension YouTubePlayer: WKUIDelegate {
                     self?.queueWithToast(video, last: true)
                 },
                 UIAction(title: "Open", image: UIImage(systemName: "play.rectangle")) { _ in
-                    webView?.load(URLRequest(url: link))
+                    if webView === self?.browser?.view { self?.watch(link) } else { webView?.load(URLRequest(url: link)) }
                 },
                 UIAction(title: "Copy Link", image: UIImage(systemName: "doc.on.doc")) { _ in
                     UIPasteboard.general.url = link
