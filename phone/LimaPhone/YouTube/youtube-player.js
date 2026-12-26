@@ -253,7 +253,10 @@
   // data the page loaded with, so Up Next reads them from there when no tiles are drawn.
   // That data belongs to the address the page loaded at: YouTube keeps it as it is when
   // you move to another page inside it.
-  const loadedAt = location.href.split("#")[0];
+  // The path and the video, not the whole address: YouTube adds its own parameters
+  // (?ra=m) to the address after loading, on the same page.
+  const pageKey = () => location.pathname + "|" + (new URLSearchParams(location.search).get("v") || "");
+  const loadedAt = pageKey();
   const content = text => (typeof text === "string" ? text : text?.content || text?.simpleText
     || (text?.runs || []).map(run => run.text).join("") || "").trim();
   function dataItem(key, value) {
@@ -276,7 +279,7 @@
   }
   function dataItems(seen) {
     const data = window.ytInitialData;
-    if (!data || location.href.split("#")[0] !== loadedAt) return [];
+    if (!data || pageKey() !== loadedAt) return [];
     const items = [];
     const walk = (node, depth) => {
       if (!node || typeof node !== "object" || depth > 60 || items.length >= 20) return;
@@ -314,12 +317,24 @@
       try { id = link && new URL(link.href, location.href).searchParams.get("v"); } catch {}
       if (!id || seen.has(id) || isAdItem(item)) continue;
       const described = describeItem(item, id);
-      if (!described) continue;
+      // Courses and playlists ("10 lessons") aren't one video to play.
+      if (!described || (described.length && !/^\d+(:\d\d)+$/.test(described.length))) continue;
       seen.add(id);
       items.push(described);
       if (items.length >= 20) break;
     }
     if (!items.length) items.push(...dataItems(seen));
+    // Home's tiles don't always show the channel and views; the page's data has them.
+    else if (items.some(item => !item.channel || !item.views)) {
+      const known = new Map(dataItems(new Set()).map(item => [item.id, item]));
+      for (const item of items) {
+        const data = known.get(item.id);
+        if (!data) continue;
+        item.channel ||= data.channel;
+        item.views ||= data.views;
+        item.length ||= data.length;
+      }
+    }
     return { type: "upNext", watching: !!current, items };
   }
   let lastUpNext = "";
