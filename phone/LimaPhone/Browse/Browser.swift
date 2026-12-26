@@ -21,6 +21,9 @@ final class Browser {
     /// The ordinary page that was in front before a private one, to go back to.
     @ObservationIgnored private var lastOrdinaryID: BrowserTab.ID?
     var selectedID: BrowserTab.ID?
+    /// Goes up each time a page is gone to (not when one only comes to front
+    /// because another closed): the list over the pages closes then.
+    private(set) var visits = 0
     /// Pages you closed, newest first, to open again.
     private(set) var closed: [ClosedPage] = []
     /// Pages opened, closed, moved or given a new address or title (`true`:
@@ -33,6 +36,7 @@ final class Browser {
     private static let titlesKey = "browse.titles"
     private static let selectedKey = "browse.selected"
     private static let usedKey = "browse.used"
+    private static let groupsKey = "browse.groups"
     private static let closedKey = "browse.closed"
 
     /// `defaults`: where the pages are kept (another suite in tests).
@@ -48,6 +52,11 @@ final class Browser {
         tabs = saved.enumerated().compactMap { index, text in
             URL(string: text).map { wire(BrowserTab(url: $0, title: titles.indices.contains(index) ? titles[index] : "",
                                                     used: used.indices.contains(index) && used[index] > 0 ? used[index] : now)) }
+        }
+        // Which pages belong together; ones from before Lima kept that stand alone.
+        let groups = restore ? (defaults.stringArray(forKey: Self.groupsKey) ?? []) : []
+        if groups.count == tabs.count, tabs.count == saved.count {
+            for (tab, text) in zip(tabs, groups) { if let group = UUID(uuidString: text) { tab.group = group } }
         }
         if tabs.isEmpty { tabs = [wire(BrowserTab(url: nil))] }
         if restore, let data = defaults.data(forKey: Self.closedKey) {
@@ -131,8 +140,9 @@ final class Browser {
 
     /// A new, empty page (the search screen), selected.
     @discardableResult
-    func newTab(url: URL? = nil, select: Bool = true) -> BrowserTab {
-        let tab = wire(BrowserTab(url: url))
+    func newTab(url: URL? = nil, title: String = "", select: Bool = true, group: UUID? = nil) -> BrowserTab {
+        let tab = wire(BrowserTab(url: url, title: title))
+        if let group { tab.group = group }
         insert(tab, select: select)
         if url != nil { Task { await tab.start() } }
         return tab
@@ -141,7 +151,8 @@ final class Browser {
     // MARK: Closing with Undo, reopening and moving between pages
 
     /// The pages beside the one in front: private ones when it's private.
-    var siblings: [BrowserTab] { selected.isPrivate ? privateTabs : tabs }
+    /// Pages that belong together are beside each other.
+    var siblings: [BrowserTab] { PageGroup.of(selected.isPrivate ? privateTabs : tabs).flatMap(\.tabs) }
 
     /// The page `offset` places along from the one in front.
     func neighbour(_ offset: Int) -> BrowserTab? {
@@ -160,7 +171,7 @@ final class Browser {
         guard !pages.isEmpty else { return }
         for (tab, _) in pages.reversed() {
             guard let url = tab.url else { continue }
-            closed = ClosedPage.adding(ClosedPage(url: url.absoluteString, title: tab.syncTitle, at: LocalFiles.now()), to: closed)
+            closed = ClosedPage.adding(ClosedPage(url: url.absoluteString, title: tab.syncTitle, at: LocalFiles.now(), group: tab.group), to: closed)
         }
         saveClosed()
         toast.show(pages.count == 1 ? "Page closed" : "\(pages.count) pages closed",
@@ -178,7 +189,7 @@ final class Browser {
         guard let url = URL(string: page.url) else { return }
         closed.removeAll { $0.id == page.id }
         saveClosed()
-        select(reopen(url, title: page.title, used: LocalFiles.now()))
+        select(reopen(url, title: page.title, used: LocalFiles.now(), group: page.group))
     }
 
     func forgetClosed() {
@@ -186,20 +197,26 @@ final class Browser {
         saveClosed()
     }
 
-    /// Puts a page in another's place, among its own kind.
-    func move(_ id: BrowserTab.ID, to target: BrowserTab.ID) {
-        func moved(_ list: [BrowserTab]) -> [BrowserTab]? {
-            guard id != target, let from = list.firstIndex(where: { $0.id == id }), let to = list.firstIndex(where: { $0.id == target }) else { return nil }
-            var next = list
-            next.insert(next.remove(at: from), at: to)
-            return next
-        }
-        if let next = moved(tabs) { tabs = next; save() } else if let next = moved(privateTabs) { privateTabs = next }
-    }
-
     private func saveClosed() {
         guard persists, let data = try? JSONEncoder().encode(closed) else { return }
         defaults.set(data, forKey: Self.closedKey)
+    }
+
+    /// A page open on one of your Macs, here and in front: the page that has it
+    /// already, else the empty page in front, else one of its own. Never a private one.
+    @discardableResult
+    func openFromMac(_ url: URL) -> BrowserTab {
+        if let key = PhoneTabs.pageKey(url), let open = tabs.first(where: { PhoneTabs.pageKey($0.url) == key }) {
+            select(open)
+            return open
+        }
+        if let front = frontPage, !front.hasPage {
+            front.load(url)
+            save(front: true)
+            return front
+        }
+        // Its title on the Mac, until it has loaded here.
+        return newTab(url: url, title: MacPages.pages(PhoneTabs.shared.macs).first { $0.url == url.absoluteString }?.title ?? "")
     }
 
     /// A link from another app (Lima as your default browser): straight to the
@@ -207,6 +224,7 @@ final class Browser {
     /// gets a page of its own, ordinary or private.
     @discardableResult
     func openFromAnotherApp(_ url: URL, privately: Bool) -> BrowserTab {
+        visits += 1
         let front = selected
         if front.isPrivate == privately, !front.hasPage {
             front.load(url)
@@ -259,8 +277,9 @@ final class Browser {
 
     /// A put-away page opened again: at the end, unloaded, behind the one in front.
     @discardableResult
-    func reopen(_ url: URL, title: String, used: Double) -> BrowserTab {
+    func reopen(_ url: URL, title: String, used: Double, group: UUID? = nil) -> BrowserTab {
         let tab = wire(BrowserTab(url: url, title: title, used: used))
+        if let group { tab.group = group }
         if tabs.count == 1, !tabs[0].hasPage, selectedID == tabs[0].id {
             tabs = [tab]
             selectedID = tab.id
@@ -291,7 +310,10 @@ final class Browser {
     }
 
     func select(_ tab: BrowserTab) {
+        // One closed a moment ago can't come to front.
+        guard (tabs + privateTabs).contains(where: { $0.id == tab.id }) else { return }
         if tab.isPrivate, !selected.isPrivate { lastOrdinaryID = selectedID }
+        visits += 1
         selectedID = tab.id
         save(front: true)
     }
@@ -351,14 +373,17 @@ final class Browser {
 
     private func wire(_ tab: BrowserTab) -> BrowserTab {
         let isPrivate = tab.isPrivate
-        tab.openInNewTab = { [weak self] request, config in
+        tab.openInNewTab = { [weak self, weak tab] request, config in
             guard let self else { return nil }
+            // A page opened from another belongs with it.
+            let group = tab?.group ?? UUID()
             if let config {
                 // WebKit's own new window (a target=_blank link or window.open): it
                 // must get a web view made from the configuration it gave (a
                 // private page's has the private store, so its child is private too).
                 let view = WebViews.child(of: config)
                 let child = self.wire(BrowserTab(child: view, isPrivate: isPrivate))
+                child.group = group
                 if isPrivate { self.insertPrivate(child, select: true) } else { self.insert(child, select: true) }
                 return view
             }
@@ -366,10 +391,11 @@ final class Browser {
             guard let url = request?.url else { return nil }
             if isPrivate {
                 let next = self.wire(BrowserTab(url: url, privateStore: self.privateDataStore()))
+                next.group = group
                 self.insertPrivate(next, select: false)
                 Task { await next.start() }
             } else {
-                self.newTab(url: url, select: false)
+                self.newTab(url: url, select: false, group: group)
             }
             return nil
         }
@@ -388,6 +414,7 @@ final class Browser {
             defaults.set(kept.compactMap { $0.url?.absoluteString }, forKey: Self.savedKey)
             defaults.set(kept.map(\.syncTitle), forKey: Self.titlesKey)
             defaults.set(kept.map(\.lastUsed), forKey: Self.usedKey)
+            defaults.set(kept.map(\.group.uuidString), forKey: Self.groupsKey)
             // With a private page in front, the ordinary one before it is kept.
             let front = selected.isPrivate ? lastOrdinaryID : selectedID
             let selectedWithURL = kept.firstIndex { $0.id == front } ?? 0

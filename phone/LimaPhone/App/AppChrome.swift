@@ -12,7 +12,7 @@ struct SectionChrome: ViewModifier {
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 if section != .youtube { MiniPlayer(open: openYouTube) }
             }
-            .overlay(alignment: .bottom) { LimaToastView() }
+            .overlay(alignment: .bottom) { LimaToastView(bar: section == .youtube ? 56 : 0) }
     }
 }
 

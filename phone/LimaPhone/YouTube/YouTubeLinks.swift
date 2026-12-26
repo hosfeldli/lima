@@ -4,6 +4,77 @@ import Foundation
 enum YouTubeLinks {
     static let home = URL(string: "https://m.youtube.com/")!
 
+    /// Where YouTube's own tabs and menus went, in the bar's list (YouTubePanel).
+    enum Place: String, CaseIterable, Identifiable {
+        case home, subscriptions, you, history, later
+        var id: Self { self }
+
+        var title: String {
+            switch self {
+            case .home: "Home"
+            case .subscriptions: "Subscriptions"
+            case .you: "You"
+            case .history: "History"
+            case .later: "Watch Later"
+            }
+        }
+        var symbol: String {
+            switch self {
+            case .home: "house"
+            case .subscriptions: "rectangle.stack"
+            case .you: "person.crop.circle"
+            case .history: "clock.arrow.circlepath"
+            case .later: "clock"
+            }
+        }
+        var url: URL {
+            switch self {
+            case .home: YouTubeLinks.home
+            case .subscriptions: URL(string: "https://m.youtube.com/feed/subscriptions")!
+            case .you: URL(string: "https://m.youtube.com/feed/library")!
+            case .history: URL(string: "https://m.youtube.com/feed/history")!
+            case .later: URL(string: "https://m.youtube.com/playlist?list=WL")!
+            }
+        }
+
+        /// The place an address is, if it's one of them.
+        static func of(_ url: URL?) -> Place? {
+            guard let url, isYouTube(url) else { return nil }
+            switch url.path() {
+            case "", "/": return .home
+            case "/feed/subscriptions": return .subscriptions
+            case "/feed/library", "/feed/you": return .you
+            case "/feed/history": return .history
+            case "/playlist": return query("list", in: url) == "WL" ? .later : nil
+            default: return nil
+            }
+        }
+    }
+
+    /// YouTube's results for `text`.
+    static func search(_ text: String) -> URL? {
+        let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !words.isEmpty, var parts = URLComponents(string: "https://m.youtube.com/results") else { return nil }
+        parts.queryItems = [URLQueryItem(name: "search_query", value: words)]
+        // A plus would be read as a space.
+        parts.percentEncodedQuery = parts.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
+        return parts.url
+    }
+
+    static func query(_ name: String, in url: URL?) -> String? {
+        url.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false) }?.queryItems?.first { $0.name == name }?.value
+    }
+
+    /// What the bar says for a page: its name, and a quieter line.
+    static func name(_ url: URL?, title: String, playing: (id: String, title: String, channel: String)?) -> (title: String, detail: String) {
+        if let playing, !playing.title.isEmpty, videoID(url) == playing.id { return (playing.title, playing.channel.isEmpty ? "YouTube" : playing.channel) }
+        if let place = Place.of(url) { return (place == .home ? "Search YouTube" : place.title, place == .home ? "Home" : "YouTube") }
+        if url?.path() == "/results", let words = query("search_query", in: url) { return (words.replacingOccurrences(of: "+", with: " "), "Results in YouTube") }
+        let name = title.replacingOccurrences(of: " - YouTube", with: "")
+        guard isYouTube(url) else { return (name.isEmpty ? "YouTube" : name, url?.host() ?? "YouTube") }
+        return (name.isEmpty ? "YouTube" : name, "YouTube")
+    }
+
     /// Whether `url` is YouTube itself (not Google sign-in or another site).
     static func isYouTube(_ url: URL?) -> Bool {
         guard let host = url?.host()?.lowercased() else { return false }

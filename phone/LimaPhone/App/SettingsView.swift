@@ -1,9 +1,26 @@
 import SwiftUI
 import WebKit
 
-/// Lima's settings on the phone, pushed from Pages (its gear): Lima as your
-/// default browser, which page Lima opens to, Search and browse's (search engine,
-/// blocking, links from other apps, website data), YouTube's, Sync, and About.
+/// Settings as a sheet, from Search's page menu.
+struct SettingsSheet: View {
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            SettingsView()
+                .navigationDestination(for: SettingsRoute.self) { route in
+                    switch route {
+                    case .settings: SettingsView()
+                    case .sync: SyncView()
+                    }
+                }
+                .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() }.fontWeight(.semibold) } }
+        }
+    }
+}
+
+/// Lima's settings on the phone, from Pages (its gear) and Search's page menu. What
+/// you change most is on the first screen; the rest is a page for each part of Lima.
 /// Kept in `settings.json` (AppSettings), on this phone only.
 struct SettingsView: View {
     private let sync = PhoneSync.shared
@@ -11,158 +28,206 @@ struct SettingsView: View {
     @Environment(\.scenePhase) private var phase
     @Environment(\.openURL) private var openURL
     @State private var isDefault: Bool?
-    @State private var confirmClear = false
-    @State private var cleared = false
 
     var body: some View {
-        List {
-            defaultBrowser
-            general
-            browsing
-            youTube
-            about
+        LimaList {
+            if DefaultBrowser.granted, isDefault != true {
+                SwiftUI.Section {
+                    Button { DefaultBrowser.openSettings(openURL) } label: {
+                        SettingsLabel("Make Lima Your Default Browser", "safari", detail: "In iOS Settings, choose Default Browser App, then Lima.")
+                    }
+                    .foregroundStyle(.primary)
+                    .accessibilityIdentifier("settings-default-browser")
+                }
+            }
+            SwiftUI.Section {
+                Picker(selection: $router.startPage) {
+                    ForEach(AppSettings.StartPage.allCases) { page in Text(page.title).tag(page) }
+                } label: {
+                    SettingsLabel("Open Lima To", "house")
+                }
+                .accessibilityIdentifier("settings-start-page")
+                Picker(selection: router.binding(\.appearance)) {
+                    ForEach(AppSettings.Appearance.allCases) { look in Text(look.title).tag(look) }
+                } label: {
+                    SettingsLabel("Appearance", "circle.lefthalf.filled")
+                }
+                .accessibilityIdentifier("settings-appearance")
+            }
+            SwiftUI.Section {
+                NavigationLink { BrowsingSettings() } label: { SettingsLabel("Search and Pages", "magnifyingglass") }
+                    .accessibilityIdentifier("settings-browsing")
+                NavigationLink { YouTubeSettings() } label: { SettingsLabel("YouTube", "play.rectangle") }
+                    .accessibilityIdentifier("settings-youtube")
+                NavigationLink { PrivacySettings() } label: { SettingsLabel("Privacy", "hand.raised") }
+                    .accessibilityIdentifier("settings-privacy")
+                NavigationLink(value: SettingsRoute.sync) {
+                    LabeledContent { Text(sync.paired ? "On" : "Off") } label: { SettingsLabel("Sync", "arrow.triangle.2.circlepath") }
+                }
+            }
+            SwiftUI.Section {
+                Button { if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) } } label: {
+                    SettingsLabel("Permissions in iOS Settings", "gearshape")
+                }
+                Button { open("https://lima.liamhosfeld.com/help/") } label: { SettingsLabel("Help", "questionmark.circle") }
+            }
+            .foregroundStyle(.primary)
+            SwiftUI.Section {
+                LabeledContent("Version", value: DefaultBrowser.version)
+            } footer: {
+                Text("No accounts, ads or tracking. Your notes, recipes and pages stay on your devices.")
+            }
         }
         .navigationTitle("Settings")
         .navigationBarTitleDisplayMode(.inline)
         .task { isDefault = DefaultBrowser.isLima() }
         // Back from iOS's Settings: whether Lima is the default now.
         .onChange(of: phase) { _, now in if now == .active { isDefault = DefaultBrowser.isLima() } }
-        .confirmationDialog("Clear cookies and website data?", isPresented: $confirmClear, titleVisibility: .visible) {
-            Button("Clear Website Data", role: .destructive) {
-                Task {
-                    await DefaultBrowser.clearWebsiteData()
-                    cleared = true
-                }
-            }
-        } message: {
-            Text("This signs you out of websites, YouTube included, and forgets what they saved on this iPhone. Your open pages, notes and recipes stay.")
-        }
-    }
-
-    // MARK: Default browser
-
-    private var defaultBrowser: some View {
-        SwiftUI.Section {
-            if isDefault == true {
-                Label("Lima Is Your Default Browser", systemImage: "checkmark.seal.fill")
-                    .foregroundStyle(.primary)
-                    .accessibilityIdentifier("settings-default-browser")
-            } else {
-                Button {
-                    DefaultBrowser.openSettings(openURL)
-                } label: {
-                    Label("Make Lima Your Default Browser", systemImage: "safari")
-                }
-                .accessibilityIdentifier("settings-default-browser")
-            }
-        } footer: {
-            Text(isDefault == true
-                 ? "Links you tap in other apps open in Lima. Change it in iOS Settings › Apps › Default Apps."
-                 : "Opens iOS Settings: choose Default Browser App, then Lima. Links you tap in other apps then open in Lima.")
-        }
-    }
-
-    // MARK: General
-
-    private var general: some View {
-        SwiftUI.Section {
-            Picker(selection: $router.startPage) {
-                ForEach(AppSettings.StartPage.allCases) { page in Text(page.title).tag(page) }
-            } label: {
-                Label("Open Lima To", systemImage: "rectangle.portrait.on.rectangle.portrait")
-            }
-            .accessibilityIdentifier("settings-start-page")
-            NavigationLink(value: SettingsRoute.sync) {
-                LabeledContent {
-                    Text(sync.paired ? "On" : "Off")
-                } label: {
-                    Label("Sync with Your Macs", systemImage: "arrow.triangle.2.circlepath")
-                }
-            }
-        } header: {
-            Text("General")
-        } footer: {
-            Text("When Lima starts. Coming back to Lima keeps the page you were on, and a widget opens its own page.")
-        }
-    }
-
-    // MARK: Search and browse
-
-    private var browsing: some View {
-        SwiftUI.Section {
-            Picker(selection: setting(\.searchEngine)) {
-                ForEach(SearchEngine.allCases) { engine in Text(engine.title).tag(engine) }
-            } label: {
-                Label("Search Engine", systemImage: "magnifyingglass")
-            }
-            .accessibilityIdentifier("settings-search-engine")
-            Toggle(isOn: Binding(get: { router.settings.blockAds }, set: { on in
-                router.update { $0.blockAds = on }
-                Task { await Browser.shared.setBlocking(on) }
-            })) {
-                Label("Block Ads and Trackers", systemImage: "shield.lefthalf.filled")
-            }
-            .accessibilityIdentifier("settings-block-ads")
-            Picker(selection: setting(\.linksOpenIn)) {
-                ForEach(AppSettings.LinkOpening.allCases) { place in Text(place.title).tag(place) }
-            } label: {
-                Label("Open Links from Other Apps In", systemImage: "arrow.up.forward.app")
-            }
-            .accessibilityIdentifier("settings-links-open-in")
-            Button(role: .destructive) {
-                confirmClear = true
-            } label: {
-                Label(cleared ? "Website Data Cleared" : "Clear Cookies and Website Data", systemImage: "trash")
-            }
-            .disabled(cleared)
-            .accessibilityIdentifier("settings-clear-data")
-        } header: {
-            Text("Search and Browse")
-        } footer: {
-            Text("Searches go straight from this iPhone to your search engine; Lima never sees them. Blocking uses the same lists as Lima on your Mac. YouTube in Lima stays without ads either way.")
-        }
-    }
-
-    // MARK: YouTube
-
-    private var youTube: some View {
-        SwiftUI.Section {
-            Toggle(isOn: setting(\.skipSponsors)) {
-                Label("Skip Sponsors", systemImage: "forward.end")
-            }
-            .accessibilityIdentifier("settings-skip-sponsors")
-            Toggle(isOn: setting(\.playInCar)) {
-                Label("Play When CarPlay Connects", systemImage: "car")
-            }
-            .accessibilityIdentifier("settings-play-in-car")
-        } header: {
-            Text("YouTube")
-        } footer: {
-            Text("Sponsor segments come from SponsorBlock, asked without telling it which video you watch. In the car, YouTube carries on from where you were.")
-        }
-    }
-
-    // MARK: About
-
-    private var about: some View {
-        SwiftUI.Section {
-            LabeledContent("Version", value: DefaultBrowser.version)
-            Button("Help") { open("https://lima.liamhosfeld.com/help/") }
-            Button("Privacy Policy") { open("https://lima.liamhosfeld.com/legal/privacy.html") }
-        } header: {
-            Text("About Lima")
-        } footer: {
-            Text("No accounts, ads or tracking. Your notes, recipes and pages stay on your devices.")
-        }
     }
 
     private func open(_ address: String) {
-        if let url = URL(string: address) { router.openWeb(url) }
+        guard let url = URL(string: address) else { return }
+        router.showingSettings = false
+        router.openWeb(url)
+    }
+}
+
+/// A row's name beside its symbol as in Settings on the Mac.
+private struct SettingsLabel: View {
+    let title: String
+    let symbol: String
+    let detail: String?
+
+    init(_ title: String, _ symbol: String, detail: String? = nil) {
+        self.title = title
+        self.symbol = symbol
+        self.detail = detail
     }
 
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: symbol)
+                .foregroundStyle(Theme.secondary)
+                .frame(width: 26)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                if let detail { Text(detail).font(.footnote).foregroundStyle(.secondary) }
+            }
+        }
+    }
+}
+
+private struct BrowsingSettings: View {
+    private let router = AppRouter.shared
+
+    var body: some View {
+        LimaList {
+            SwiftUI.Section {
+                Picker("Search Engine", selection: router.binding(\.searchEngine)) {
+                    ForEach(SearchEngine.allCases) { engine in Text(engine.title).tag(engine) }
+                }
+                .accessibilityIdentifier("settings-search-engine")
+            } footer: {
+                Text("Searches go straight from this iPhone to your search engine; Lima never sees them.")
+            }
+            SwiftUI.Section {
+                Picker("Put Pages Away After", selection: router.binding(\.cleanUpAfter)) {
+                    ForEach(AppSettings.CleanUpAge.allCases) { age in Text(age.title).tag(age) }
+                }
+                .accessibilityIdentifier("settings-clean-up")
+                Picker("Open Links from Other Apps In", selection: router.binding(\.linksOpenIn)) {
+                    ForEach(AppSettings.LinkOpening.allCases) { place in Text(place.title).tag(place) }
+                }
+                .accessibilityIdentifier("settings-links-open-in")
+            } header: {
+                Text("Pages")
+            } footer: {
+                Text("Clean Up, in Pages, puts away the pages you haven't opened for this long. Nothing is deleted.")
+            }
+        }
+        .navigationTitle("Search and Pages")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+private struct YouTubeSettings: View {
+    private let router = AppRouter.shared
+    @State private var confirming = false
+    @State private var done = false
+
+    var body: some View {
+        LimaList {
+            SwiftUI.Section {
+                Toggle("Skip Sponsors", isOn: router.binding(\.skipSponsors)).accessibilityIdentifier("settings-skip-sponsors")
+            } footer: {
+                Text("Sponsor segments come from SponsorBlock, asked without telling it which video you watch.")
+            }
+            SwiftUI.Section {
+                Toggle("Play When CarPlay Connects", isOn: router.binding(\.playInCar)).accessibilityIdentifier("settings-play-in-car")
+            } footer: {
+                Text("YouTube carries on in the car from where you were.")
+            }
+            SwiftUI.Section {
+                Button(done ? "Signed Out of YouTube" : "Sign Out and Clear YouTube Data", role: .destructive) { confirming = true }
+                    .disabled(done)
+                    .accessibilityIdentifier("settings-clear-youtube")
+            } footer: {
+                Text("YouTube keeps its own sign-in, apart from Search's websites.")
+            }
+        }
+        .navigationTitle("YouTube")
+        .navigationBarTitleDisplayMode(.inline)
+        .confirmationDialog("Sign out of YouTube?", isPresented: $confirming, titleVisibility: .visible) {
+            Button("Sign Out and Clear", role: .destructive) { Task { await DefaultBrowser.signOutOfYouTube(); done = true } }
+        }
+    }
+}
+
+private struct PrivacySettings: View {
+    private let router = AppRouter.shared
+    @State private var browser = Browser.shared
+    @State private var confirming = false
+    @State private var done = false
+
+    var body: some View {
+        LimaList {
+            SwiftUI.Section {
+                Toggle("Block Ads and Trackers", isOn: Binding(get: { router.settings.blockAds }, set: { on in
+                    router.update { $0.blockAds = on }
+                    Task { await Browser.shared.setBlocking(on) }
+                }))
+                .accessibilityIdentifier("settings-block-ads")
+            } footer: {
+                Text("The same lists as Lima on your Mac. Changing this reloads your open pages. YouTube in Lima stays without ads either way.")
+            }
+            SwiftUI.Section {
+                Button("Clear Recently Closed", role: .destructive) { browser.forgetClosed() }
+                    .disabled(browser.closed.isEmpty)
+                Button(done ? "Website Data Cleared" : "Clear Cookies and Website Data", role: .destructive) { confirming = true }
+                    .disabled(done)
+                    .accessibilityIdentifier("settings-clear-data")
+            } footer: {
+                Text("Clearing website data signs you out of websites in Search. YouTube has its own, in YouTube's settings.")
+            }
+            SwiftUI.Section {
+                Link("Privacy Policy", destination: URL(string: "https://lima.liamhosfeld.com/legal/privacy.html")!)
+            }
+        }
+        .navigationTitle("Privacy")
+        .navigationBarTitleDisplayMode(.inline)
+        .confirmationDialog("Clear cookies and website data?", isPresented: $confirming, titleVisibility: .visible) {
+            Button("Clear Website Data", role: .destructive) { Task { await DefaultBrowser.clearWebsiteData(); done = true } }
+        } message: {
+            Text("This signs you out of websites and forgets what they saved on this iPhone. Your open pages, notes, recipes and YouTube sign-in stay.")
+        }
+    }
+}
+
+extension AppRouter {
     /// A binding to one of AppSettings' fields, saved as it changes.
-    private func setting<Value: Equatable>(_ field: WritableKeyPath<AppSettings, Value>) -> Binding<Value> {
-        Binding(get: { router.settings[keyPath: field] }, set: { value in router.update { $0[keyPath: field] = value } })
+    func binding<Value: Equatable>(_ field: WritableKeyPath<AppSettings, Value>) -> Binding<Value> {
+        Binding(get: { self.settings[keyPath: field] }, set: { value in self.update { $0[keyPath: field] = value } })
     }
 }
 
@@ -171,6 +236,10 @@ struct SettingsView: View {
 /// com.apple.developer.web-browser entitlement (docs/architecture/phone.md).
 @MainActor
 enum DefaultBrowser {
+    /// Apple has given Lima the entitlement, so iOS lists it as a browser. Until
+    /// then Settings doesn't offer what iOS won't show.
+    static let granted = false
+
     /// Whether Lima is the default browser; nil when iOS can't say (before iOS
     /// 18.2, or asked too often: iOS limits how often an app may ask).
     static func isLima() -> Bool? {
@@ -182,6 +251,12 @@ enum DefaultBrowser {
     static func openSettings(_ openURL: OpenURLAction) {
         let address = if #available(iOS 18.3, *) { UIApplication.openDefaultApplicationsSettingsURLString } else { UIApplication.openSettingsURLString }
         if let url = URL(string: address) { openURL(url) }
+    }
+
+    /// YouTube's own store: its sign-in, cookies and caches. Its page starts again at home.
+    static func signOutOfYouTube() async {
+        await YouTubePlayer.dataStore.removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast)
+        YouTubePlayer.shared.goHome()
     }
 
     /// Every website's cookies, storage and caches on this iPhone (private pages

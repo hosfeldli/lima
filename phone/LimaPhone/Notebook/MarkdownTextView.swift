@@ -53,7 +53,7 @@ struct MarkdownTextView: UIViewRepresentable {
         let view = NoteTextView()
         view.delegate = context.coordinator
         view.font = MarkdownStyle.body
-        view.textColor = .label
+        view.textColor = Theme.inkText
         view.backgroundColor = .clear
         view.alwaysBounceVertical = true
         view.keyboardDismissMode = .interactive
@@ -62,6 +62,9 @@ struct MarkdownTextView: UIViewRepresentable {
         view.smartDashesType = .no
         view.smartQuotesType = .default
         view.autocapitalizationType = .sentences
+        view.autocorrectionType = .yes
+        view.spellCheckingType = .yes
+        view.inlinePredictionType = .yes
         view.dataDetectorTypes = []
         view.isFindInteractionEnabled = true
         view.accessibilityIdentifier = "note-text"
@@ -90,12 +93,11 @@ struct MarkdownTextView: UIViewRepresentable {
         context.coordinator.controller = controller
         controller?.view = view
         if view.text != text {
-            // Another device's edit merged in: keep the cursor where it was if it can stay.
-            let selection = view.selectedRange
+            // Another device's edit merged in: the cursor stays by the words it was at.
+            let cursor = NoteEditing.moved(view.selectedRange.location, by: NoteEditing.difference(from: view.text, to: text))
             view.text = text
             MarkdownStyle.apply(to: view)
-            let length = (text as NSString).length
-            view.selectedRange = NSRange(location: min(selection.location, length), length: 0)
+            view.selectedRange = NSRange(location: min(cursor, (text as NSString).length), length: 0)
             context.coordinator.updatePlaceholder()
         }
     }
@@ -122,7 +124,11 @@ struct MarkdownTextView: UIViewRepresentable {
             updateUndo()
         }
 
-        func textViewDidChangeSelection(_ view: UITextView) { updateUndo() }
+        func textViewDidChangeSelection(_ view: UITextView) {
+            // The next letter looks as the ones around it do: a title's is a title's.
+            if view.markedTextRange == nil { MarkdownStyle.setTyping(view) }
+            updateUndo()
+        }
 
         func textView(_ view: UITextView, shouldChangeTextIn range: NSRange, replacementText replacement: String) -> Bool {
             let changed = NSRange(location: range.location, length: (replacement as NSString).length)
@@ -222,7 +228,7 @@ struct MarkdownTextView: UIViewRepresentable {
                 })
                 button.accessibilityLabel = label
                 button.accessibilityIdentifier = identifier
-                button.widthAnchor.constraint(greaterThanOrEqualToConstant: 40).isActive = true
+                button.widthAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
                 return button
             }
             let undo = button("arrow.uturn.backward", "Undo", "editor-undo") { [weak self] view in
@@ -236,18 +242,19 @@ struct MarkdownTextView: UIViewRepresentable {
             undoButton = undo
             redoButton = redo
             let tools: [UIView] = [
-                undo, redo,
-                button("number", "Heading") { [weak self] in self?.cycleLine($0, ["# ", "## ", "### ", ""]) },
+                undo,
                 button("checklist", "Checklist", "editor-checklist") { [weak self] in self?.toggleCheck($0) },
                 button("list.bullet", "List") { [weak self] in self?.cycleLine($0, ["- ", ""]) },
-                button("list.number", "Numbered List") { [weak self] in self?.cycleLine($0, ["1. ", ""]) },
+                button("textformat.size", "Heading") { [weak self] in self?.cycleLine($0, ["# ", "## ", "### ", ""]) },
                 button("bold", "Bold") { [weak self] in self?.wrap($0, "**") },
+                button("list.number", "Numbered List") { [weak self] in self?.cycleLine($0, ["1. ", ""]) },
                 button("italic", "Italic") { [weak self] in self?.wrap($0, "*") },
                 button("strikethrough", "Strikethrough") { [weak self] in self?.wrap($0, "~~") },
                 button("text.quote", "Quote") { [weak self] in self?.cycleLine($0, ["> ", ""]) },
                 button("chevron.left.forwardslash.chevron.right", "Code") { [weak self] in self?.wrap($0, "`") },
                 button("increase.indent", "Indent") { [weak self] in self?.indent($0, by: 1) },
                 button("decrease.indent", "Outdent") { [weak self] in self?.indent($0, by: -1) },
+                redo,
             ]
             let stack = UIStackView(arrangedSubviews: tools)
             stack.axis = .horizontal
@@ -475,11 +482,13 @@ enum MarkdownStyle {
     }
 
     private static func style(_ view: UITextView, _ range: NSRange) {
-        let storage = view.textStorage
+        // Worked out on a copy, and only what looks different is changed in the text
+        // view: touching text that's already right, on every letter, takes away iOS's
+        // corrections and predictions and lays the note out again.
+        let storage = NSMutableAttributedString(attributedString: view.textStorage)
         let all = NSRange(location: 0, length: storage.length)
         let paragraph = self.paragraph
-        storage.beginEditing()
-        storage.setAttributes([.font: body, .foregroundColor: UIColor.label, .paragraphStyle: paragraph], range: range)
+        storage.setAttributes([.font: body, .foregroundColor: Theme.inkText, .paragraphStyle: paragraph], range: range)
         // The title line, unless it's already a heading or a list.
         let first = (storage.string as NSString).lineRange(for: NSRange(location: 0, length: 0))
         if NSIntersectionRange(first, range).length > 0 || range.location == 0 {
@@ -496,11 +505,51 @@ enum MarkdownStyle {
         for match in codeBlock.matches(in: storage.string, range: all) {
             let inside = NSIntersectionRange(match.range, range)
             if inside.length > 0 {
-                storage.setAttributes([.font: mono, .foregroundColor: UIColor.label, .backgroundColor: UIColor.secondarySystemFill,
+                storage.setAttributes([.font: mono, .foregroundColor: Theme.inkText, .backgroundColor: UIColor.secondarySystemFill,
                                        .paragraphStyle: paragraph], range: inside)
             }
         }
+        copy(storage, to: view.textStorage, in: range)
+        setTyping(view)
+    }
+
+    private static let keys: [NSAttributedString.Key] = [.font, .foregroundColor, .backgroundColor, .paragraphStyle, .strikethroughStyle, .underlineStyle]
+
+    private static func copy(_ styled: NSAttributedString, to storage: NSTextStorage, in range: NSRange) {
+        var changes: [(NSRange, [NSAttributedString.Key: Any])] = []
+        var at = range.location
+        while at < NSMaxRange(range) {
+            var a = NSRange(), b = NSRange()
+            let wanted = styled.attributes(at: at, effectiveRange: &a)
+            let now = storage.attributes(at: at, effectiveRange: &b)
+            let end = min(NSMaxRange(a), NSMaxRange(b), NSMaxRange(range))
+            let same = keys.allSatisfy { key in
+                // iOS draws an emoji in its own font and keeps the one it was given beside it.
+                let shown = key == .font ? now[NSAttributedString.Key("NSOriginalFont")] ?? now[key] : now[key]
+                return (wanted[key] as? NSObject) == (shown as? NSObject)
+            }
+            if !same { changes.append((NSRange(location: at, length: end - at), wanted)) }
+            at = end
+        }
+        guard !changes.isEmpty else { return }
+        storage.beginEditing()
+        for (range, attributes) in changes { storage.setAttributes(attributes, range: range) }
         storage.endEditing()
-        view.typingAttributes = [.font: body, .foregroundColor: UIColor.label, .paragraphStyle: paragraph]
+    }
+
+    /// How the next letter typed looks: as the title on the first line, as the
+    /// heading on a heading's, else as body text.
+    static func setTyping(_ view: UITextView) {
+        let source = view.textStorage.string as NSString
+        let line = source.lineRange(for: NSRange(location: min(view.selectedRange.location, source.length), length: 0))
+        let text = source.substring(with: line)
+        var font = body
+        if let marks = text.range(of: #"^#{1,6} "#, options: .regularExpression) {
+            let level = text.distance(from: marks.lowerBound, to: marks.upperBound) - 1
+            font = Self.font(level == 1 ? .title1 : level == 2 ? .title2 : level == 3 ? .title3 : .headline, .traitBold)
+        } else if line.location == 0, NoteEditing.listMarker(text) == nil, !text.hasPrefix("#"), !text.hasPrefix("```") {
+            font = titleFont
+        }
+        view.typingAttributes = [.font: font, .foregroundColor: Theme.inkText, .paragraphStyle: paragraph]
     }
 }

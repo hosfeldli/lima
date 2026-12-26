@@ -105,7 +105,7 @@ struct WebView: View {
             if let view {
                 WebViewHost(view: view)
             } else {
-                Color(uiColor: .systemBackground)
+                Theme.page
             }
         }
         .task {

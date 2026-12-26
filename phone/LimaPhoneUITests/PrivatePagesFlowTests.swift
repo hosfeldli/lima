@@ -14,27 +14,22 @@ final class PrivatePagesFlowTests: XCTestCase {
         let more = app.buttons["browse-more"]
         XCTAssertTrue(more.waitForExistence(timeout: 10))
         more.tap()
-        app.buttons["New Private Page"].tap()
+        app.buttons["new-private-page"].tap()
         let marker = app.descendants(matching: .any)["private-marker"]
         XCTAssertTrue(marker.waitForExistence(timeout: 5), "a private page is marked Private")
         XCTAssertTrue(app.descendants(matching: .any)["private-intro"].waitForExistence(timeout: 5))
         shot(app, "1-private-page")
 
         app.buttons["Cancel"].tap()
-        let pages = app.buttons["show-pages"]
-        XCTAssertTrue(pages.waitForExistence(timeout: 5))
-        XCTAssertEqual(pages.value as? String, "1 open", "the count is the private pages'")
-        pages.tap()
         XCTAssertTrue(app.descendants(matching: .any)["private-section"].waitForExistence(timeout: 5), "private pages are listed apart")
         shot(app, "2-pages")
         app.buttons["close-private"].tap()
         XCTAssertFalse(app.descendants(matching: .any)["private-section"].waitForExistence(timeout: 2))
-        app.buttons["Done"].tap()
         XCTAssertFalse(marker.waitForExistence(timeout: 2), "back to an ordinary page")
 
         // Left open, a private page is gone after a relaunch.
         more.tap()
-        app.buttons["New Private Page"].tap()
+        app.buttons["new-private-page"].tap()
         XCTAssertTrue(marker.waitForExistence(timeout: 5))
         app.terminate()
         app.launch()

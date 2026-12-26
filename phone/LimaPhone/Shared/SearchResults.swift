@@ -15,6 +15,11 @@ struct SearchResults: View {
     /// Searching from a private page: no Continue from your Mac, and nothing
     /// taught (Teach Search keeps the words you typed).
     var isPrivate = false
+    /// Pages open here that match, first in the list; `show` brings one to front.
+    var openPages: [BrowserTab] = []
+    var show: (BrowserTab) -> Void = { _ in }
+    /// Opens a page that's on one of your Macs.
+    var openMac: (URL) -> Void = { _ in }
 
     @State private var model = SearchModel()
     @State private var teaching = false
@@ -58,7 +63,20 @@ struct SearchResults: View {
     }
 
     private func results(_ text: String) -> some View {
-        List {
+        LimaList {
+            if !openPages.isEmpty {
+                SwiftUI.Section("Open pages") {
+                    ForEach(openPages) { tab in
+                        Button { show(tab) } label: {
+                            Label {
+                                PageRow(title: tab.displayTitle, detail: AddressInput.displayHost(tab.url))
+                            } icon: {
+                                Image(systemName: tab.isPrivate ? "hand.raised.fill" : "square.on.square").foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                }
+            }
             if !model.notes.isEmpty {
                 SwiftUI.Section("Your notes") {
                     ForEach(model.notes) { row in
@@ -88,7 +106,7 @@ struct SearchResults: View {
                 SwiftUI.Section("On your Macs") {
                     ForEach(model.pages) { row in
                         Button {
-                            if let url = row.url.flatMap(URL.init(string:)) { open(url) }
+                            if let url = row.url.flatMap(URL.init(string:)) { openMac(url) }
                         } label: {
                             ResultLabel(row: row, symbol: "laptopcomputer",
                                         detail: [row.mac ?? "", MacPages.site(row.url ?? "")].filter { !$0.isEmpty }.joined(separator: " · "))
@@ -115,7 +133,6 @@ struct SearchResults: View {
                 Text(taught).font(.footnote).foregroundStyle(.secondary).listRowBackground(Color.clear)
             }
         }
-        .listStyle(.insetGrouped)
         .animation(.default, value: model.notes.map(\.id) + model.recipes.map(\.id) + model.pages.map(\.id))
     }
 
@@ -177,7 +194,7 @@ struct ContinueCardView: View {
                         .accessibilityLabel("Hide \(card.title)")
                 }
                 .padding(14)
-                .background(Color(uiColor: .secondarySystemBackground), in: .rect(cornerRadius: 18))
+                .floatingCard()
                 .padding(.horizontal, 14)
                 .padding(.top, 8)
                 .id(card.id)
@@ -322,7 +339,7 @@ private struct TeachSheet: View {
 
     var body: some View {
         NavigationStack {
-            List {
+            LimaList {
                 let words = filter.lowercased()
                 let notes = NotebookStore.shared.list.filter { $0.kind == .classic && (words.isEmpty || $0.title.lowercased().contains(words)) }
                 let recipes = CookbookStore.shared.newestFirst.filter { words.isEmpty || $0["title"].textValue.lowercased().contains(words) }

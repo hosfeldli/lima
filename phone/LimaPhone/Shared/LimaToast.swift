@@ -52,6 +52,8 @@ final class LimaToast {
 
 /// The toast at the bottom of a screen, above the tab bar.
 struct LimaToastView: View {
+    /// The height of a bar that's always there.
+    var bar: CGFloat = 0
     @State private var toast = LimaToast.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -73,17 +75,16 @@ struct LimaToastView: View {
                             .foregroundStyle(Theme.signal)
                             .padding(.horizontal, 12)
                             .padding(.vertical, 6)
-                            .background(Theme.signalFill, in: .capsule)
+                            .background(Theme.signalFill, in: .rect(cornerRadius: Theme.Radius.control))
                             .accessibilityIdentifier("toast-undo")
                     }
                 }
                 .padding(.leading, 16)
                 .padding(.trailing, item.canUndo ? 8 : 16)
                 .padding(.vertical, 10)
-                .background(.regularMaterial, in: .rect(cornerRadius: 18))
-                .shadow(color: .black.opacity(0.12), radius: 10, y: 3)
+                .floatingCard()
                 .padding(.horizontal, 14)
-                .padding(.bottom, 10 + toast.lift)
+                .padding(.bottom, 10 + bar + toast.lift)
                 .id(item.id)
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("toast")
@@ -91,6 +92,6 @@ struct LimaToastView: View {
                 .gesture(DragGesture(minimumDistance: 12).onEnded { if $0.translation.height > 10 { toast.dismiss() } })
             }
         }
-        .animation(Motion.settle(reduceMotion), value: toast.current)
+        .animation(toast.current == nil ? Motion.settle(reduceMotion) : Motion.rise(reduceMotion), value: toast.current)
     }
 }

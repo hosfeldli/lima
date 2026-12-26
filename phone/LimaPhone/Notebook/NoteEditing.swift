@@ -109,6 +109,14 @@ enum NoteEditing {
         return out
     }
 
+    /// Where a cursor at `offset` is once `edit` is made: by the same words.
+    static func moved(_ offset: Int, by edit: Edit) -> Int {
+        let length = (edit.replacement as NSString).length
+        if offset <= edit.range.location { return offset }
+        if offset >= NSMaxRange(edit.range) { return offset + length - edit.range.length }
+        return edit.range.location + min(offset - edit.range.location, length)
+    }
+
     /// The smallest edit that turns `old` into `new` (for an undoable change
     /// that keeps the scroll where it is).
     static func difference(from old: String, to new: String) -> Edit {

@@ -14,7 +14,7 @@ struct SyncView: View {
     @FocusState private var focused: Bool
 
     var body: some View {
-        List {
+        LimaList {
             if let code = sync.paired ? sync.code : nil {
                 paired(code)
                 kinds
@@ -61,7 +61,7 @@ struct SyncView: View {
                     .accessibilityLabel("Sync code from your Mac")
                     .padding(12)
                     .padding(.trailing, typed.isEmpty ? 0 : 28)
-                    .background(.quaternary.opacity(0.6), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .background(Theme.raised, in: .rect(cornerRadius: Theme.Radius.control))
                     .overlay(alignment: .trailing) {
                         if !typed.isEmpty {
                             Button("Clear", systemImage: "xmark.circle.fill") { typed = ""; failure = nil; focused = true }
@@ -72,18 +72,18 @@ struct SyncView: View {
                         }
                     }
                 if let failure {
-                    Text(failure).font(.subheadline).foregroundStyle(.red)
+                    Text(failure).font(.subheadline).foregroundStyle(Theme.error)
                         .accessibilityIdentifier("sync-failure")
                 }
                 Button(action: pair) {
                     HStack {
-                        if working { ProgressView().tint(Color(uiColor: .systemBackground)) }
+                        if working { ProgressView().tint(Theme.page) }
                         Text(working ? "Checking…" : "Pair")
                     }
                     .font(.headline)
                     .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.borderedProminent).foregroundStyle(Theme.onAccent)
                 .controlSize(.large)
                 .disabled(working || typed.trimmingCharacters(in: .whitespaces).isEmpty)
             }

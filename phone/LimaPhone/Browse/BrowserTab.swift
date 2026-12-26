@@ -11,6 +11,8 @@ final class BrowserTab: NSObject, Identifiable {
     let isPrivate: Bool
     /// The private pages' shared store (`nil` for an ordinary page).
     @ObservationIgnored private let privateStore: WKWebsiteDataStore?
+    /// The pages it belongs with: those opened from it, or the one it was opened from.
+    var group = UUID()
     private(set) var webView: WKWebView?
     /// Where the page is, or will be once its web view exists (a restored page
     /// loads only when you open it).
@@ -21,6 +23,8 @@ final class BrowserTab: NSObject, Identifiable {
     private(set) var canGoBack = false
     private(set) var canGoForward = false
     private(set) var blocked = 0
+    /// Why the page couldn't load, in iOS's words; nil once another load starts.
+    private(set) var failure: String?
     var snapshot: UIImage?
     /// The title a page had before it loaded here (a restored page, or one a Mac opened).
     @ObservationIgnored private var givenTitle = ""
@@ -107,12 +111,27 @@ final class BrowserTab: NSObject, Identifiable {
         if webView.isLoading { webView.stopLoading() } else { webView.reload() }
     }
 
+    /// Try Again on a page that couldn't load.
+    func retry() {
+        guard let url else { return }
+        failure = nil
+        load(url)
+    }
+
+    /// Back to the page that was showing before one that couldn't load.
+    var canLeaveFailure: Bool { failure != nil && webView?.url != nil }
+    func leaveFailure() {
+        failure = nil
+        if let shown = webView?.url { url = shown; onChange?() }
+    }
+
     func findInPage() {
         webView?.findInteraction?.presentFindNavigator(showingReplace: false)
     }
 
     func takeSnapshot() async {
-        guard let webView, webView.window != nil else { return }
+        // A page that didn't open has nothing to show.
+        guard let webView, webView.window != nil, failure == nil else { return }
         let config = WKSnapshotConfiguration()
         config.snapshotWidth = 300
         snapshot = try? await webView.takeSnapshot(configuration: config)
@@ -169,6 +188,19 @@ extension BrowserTab: WKNavigationDelegate {
             await UIApplication.shared.open(url)
         }
         return .cancel
+    }
+
+    func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+        failure = nil
+    }
+
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: any Error) {
+        let error = error as NSError
+        // Stopped, or handed to another app or a download: not a failure.
+        if error.domain == NSURLErrorDomain, error.code == NSURLErrorCancelled { return }
+        if error.domain == "WebKitErrorDomain" { return }
+        if let wanted = error.userInfo[NSURLErrorFailingURLErrorKey] as? URL { url = wanted }
+        failure = error.localizedDescription
     }
 
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {

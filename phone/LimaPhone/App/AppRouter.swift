@@ -30,7 +30,37 @@ struct AppSettings: Codable, Equatable, Sendable {
         }
     }
 
+    /// Light, dark, or as the iPhone is.
+    enum Appearance: String, Codable, CaseIterable, Identifiable, Sendable {
+        case system, light, dark
+        var id: String { rawValue }
+        var title: String {
+            switch self {
+            case .system: "Automatic"
+            case .light: "Light"
+            case .dark: "Dark"
+            }
+        }
+    }
+
+    /// How long a page goes unopened before Clean Up puts it away.
+    enum CleanUpAge: Int, Codable, CaseIterable, Identifiable, Sendable {
+        case day = 1, twoDays = 2, week = 7, month = 30
+        var id: Int { rawValue }
+        var title: String {
+            switch self {
+            case .day: "1 Day"
+            case .twoDays: "2 Days"
+            case .week: "1 Week"
+            case .month: "30 Days"
+            }
+        }
+        var milliseconds: Double { Double(rawValue) * 86_400_000 }
+    }
+
     var startPage: StartPage = .search
+    var appearance: Appearance = .system
+    var cleanUpAfter: CleanUpAge = .twoDays
     /// The page on screen last, for "Where I Left Off".
     var lastPage: LimaPage?
     /// Where web searches go: Google unless you choose another.
@@ -57,6 +87,8 @@ struct AppSettings: Codable, Equatable, Sendable {
         let defaults = AppSettings()
         startPage = (try? values.decode(StartPage.self, forKey: .startPage)) ?? .search
         lastPage = try? values.decode(LimaPage.self, forKey: .lastPage)
+        appearance = (try? values.decode(Appearance.self, forKey: .appearance)) ?? defaults.appearance
+        cleanUpAfter = (try? values.decode(CleanUpAge.self, forKey: .cleanUpAfter)) ?? defaults.cleanUpAfter
         searchEngine = (try? values.decode(SearchEngine.self, forKey: .searchEngine)) ?? defaults.searchEngine
         blockAds = (try? values.decode(Bool.self, forKey: .blockAds)) ?? defaults.blockAds
         linksOpenIn = (try? values.decode(LinkOpening.self, forKey: .linksOpenIn)) ?? defaults.linksOpenIn
@@ -106,6 +138,8 @@ final class AppRouter {
     var note: String?
     var recipe: String?
     var quickNote: QuickNote?
+    /// Settings as a sheet over the page you're on (Search's page menu); Pages' gear pushes it.
+    var showingSettings = false
     @ObservationIgnored private let file: URL
 
     init(file: URL) {

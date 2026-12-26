@@ -36,6 +36,7 @@ struct SettingsAndDefaultBrowserTests {
         #expect(settings.startPage == .cookbook)
         #expect(settings.searchEngine == .google && settings.blockAds && settings.skipSponsors && settings.playInCar)
         #expect(settings.linksOpenIn == .newPage)
+        #expect(settings.appearance == .system && settings.cleanUpAfter == .twoDays)
     }
 
     @Test func changedSettingsAreKeptForTheNextLaunch() {
@@ -47,10 +48,13 @@ struct SettingsAndDefaultBrowserTests {
             $0.linksOpenIn = .privatePage
             $0.skipSponsors = false
             $0.playInCar = false
+            $0.appearance = .dark
+            $0.cleanUpAfter = .week
         }
         let again = AppRouter(file: file).settings
         #expect(again.searchEngine == .duckDuckGo && !again.blockAds && !again.skipSponsors && !again.playInCar)
         #expect(again.linksOpenIn == .privatePage)
+        #expect(again.appearance == .dark && again.cleanUpAfter == .week)
     }
 
     @Test func aLinkFromAnotherAppOpensInSearchStraightToItsAddress() {

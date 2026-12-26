@@ -11,7 +11,7 @@ struct PagesView: View {
 
     var body: some View {
         NavigationStack(path: $path) {
-            List {
+            LimaList {
                 phoneSection
                 if !putAway.pages.isEmpty {
                     SwiftUI.Section {
@@ -31,7 +31,6 @@ struct PagesView: View {
                 }
                 if sync.paired { macSections } else { pairSection }
             }
-            .listStyle(.insetGrouped)
             .navigationTitle("Pages")
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
@@ -143,8 +142,7 @@ struct PagesView: View {
 
     private func open(_ page: MacPages.Page) {
         guard let url = URL(string: page.url) else { return }
-        // A Mac's page opens as an ordinary page, never in a private one.
-        if let front = browser.frontPage, !front.hasPage { front.load(url) } else { browser.newTab(url: url, select: true) }
+        browser.openFromMac(url)
         AppRouter.shared.page = .search
     }
 }
@@ -170,7 +168,7 @@ struct PutAwayList: View {
     @State private var putAway = PutAwayPages.shared
 
     var body: some View {
-        List {
+        LimaList {
             ForEach(putAway.pages) { page in
                 Button {
                     putAway.restore(page)

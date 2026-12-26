@@ -31,10 +31,17 @@ struct QuickNoteSheet: View {
                 .safeAreaInset(edge: .bottom, spacing: 0) {
                     bottomBar.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { LimaToast.shared.lift = $0 }
                 }
+                .background(Theme.page)
                 .navigationTitle("Quick Note")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                    ToolbarItem(placement: .primaryAction) {
+                        Button("Dictate", systemImage: "mic") { dictation.start { raw in insertDictation(raw) } }
+                            .labelStyle(.iconOnly)
+                            .disabled(dictation.isActive)
+                            .accessibilityIdentifier("quick-note-dictate")
+                    }
                     ToolbarItem(placement: .confirmationAction) {
                         Button("Save") { save() }
                             .fontWeight(.semibold)
@@ -42,11 +49,12 @@ struct QuickNoteSheet: View {
                             .accessibilityIdentifier("quick-note-save")
                     }
                 }
-                .onChange(of: text) { _, value in assist.refresh(value) }
+                .onChange(of: text) { _, value in assist.refresh(value, delay: .milliseconds(1500)) }
         }
         // The sheet covers the section's toast, so it shows its own.
         .overlay(alignment: .bottom) { LimaToastView() }
-        .presentationDetents([.medium, .large])
+        // Full height: at half, the keyboard leaves only a line or two to write in.
+        .presentationDetents([.large])
         .presentationDragIndicator(.visible)
         .onAppear { focused = true }
         .onDisappear {
@@ -60,23 +68,8 @@ struct QuickNoteSheet: View {
         if dictation.state != .idle {
             DictationPanel(dictation: dictation)
         } else {
-            VStack(spacing: 0) {
-                SuggestionsBar(assist: assist) { suggestion in
-                    assist.accept(suggestion, in: text, apply: { text = $0 }, current: { text })
-                }
-                HStack {
-                    Spacer()
-                    Button {
-                        dictation.start { raw in insertDictation(raw) }
-                    } label: {
-                        Label("Dictate", systemImage: "mic").font(.subheadline.weight(.semibold))
-                    }
-                    .buttonStyle(.bordered)
-                    .tint(Theme.accent)
-                    .accessibilityIdentifier("quick-note-dictate")
-                }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 8)
+            SuggestionsBar(assist: assist) { suggestion in
+                assist.accept(suggestion, in: text, apply: { text = $0 }, current: { text })
             }
         }
     }

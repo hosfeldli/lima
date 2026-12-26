@@ -15,7 +15,7 @@ struct ShoppingListView: View {
                     ContentUnavailableView("Nothing to buy yet", systemImage: "cart",
                                            description: Text("Add a recipe with Add to Shopping List in its menu."))
                 } else {
-                    List {
+                    LimaList {
                         SwiftUI.Section {
                             ForEach(lines, id: \.self) { line in
                                 let ticked = store.shopping.checked.contains(line)

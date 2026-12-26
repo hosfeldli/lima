@@ -21,12 +21,12 @@ struct NotebookView: View {
                     } description: {
                         Text("Write or dictate one here, or hold the Notebook tab for a quick note. Notes from your Macs show up once this iPhone is paired.")
                     } actions: {
-                        Button("New Note") { newNote() }.buttonStyle(.borderedProminent).tint(Theme.accent)
+                        Button("New Note") { newNote() }.buttonStyle(.borderedProminent).foregroundStyle(Theme.onAccent).tint(Theme.accent)
                         Button("Quick Note", systemImage: "plus") { AppRouter.shared.newQuickNote() }
                             .tint(Theme.accent)
                     }
                 } else {
-                    List {
+                    LimaList(plain: true) {
                         if !lockedNotes.isEmpty { lockedSection(lockedNotes) }
                         let pinned = notes.filter(\.pinned)
                         if pinned.isEmpty {
@@ -37,7 +37,6 @@ struct NotebookView: View {
                         }
                         if all.isEmpty { ContentUnavailableView.search(text: query) }
                     }
-                    .listStyle(.plain)
                     .searchable(text: $query, prompt: "Search notes")
                     .animation(.default, value: notes.map(\.id))
                     .animation(.default, value: locked.isOpen)

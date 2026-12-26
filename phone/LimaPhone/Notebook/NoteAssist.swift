@@ -156,7 +156,7 @@ struct SuggestionsBar: View {
                 .padding(.horizontal, 16)
                 .padding(.vertical, 8)
             }
-            .background(.bar)
+            .background(Theme.side)
             .overlay(alignment: .top) { Divider() }
             .animation(.snappy(duration: 0.25), value: assist.suggestions.map(\.id))
             .accessibilityElement(children: .contain)
@@ -196,7 +196,7 @@ struct SuggestionsBar: View {
             .padding(.trailing, 4)
         }
         .frame(maxWidth: 320, alignment: .leading)
-        .background(Color(.secondarySystemBackground), in: .rect(cornerRadius: 14))
+        .background(Theme.card, in: .rect(cornerRadius: Theme.Radius.card))
     }
 }
 
@@ -218,7 +218,7 @@ struct DictationPanel: View {
                 Button("OK") { dictation.dismissError() }.font(.subheadline.weight(.semibold)).foregroundStyle(Theme.accent)
             }
             .padding(16)
-            .background(.bar)
+            .background(Theme.side)
             .overlay(alignment: .top) { Divider() }
             .accessibilityIdentifier("dictation-error")
         default:
@@ -254,14 +254,14 @@ struct DictationPanel: View {
                     } label: {
                         Label("Done", systemImage: "checkmark").font(.headline)
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.borderedProminent).foregroundStyle(Theme.onAccent)
                     .tint(Theme.accent)
                     .disabled(dictation.state == .finishing)
                     .accessibilityIdentifier("dictation-done")
                 }
             }
             .padding(16)
-            .background(.bar)
+            .background(Theme.side)
             .overlay(alignment: .top) { Divider() }
             .onAppear { pulse = true }
             .accessibilityElement(children: .contain)

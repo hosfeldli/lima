@@ -43,7 +43,7 @@ final class PhoneTabsFlowTests: XCTestCase {
         address.typeText(plan + "\n")
         let web = app.webViews.firstMatch
         XCTAssertTrue(web.waitForExistence(timeout: 20))
-        XCTAssertTrue(app.staticTexts["Plan"].firstMatch.waitForExistence(timeout: 20), "the plan page loads (its title in the address bar)")
+        XCTAssertTrue(app.buttons["Plan"].firstMatch.waitForExistence(timeout: 20), "the plan page loads (its title in the bar)")
         shot(app, "2-plan")
 
         // The Mac opens a page in its iPhone container: it arrives here.
@@ -51,9 +51,9 @@ final class PhoneTabsFlowTests: XCTestCase {
         let arrived = expectation(for: NSPredicate(format: "value CONTAINS '2 open'"), evaluatedWith: pages)
         wait(for: [arrived], timeout: 90)
         pages.tap()
-        XCTAssertTrue(app.buttons[macTitle].waitForExistence(timeout: 10), "the Mac's page is one of the phone's pages")
+        XCTAssertTrue(app.staticTexts[macTitle].firstMatch.waitForExistence(timeout: 10), "the Mac's page is one of the phone's pages")
         shot(app, "3-mac-page-arrived")
-        app.buttons["Done"].tap()
+        app.buttons["Cancel"].tap()
 
         // The Mac follows this page while it holds it: scroll until the Mac takes
         // it over (the first click there), and the bar says so.

@@ -58,7 +58,7 @@ struct RecipePageContent: View {
         // it); the book sits on its desk above the tab bar.
         WebViewHost(view: page.webView)
             .ignoresSafeArea(.container, edges: page.inBook ? [] : .bottom)
-            .background(page.inBook ? Theme.bookDesk : Color(uiColor: .systemBackground))
+            .background(page.inBook ? Theme.bookDesk : Theme.page)
             .navigationTitle(page.cooking ? "" : page.title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar(page.cooking ? .hidden : .automatic, for: .navigationBar)

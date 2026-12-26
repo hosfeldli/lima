@@ -7,6 +7,8 @@ struct ClosedPage: Codable, Equatable, Identifiable {
     var url: String
     var title: String
     var at: Double
+    /// The pages it belonged with, to go back among them.
+    var group: UUID? = nil
 
     static let limit = 40
 

@@ -36,7 +36,6 @@ struct NoteEditorView: View {
                                        description: Text("Canvases open on your Mac. The phone shows their title only."))
             } else if showingText {
                 MarkdownTextView(text: $text, focusOnAppear: isNew, controller: controller)
-                    .ignoresSafeArea(.container, edges: hasBar ? [] : .bottom)
                     .safeAreaInset(edge: .bottom, spacing: 0) {
                         bottomBar.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { LimaToast.shared.lift = $0 }
                     }
@@ -46,6 +45,8 @@ struct NoteEditorView: View {
                     .transition(.opacity)
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Theme.page)
         .animation(reduceMotion ? .easeInOut(duration: 0.2) : .smooth, value: showingText)
         .navigationTitle(showingText ? (note?.title ?? "") : "Locked Note")
         .navigationBarTitleDisplayMode(.inline)
@@ -75,7 +76,8 @@ struct NoteEditorView: View {
         }
         .onChange(of: text) { _, value in
             guard loaded else { return }
-            if showingText { assist.refresh(value) }
+            // Suggestions wait for a real pause, so nothing moves under your thumbs.
+            if showingText { assist.refresh(value, delay: .milliseconds(1500)) }
             saveTask?.cancel()
             saveTask = Task {
                 try? await Task.sleep(for: .milliseconds(400))
@@ -124,7 +126,7 @@ struct NoteEditorView: View {
             } label: {
                 Label("Open with Face ID", systemImage: "faceid").font(.headline).padding(.horizontal, 8)
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(.borderedProminent).foregroundStyle(Theme.onAccent)
             .controlSize(.large)
             .disabled(opening)
             if let lockError { Text(lockError).font(.footnote).foregroundStyle(.secondary) }
@@ -176,8 +178,6 @@ struct NoteEditorView: View {
             .accessibilityLabel("More")
         }
     }
-
-    private var hasBar: Bool { dictation.state != .idle || !assist.suggestions.isEmpty }
 
     @ViewBuilder
     private var bottomBar: some View {

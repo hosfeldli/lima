@@ -102,20 +102,26 @@ struct RootView: View {
             if let url = activity.webpageURL { router.openWeb(url) }
         }
         .sheet(item: $router.quickNote) { _ in QuickNoteSheet() }
+        .sheet(isPresented: $router.showingSettings) { SettingsSheet() }
         // Quick note from anywhere: the Notebook's +, a long press on its tab, a link.
         .background { TabLongPress(title: Section.notebook.title) { router.newQuickNote() } }
         // A private page in front: the whole app is dark (every tab, sheet and menu),
         // so you can tell at a glance. Set on the windows, which SwiftUI's own
         // preferredColorScheme doesn't always undo.
         .onChange(of: browser.selected.isPrivate, initial: true) { _, isPrivate in
-            Self.dark(isPrivate)
+            Self.style(isPrivate, router.settings.appearance)
+        }
+        .onChange(of: router.settings.appearance) { _, appearance in
+            Self.style(browser.selected.isPrivate, appearance)
         }
     }
 
-    static func dark(_ on: Bool) {
+    /// Dark for a private page, else as Settings says.
+    static func style(_ isPrivate: Bool, _ appearance: AppSettings.Appearance) {
+        let style: UIUserInterfaceStyle = isPrivate || appearance == .dark ? .dark : appearance == .light ? .light : .unspecified
         for scene in UIApplication.shared.connectedScenes {
             guard let scene = scene as? UIWindowScene else { continue }
-            for window in scene.windows { window.overrideUserInterfaceStyle = on ? .dark : .unspecified }
+            for window in scene.windows { window.overrideUserInterfaceStyle = style }
         }
     }
 

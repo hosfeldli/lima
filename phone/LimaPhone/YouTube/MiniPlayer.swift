@@ -20,8 +20,8 @@ struct MiniPlayer: View {
                                 Image(systemName: "play.rectangle").foregroundStyle(.secondary)
                             }
                             .frame(width: 52, height: 30)
-                            .background(Color(uiColor: .tertiarySystemFill))
-                            .clipShape(.rect(cornerRadius: 6))
+                            .background(Theme.raised)
+                            .clipShape(.rect(cornerRadius: Theme.Radius.inner))
                             VStack(alignment: .leading, spacing: 1) {
                                 Text(now.title.isEmpty ? "YouTube" : now.title)
                                     .font(.subheadline.weight(.semibold))
@@ -57,8 +57,7 @@ struct MiniPlayer: View {
                 .padding(.leading, 8)
                 .padding(.trailing, 6)
                 .padding(.vertical, 6)
-                .background(.regularMaterial, in: .rect(cornerRadius: 16))
-                .shadow(color: .black.opacity(0.1), radius: 8, y: 2)
+                .floatingCard()
                 .padding(.horizontal, 10)
                 .padding(.bottom, 6)
                 .transition(Motion.slide(.bottom, reduceMotion))
@@ -76,7 +75,7 @@ struct PlayNextSheet: View {
 
     var body: some View {
         NavigationStack {
-            List {
+            LimaList {
                 if player.queue.isEmpty {
                     ContentUnavailableView("Nothing chosen to play next", systemImage: "text.line.first.and.arrowtriangle.forward",
                                            description: Text("Touch and hold a video in YouTube, then choose Play Next. YouTube's own Up Next plays after."))

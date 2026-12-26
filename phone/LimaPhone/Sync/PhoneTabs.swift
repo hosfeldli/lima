@@ -133,6 +133,11 @@ final class PhoneTabs {
     var logHandle: String? { sync.credentials?.handle(sync.device + ".tabs") }
 
     func attach(_ browser: Browser, catchUp: Bool = true) {
+        #if DEBUG
+        // For the UI tests, which have no Mac: LIMA_MACS holds the Macs' tabs states.
+        if !sync.paired, let text = ProcessInfo.processInfo.environment["LIMA_MACS"],
+           let states = try? JSONDecoder().decode(JSON.self, from: Data(text.utf8)) { macs = states.items }
+        #endif
         guard self.browser !== browser else { return }
         self.browser = browser
         browser.onTabsChanged = { [weak self] front in self?.changed(front: front) }

@@ -127,6 +127,9 @@ final class YouTubePlayer: NSObject {
     /// A short note when Lima acted ("Skipped sponsor"); clears itself.
     private(set) var note: String?
     private(set) var canGoBack = false
+    /// Where the page is, and its title, for the bar (YouTubeBar).
+    private(set) var url: URL?
+    private(set) var pageTitle = ""
     /// What the page lists next: a video's Up next, else the home feed. The last list is
     /// kept on the phone, so CarPlay shows it at once, before the page has loaded again.
     private(set) var upNext: [Video] = Saved.read()?.items ?? []
@@ -166,7 +169,7 @@ final class YouTubePlayer: NSObject {
     /// The page loading now is a video to play (`load(playing:)`).
     @ObservationIgnored fileprivate var playOnLoad = false
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
-    @ObservationIgnored private var backObservation: NSKeyValueObservation?
+    @ObservationIgnored private var pageObservations: [NSKeyValueObservation] = []
 
     /// Makes the page and loads YouTube (or `opening`, a video). Lima does this as soon
     /// as it opens, so YouTube is always ready to play, on the phone and in the car.
@@ -177,9 +180,17 @@ final class YouTubePlayer: NSObject {
         view.navigationDelegate = self
         view.uiDelegate = self
         view.scrollView.contentInsetAdjustmentBehavior = .automatic
-        backObservation = view.observe(\.canGoBack, options: [.initial, .new]) { [weak self] view, _ in
-            MainActor.assumeIsolated { self?.canGoBack = view.canGoBack }
-        }
+        pageObservations = [
+            view.observe(\.canGoBack, options: [.initial, .new]) { [weak self] view, _ in
+                MainActor.assumeIsolated { self?.canGoBack = view.canGoBack }
+            },
+            view.observe(\.url, options: [.initial, .new]) { [weak self] view, _ in
+                MainActor.assumeIsolated { self?.url = view.url }
+            },
+            view.observe(\.title, options: [.initial, .new]) { [weak self] view, _ in
+                MainActor.assumeIsolated { self?.pageTitle = view.title ?? "" }
+            },
+        ]
         webView = view
         var first = opening ?? YouTubeLinks.home
         #if DEBUG
@@ -352,6 +363,29 @@ final class YouTubePlayer: NSObject {
 
     func goHome() {
         webView?.load(URLRequest(url: YouTubeLinks.home))
+    }
+
+    func go(_ place: YouTubeLinks.Place) {
+        webView?.load(URLRequest(url: place.url))
+    }
+
+    func search(_ text: String) {
+        guard let url = YouTubeLinks.search(text) else { return }
+        webView?.load(URLRequest(url: url))
+    }
+
+    func goBack() { webView?.goBack() }
+
+    /// What the bar says: the video, or where you are in YouTube.
+    var place: (title: String, detail: String) {
+        YouTubeLinks.name(url, title: pageTitle, playing: nowPlaying.map { ($0.id, $0.title, $0.artist) })
+    }
+
+    /// The page's address to share: a video's own, without where you came from.
+    var shareLink: URL? {
+        guard YouTubeLinks.isYouTube(url) else { return nil }
+        if let id = YouTubeLinks.videoID(url) { return URL(string: "https://youtu.be/\(id)") }
+        return url
     }
 
     func pictureInPicture() {

@@ -1,65 +1,65 @@
 import SwiftUI
 
-/// youtube.com itself, with Shorts and ads taken out. YouTube's own feed and
-/// player; Lima adds only a quiet note when it skips something, and Picture in
-/// Picture while a video plays.
+/// youtube.com itself, with Shorts, ads and YouTube's own bars taken out, in Lima's
+/// colours (youtube-look.js). YouTube's own feed and player; Lima's bar under them
+/// goes everywhere in YouTube and searches it (YouTubeBar), and a quiet note says
+/// when Lima skipped something.
 struct YouTubeView: View {
     @State private var player = YouTubePlayer.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showingQueue = false
+    @State private var finding = false
+    @State private var text = ""
+    @FocusState private var editing: Bool
 
     var body: some View {
-        ZStack {
-            if let view = player.webView {
-                WebViewHost(view: view)
-            } else {
-                Color(uiColor: .systemBackground)
+        VStack(spacing: 0) {
+            ZStack {
+                if let view = player.webView { WebViewHost(view: view) } else { Theme.page }
             }
-        }
-        .overlay(alignment: .top) {
-            if let note = player.note {
-                LimaNote(text: note)
-                    .padding(.top, 8)
-                    .transition(Motion.slide(.top, reduceMotion))
-            }
-        }
-        .overlay(alignment: .bottomTrailing) {
-            if player.nowPlaying?.playing == true {
-                Button("Picture in Picture", systemImage: "pip.enter") { player.pictureInPicture() }
-                    .labelStyle(.iconOnly)
-                    .font(.body.weight(.semibold))
-                    .foregroundStyle(Theme.accent)
-                    .frame(width: 44, height: 44)
-                    .background(.regularMaterial, in: .circle)
-                    .shadow(color: .black.opacity(0.12), radius: 6, y: 2)
-                    .padding(16)
-                    .transition(.opacity)
-            }
-        }
-        .overlay(alignment: .bottomLeading) {
-            // What you chose with Play Next (touch and hold a video): plays before YouTube's Up Next.
-            if !player.queue.isEmpty {
-                Button { showingQueue = true } label: {
-                    Label("Play Next · \(player.queue.videos.count)", systemImage: "text.line.first.and.arrowtriangle.forward")
-                        .font(.footnote.weight(.semibold))
-                        .foregroundStyle(Theme.accent)
-                        .padding(.horizontal, 14)
-                        .frame(height: 44)
-                        .background(.regularMaterial, in: .capsule)
-                        .shadow(color: .black.opacity(0.12), radius: 6, y: 2)
+            .frame(maxHeight: .infinity)
+            .accessibilityHidden(finding)
+            .overlay(alignment: .top) {
+                if let note = player.note {
+                    LimaNote(text: note)
+                        .padding(.top, 8)
+                        .transition(Motion.slide(.top, reduceMotion))
                 }
-                .accessibilityIdentifier("play-next")
-                .padding(16)
-                .transition(.opacity)
             }
+            .overlay {
+                if finding {
+                    Color.black.opacity(0.22)
+                        .contentShape(.rect)
+                        .onTapGesture(perform: leave)
+                        .accessibilityHidden(true)
+                        .transition(.opacity)
+                }
+            }
+            .overlay(alignment: .bottom) {
+                if finding {
+                    YouTubePanel(player: player, query: text.trimmingCharacters(in: .whitespacesAndNewlines), leave: leave)
+                        .transition(Motion.slide(.bottom, reduceMotion))
+                }
+            }
+            .clipped()
+            YouTubeBar(player: player, finding: $finding, text: $text, editing: $editing, leave: leave) { showingQueue = true }
         }
+        .barScreen()
         .sheet(isPresented: $showingQueue) { PlayNextSheet() }
-        .animation(.easeInOut(duration: 0.2), value: player.queue.isEmpty)
+        .animation(Motion.quick(reduceMotion), value: player.queue.isEmpty)
         .animation(Motion.quick(reduceMotion), value: player.note)
-        .animation(.easeInOut(duration: 0.2), value: player.nowPlaying?.playing)
         .task { await player.start() }
         // Leaving the tab takes the page out of its window; it's kept in one so it plays on.
-        .onDisappear { DispatchQueue.main.async { player.park() } }
+        .onDisappear {
+            leave()
+            DispatchQueue.main.async { player.park() }
+        }
+    }
+
+    private func leave() {
+        editing = false
+        text = ""
+        withAnimation(Motion.settle(reduceMotion)) { finding = false }
     }
 }
 

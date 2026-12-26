@@ -35,6 +35,8 @@ final class PutAwayPages {
     }
 
     private(set) var pages: [Page]
+    /// Settings' Put Pages Away After.
+    private var age: AppSettings.CleanUpAge { AppRouter.shared.settings.cleanUpAfter }
     @ObservationIgnored let file: URL
     @ObservationIgnored let browser: Browser
 
@@ -44,9 +46,9 @@ final class PutAwayPages {
         pages = (try? Data(contentsOf: file)).flatMap { try? JSONDecoder().decode([Page].self, from: $0) } ?? []
     }
 
-    /// Which pages Clean Up puts away: web pages not in front for two days,
+    /// Which pages Clean Up puts away: web pages not in front for two days (or as Settings says),
     /// never the one showing and never one in a call.
-    static func stale(_ tabs: [Candidate], selected: UUID?, now: Double) -> [UUID] {
+    static func stale(_ tabs: [Candidate], selected: UUID?, now: Double, after: Double = after) -> [UUID] {
         tabs.filter { tab in
             guard tab.id != selected, !tab.inCall, let url = tab.url, url.scheme == "http" || url.scheme == "https" else { return false }
             return now - tab.used >= after
@@ -56,9 +58,9 @@ final class PutAwayPages {
     /// How many pages Clean Up would put away now.
     func staleCount(now: Double = LocalFiles.now()) -> Int { staleIDs(now: now).count }
 
-    private func staleIDs(now: Double) -> [UUID] {
+    func staleIDs(now: Double = LocalFiles.now()) -> [UUID] {
         Self.stale(browser.tabs.map { Candidate(id: $0.id, url: $0.url, used: $0.lastUsed, inCall: $0.inCall) },
-                   selected: browser.selectedID, now: now)
+                   selected: browser.selectedID, now: now, after: age.milliseconds)
     }
 
     /// Puts the stale pages away and says so, with Undo. Returns how many.
@@ -66,7 +68,7 @@ final class PutAwayPages {
     func cleanUp(now: Double = LocalFiles.now(), toast: LimaToast = .shared) -> Int {
         let ids = staleIDs(now: now)
         guard !ids.isEmpty else {
-            toast.show("Nothing to put away", detail: "Every page here was opened in the last two days.")
+            toast.show("Nothing to put away", detail: "Every page here was opened in the last \(age.title.lowercased()).")
             return 0
         }
         let gone = browser.putAway(ids)
@@ -76,7 +78,7 @@ final class PutAwayPages {
         pages = Array((added + pages).prefix(Self.limit))
         save()
         let addedIDs = Set(added.map(\.id))
-        toast.show(gone.count == 1 ? "1 page put away" : "\(gone.count) pages put away", detail: "Not opened in two days. They're in Put Away.") { [weak self] in
+        toast.show(gone.count == 1 ? "1 page put away" : "\(gone.count) pages put away", detail: "Not opened in \(age.title.lowercased()). They're in Put Away.") { [weak self] in
             guard let self else { return }
             self.pages.removeAll { addedIDs.contains($0.id) }
             self.save()
