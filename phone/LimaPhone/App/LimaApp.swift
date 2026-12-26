@@ -93,7 +93,14 @@ struct RootView: View {
             }
         }
         // A widget's or the control's link: it wins over the page Lima opened on.
-        .onOpenURL { url in router.open(url) }
+        // A web link from another app (Lima as your default browser) opens in
+        // Search and browse, straight to its address.
+        .onOpenURL { url in
+            if !router.open(url) { router.openWeb(url) }
+        }
+        .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in
+            if let url = activity.webpageURL { router.openWeb(url) }
+        }
         .sheet(item: $router.quickNote) { _ in QuickNoteSheet() }
         // Quick note from anywhere: the Notebook's +, a long press on its tab, a link.
         .background { TabLongPress(title: Section.notebook.title) { router.newQuickNote() } }

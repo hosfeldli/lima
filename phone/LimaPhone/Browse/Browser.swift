@@ -202,6 +202,31 @@ final class Browser {
         defaults.set(data, forKey: Self.closedKey)
     }
 
+    /// A link from another app (Lima as your default browser): straight to the
+    /// address, in front. The empty search page in front takes it; otherwise it
+    /// gets a page of its own, ordinary or private.
+    @discardableResult
+    func openFromAnotherApp(_ url: URL, privately: Bool) -> BrowserTab {
+        let front = selected
+        if front.isPrivate == privately, !front.hasPage {
+            front.load(url)
+            save(front: true)
+            return front
+        }
+        return privately ? newPrivateTab(url: url) : newTab(url: url)
+    }
+
+    /// Settings' Block Ads and Trackers, on the pages already open: the lists
+    /// leave or join their web views at once, and each page reloads to show it.
+    func setBlocking(_ on: Bool) async {
+        for tab in tabs + privateTabs {
+            guard let view = tab.webView else { continue }
+            let controller = view.configuration.userContentController
+            if on { await ContentBlocker.shared.add(to: controller) } else { controller.removeAllContentRuleLists() }
+            if view.url != nil { view.reload() }
+        }
+    }
+
     // MARK: Clean Up and Send to Mac
 
     /// Takes pages away (Clean Up, Send to Mac) and returns them with where they

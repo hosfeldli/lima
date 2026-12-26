@@ -21,12 +21,14 @@ enum WebViews {
         return config
     }
 
-    /// A new web view with every page feature installed.
-    static func make(features: [any PageFeature] = [], dataStore: WKWebsiteDataStore? = nil,
+    /// A new web view with every page feature installed; `blocking` false leaves
+    /// out the ad and tracker lists (Settings, for Search and browse's pages).
+    static func make(features: [any PageFeature] = [], dataStore: WKWebsiteDataStore? = nil, blocking: Bool = true,
                      configure: (WKWebViewConfiguration) -> Void = { _ in }) async -> WKWebView {
         let config = configuration(dataStore: dataStore)
         configure(config)
         var installing = PageFeatures.all + features
+        if !blocking { installing.removeAll { $0 is AdBlocking } }
         #if DEBUG
         // -LimaSkipFeatures <TypeName,...>: leave page features out, to tell their effects apart.
         let skip = Set((UserDefaults.standard.string(forKey: "LimaSkipFeatures") ?? "").split(separator: ",").map(String.init))

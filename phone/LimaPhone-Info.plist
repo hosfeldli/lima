@@ -39,6 +39,19 @@
 				<string>lima</string>
 			</array>
 		</dict>
+		<!-- Web links, for Lima as your default browser (com.apple.developer.web-browser;
+		     docs/architecture/phone.md, Default browser). -->
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>dev.lima.phone.web</string>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>http</string>
+				<string>https</string>
+			</array>
+		</dict>
 	</array>
 	<!-- Recipe timers and the alarms you set from a note ring as alarms on iOS 26 and later (TimerAlarms, NoteAlarms). -->
 	<key>NSAlarmKitUsageDescription</key>

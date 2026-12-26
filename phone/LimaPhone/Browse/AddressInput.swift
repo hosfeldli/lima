@@ -1,20 +1,50 @@
 import Foundation
 
+/// The search engine the web searches go to, chosen in Settings. Google unless
+/// you choose another (as on the Mac); searches go straight from the phone to it.
+enum SearchEngine: String, Codable, CaseIterable, Identifiable, Sendable {
+    case google, duckDuckGo, bing, ecosia, brave
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .google: "Google"
+        case .duckDuckGo: "DuckDuckGo"
+        case .bing: "Bing"
+        case .ecosia: "Ecosia"
+        case .brave: "Brave Search"
+        }
+    }
+
+    /// The results page, and the name of its query parameter.
+    var endpoint: (url: String, query: String) {
+        switch self {
+        case .google: ("https://www.google.com/search", "q")
+        case .duckDuckGo: ("https://duckduckgo.com/", "q")
+        case .bing: ("https://www.bing.com/search", "q")
+        case .ecosia: ("https://www.ecosia.org/search", "q")
+        case .brave: ("https://search.brave.com/search", "q")
+        }
+    }
+}
+
 /// What the address and search box does with what you typed: an address opens
-/// directly, anything else searches Google (as on the Mac).
+/// directly, anything else searches your search engine (Google unless you chose another).
 enum AddressInput {
-    static func destination(for text: String) -> URL? {
+    static func destination(for text: String, engine: SearchEngine = .google) -> URL? {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
         if let url = address(trimmed) { return url }
-        return search(trimmed)
+        return search(trimmed, engine: engine)
     }
 
-    /// Google's results for `query`.
-    static func search(_ query: String) -> URL {
-        var parts = URLComponents(string: "https://www.google.com/search")!
-        parts.queryItems = [URLQueryItem(name: "q", value: query)]
-        // URLComponents leaves "+" alone, and Google reads it as a space ("c++").
+    /// `engine`'s results for `query`.
+    static func search(_ query: String, engine: SearchEngine = .google) -> URL {
+        let endpoint = engine.endpoint
+        var parts = URLComponents(string: endpoint.url)!
+        parts.queryItems = [URLQueryItem(name: endpoint.query, value: query)]
+        // URLComponents leaves "+" alone, and search engines read it as a space ("c++").
         parts.percentEncodedQuery = parts.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
         return parts.url!
     }

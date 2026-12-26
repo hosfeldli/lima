@@ -131,11 +131,9 @@ struct SearchResults: View {
         }
     }
 
-    /// Google's results for `text`, as on the Mac.
+    /// Your search engine's results for `text` (Google unless you chose another).
     static func webSearch(_ text: String) -> URL? {
-        var parts = URLComponents(string: "https://www.google.com/search")!
-        parts.queryItems = [URLQueryItem(name: "q", value: text)]
-        return parts.url
+        AddressInput.search(text, engine: AppRouter.shared.settings.searchEngine)
     }
 }
 
