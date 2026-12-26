@@ -121,7 +121,7 @@ struct RecentNotesView: View {
     }
 }
 
-/// Open in Lima: the page you choose (Search, YouTube, Notebook, Cookbook, Pages).
+/// Open in Lima: the page you choose (a tab, or Search's list of pages).
 struct OpenPageWidget: Widget {
     var body: some WidgetConfiguration {
         AppIntentConfiguration(kind: "dev.lima.phone.open-page", intent: OpenPageConfiguration.self, provider: OpenPageProvider()) { entry in

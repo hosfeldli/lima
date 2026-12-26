@@ -9,7 +9,6 @@ final class PrivatePagesFlowTests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments += ["-browse.pages", "()", "-browse.titles", "()"]
         app.launch()
-        app.tabBars.buttons["Search"].tap()
 
         let more = app.buttons["browse-more"]
         XCTAssertTrue(more.waitForExistence(timeout: 10))
@@ -33,7 +32,6 @@ final class PrivatePagesFlowTests: XCTestCase {
         XCTAssertTrue(marker.waitForExistence(timeout: 5))
         app.terminate()
         app.launch()
-        app.tabBars.buttons["Search"].tap()
         XCTAssertTrue(app.buttons["browse-more"].waitForExistence(timeout: 10))
         XCTAssertFalse(app.descendants(matching: .any)["private-marker"].exists, "a relaunch starts without private pages")
     }

@@ -11,9 +11,9 @@ The companion app in `phone/`. Liam chose its behaviour and look in the "Lima fo
 - **YouTube** is youtube.com itself, "bottled", opening on YouTube's home. Shorts and ads are always taken out; that isn't a setting. It adds Picture in Picture, playing with the screen off, and sponsor skipping from the SponsorBlock community list. YouTube's own feed and player are not rebuilt.
 - **Notebook**: the list of notes, a Home Screen widget and the Share button. Checklists tick with a tap, dictation is recognized on the phone and cleaned by rules, and tasks and alarms are suggested under the text (below). A **quick note** from the Notebook's + or a long press on its tab. Locked notes sit behind one row, and one Face ID opens them all.
 - **Cookbook**: the tab is the Mac's own Cookbook book (below), one page at a time: the contents, chapter pages, search and recipes, with the Mac's styling and drawings. Swipe across a page to turn it (the paper follows your finger), or tap its outer edge; a chapter, a recipe or Contents turns to it. A recipe behaves as on the Mac: scaling, grams or cups, ticks, your notes, chapter and drawing. Its Cook along shows one step at a time, large, with the step's timer (the same timer on the Mac and phone); tap or swipe to the next step, and the screen stays on. The shopping list is the phone's.
-- **Pages**: the iPhone's own pages, with **Clean Up** (pages not opened in two days are put away, with Undo) and **Send to your Mac**, and the pages open on your Macs. Pages in linked containers follow the Mac live, and the first tap takes one over.
+- **Pages** are in Search, with no tab of their own: one list has the iPhone's pages, those open on your Macs, **Put Away** for pages not opened in two days (with Undo), and **Send to your Mac**. Pages in linked containers follow the Mac live, and the first tap takes one over.
 - **A mini player and Play Next**: while a bottled YouTube video plays and you're elsewhere, a small player sits above the tab bar; videos you choose with Play Next play before YouTube's Up Next, on the phone and in CarPlay.
-- **Look**: the Mac's, on a phone: its colours, corners, type and motion (see The look), the graphite icon, and light or dark following the phone or Settings. There is a tab bar for Search, YouTube, Notebook, Cookbook and Pages.
+- **Look**: the Mac's, on a phone: its colours, corners, type and motion (see The look), the graphite icon, and light or dark following the phone or Settings. There is a tab bar for Search, YouTube, Notebook and Cookbook.
 - **Distribution**: iPhone only, a native SwiftUI app, installed on Liam's own phone through TestFlight. App Review usually rejects apps built around another company's site, so the bottled YouTube is not meant for the App Store.
 
 ## Search: your own things first
@@ -31,7 +31,7 @@ With nothing typed, Search shows at most one card: the page one of your Macs had
 
 On the Mac, `LimaTabHandoff` also publishes its tabs state when a Lima window stops being the active one (`deactivate`), so `active` turns false with a fresh `at` the moment you leave, and the phone's ten minutes count from then.
 
-Before this, the phone had no Continue at all: the only route was macOS Handoff (`LimaHandoff`), off by default, offered only while Lima was the Mac's front app, and opened in Safari rather than Lima; Pages promised the Macs' pages but showed none.
+Before this, the phone had no Continue at all: the only route was macOS Handoff (`LimaHandoff`), off by default, offered only while Lima was the Mac's front app, and opened in Safari rather than Lima; the Pages screen of the time promised the Macs' pages but showed none.
 
 ## Lima's own code, not a copy
 
@@ -114,7 +114,7 @@ The honest limit: iOS doesn't keep Lima listening while it's closed, so a page a
 
 ## Pairing with your Macs
 
-The phone pairs by the same code as a Mac: the one under "Code for your other Macs" in Lima's Sync window, 26 letters and numbers in groups of five, read forgivingly (case, dashes, O for 0, I and L for 1). Pages has a gear for Settings, and Settings has Sync; Pages' Pair with Your Mac goes straight there (pushed in Pages' navigation, not a sheet). `PhoneSync` (`Sync/PhoneSync.swift`) derives the relay's credentials from the code and checks them against the relay: the group's pairing record must exist and open with the code's pairing key, as a Mac joining checks it. A code with no pairing, or one that doesn't open it, says "That code doesn't open any of your Macs' sync"; no network says so too. Nothing is paired until the check passes.
+The phone pairs by the same code as a Mac: the one under "Code for your other Macs" in Lima's Sync window, 26 letters and numbers in groups of five, read forgivingly (case, dashes, O for 0, I and L for 1). The page list has a gear for Settings, and Settings has Sync; the list's Pair with Your Mac, there until a Mac is paired, opens Settings at Sync. `PhoneSync` (`Sync/PhoneSync.swift`) derives the relay's credentials from the code and checks them against the relay: the group's pairing record must exist and open with the code's pairing key, as a Mac joining checks it. A code with no pairing, or one that doesn't open it, says "That code doesn't open any of your Macs' sync"; no network says so too. Nothing is paired until the check passes.
 
 The code and a random device id (`iphone-…`) are kept in `Sync/pairing.json` under Application Support/Lima with complete file protection. No Keychain item, no iCloud. The phone's handle on the relay comes from that id, as a Mac's does, and its name in the states it puts is "iPhone". Turn Off works like a Mac's Turn Off Sync: the relay forgets the phone's logs and states (`forget`; the relay keeps the pairing while any Mac has a log on it), the phone forgets the code, its cursors and table (`Sync/records.json`, `Sync/notebook.json`), keeps its notes and recipes, and picks a new device id for next time. When the relay can't be reached, it at least clears the timers state.
 
@@ -166,7 +166,7 @@ While a video is playing or paused and another section is on screen, `YouTube/Mi
 
 `Notebook/QuickNoteSheet.swift`: a small sheet that saves an ordinary note (`NotebookStore.create`), so it syncs to your Macs at once through the Notebook's usual history, and says "Saved to Notebook" with Undo (Undo moves it to Recently Deleted, which syncs too). It opens from the Notebook's +, from a long press on the Notebook tab (`TabLongPress` in `App/AppChrome.swift`, a long-press recognizer on the tab bar), from the Quick Note widget and control (`lima://note/new`), and from app state: `AppRouter.shared.newQuickNote()` (`App/AppRouter.swift`) sets `quickNote` and posts `.limaQuickNote`, and `RootView` presents the sheet over whatever is showing. Setting `AppRouter.shared.page` switches pages.
 
-Lima's toast is `Shared/LimaToast.swift`, the phone's LimaToast: one line, an optional detail, and Undo in lime when it can be undone; 6 seconds with Undo, 2.5 without; drawn above the tab bar in every section.
+Lima's toast is `Shared/LimaToast.swift`, the phone's LimaToast: one line, an optional detail, and Undo in lime when it can be undone; 10 seconds with Undo (as the Mac's), 2.5 without; drawn above the tab bar in every section.
 
 ## Writing notes
 
@@ -200,7 +200,7 @@ The editor (`Notebook/NoteEditorView.swift`, `MarkdownTextView.swift`) edits the
 
 ## Clean Up and Put Away
 
-Pages' Clean Up puts away the iPhone's pages not in front for two days (`Pages/PutAwayPages.swift` `stale`: never the page showing, never one using the camera or microphone), with one toast and Undo that puts them back where they were. Nothing is deleted: each goes to Put Away (`Pages/put-away.json`, newest first, at most 500), where opening one brings it back behind the page in front. When each page was last in front is now kept with the pages (`browse.used`); a page from before that counts from the update. Putting pages away closes them, so they leave the phone's synced tree and the iPhone container on your Macs, exactly as closing does; bringing one back adds it again.
+The page list's Put Away puts away the iPhone's pages not in front for two days (`Pages/PutAwayPages.swift` `stale`: never the page showing, never one using the camera or microphone), with one toast and Undo that puts them back where they were. Nothing is deleted: each goes to Put Away (`Pages/put-away.json`, newest first, at most 500), reached from Recently Closed, where opening one brings it back behind the page in front. When each page was last in front is now kept with the pages (`browse.used`); a page from before that counts from the update. Putting pages away closes them, so they leave the phone's synced tree and the iPhone container on your Macs, exactly as closing does; bringing one back adds it again.
 
 ## One bar, one list
 
@@ -226,6 +226,11 @@ YouTube's own top bar and tabs are taken out, and Lima's bar stands under the pa
 
 `youtube-look.js` gives the page itself Lima's colours, the system font and 12 px thumbnails, in light and dark, by setting YouTube's own colour variables. It only adds a style sheet: YouTube's feed, player and buttons stay in the page, since the other scripts read and press them. When YouTube changes its markup, that file is the one to update.
 
+- **Moving about** stays inside the page: `__limaYT.go` (`youtube-player.js`) changes the address as YouTube's own tabs do, so nothing loads again; if the page hasn't followed after three seconds, it's an ordinary load. The bar shows a load's progress.
+- **The video you left** is first in the list, to go on from where it was (`LastPlayed`).
+- **Suggestions** as you type are YouTube's own (`YouTubeSuggestions`), since its search box is gone. What you type in this bar goes to Google for them, without YouTube's sign-in or cookies.
+- **Gestures**: slide up from the bar for the list, along it to go back, pull a list of videos down to load it again (never a video's page). YouTube's tab tapped again goes to the top, then Home; Search's makes it ready to type (`AppRouter.tapped`).
+
 ## The look
 
 `Theme` holds the Mac's tokens (`browser/overlay/lima/ui/theme.css`; `design-system.md`): `page`, `side`, `card`, `raised`, `line`, `ink`, `secondary`, `muted`, and the accent and signal. Change them together with the Mac's. Screens use these, never iOS's own background colours:
@@ -240,7 +245,7 @@ The tab bar, menus, sheets' own shape and the keyboard stay iOS's.
 
 ## Send to your Mac
 
-Long press a link, a page's More menu or a page in the page list, or a page's ⋯ in Pages: "Send to <your Mac>" ("Send to Your Macs" with more than one, since each Mac shows the iPhone container). The page joins the phone's synced tree as an ordinary item (`{ key, url, title, path }`, no new field), so each Mac opens it, unloaded, in its iPhone container (`LimaPhoneTabs`, unchanged), ready when you sit down; a page sent from Pages closes on the phone. The phone remembers what it sent (`sentToMac` in `Sync/tabs.json`): those items stay in its tree but never open here, and once a Mac closes one (the merged tree no longer has it after the phone published it), it's forgotten. A toast says "Sent to …" with Undo, which takes it out of the tree (and reopens a closed page). It needs "Show iPhone tabs on your Mac"; the switch off or Turn Off forgets what was sent, with the container.
+Long press a link, a page's More menu or a page in the page list: "Send to <your Mac>" ("Send to Your Macs" with more than one, since each Mac shows the iPhone container). The page joins the phone's synced tree as an ordinary item (`{ key, url, title, path }`, no new field), so each Mac opens it, unloaded, in its iPhone container (`LimaPhoneTabs`, unchanged), ready when you sit down; a page sent from Pages closes on the phone. The phone remembers what it sent (`sentToMac` in `Sync/tabs.json`): those items stay in its tree but never open here, and once a Mac closes one (the merged tree no longer has it after the phone published it), it's forgotten. A toast says "Sent to …" with Undo, which takes it out of the tree (and reopens a closed page). It needs "Show iPhone tabs on your Mac"; the switch off or Turn Off forgets what was sent, with the container.
 
 ## CarPlay
 
@@ -259,13 +264,13 @@ The scene is declared in `phone/LimaPhone-Info.plist`. Apple granted the `com.ap
 
 ## Which page opens first
 
-Settings (Pages' gear) has Open Lima To: Search (the default), YouTube, Notebook, Cookbook, Pages, or Where I Left Off. It applies when Lima starts (a cold launch); coming back from the background keeps the page you were on. A link wins: a widget or the control that opens a page, a note or a recipe opens there, whatever the setting.
+Settings has Open Lima To: Search (the default), YouTube, Notebook, Cookbook, or Where I Left Off. It applies when Lima starts (a cold launch); coming back from the background keeps the page you were on. A link wins: a widget or the control that opens a page, a note or a recipe opens there, whatever the setting.
 
 The choice is `settings.json` under Application Support/Lima, `{ startPage, lastPage }` (`App/AppRouter.swift` `AppSettings`), on this phone only: the phone syncs no settings. `lastPage` is written each time you change pages only while Where I Left Off is chosen. A value this version doesn't know opens Search. `AppRouter` holds the page on screen (the tab bar's selection) and opens `lima://` links.
 
 ## Settings
 
-Settings (the gear in Pages, or Settings in Search's page menu; `App/SettingsView.swift`) shows the default browser, the page Lima opens to and Appearance (Automatic, Light or Dark; a private page is always dark) first, then a page each for Search and Pages, YouTube, Privacy and Sync. It keeps everything in `AppSettings`, written to `settings.json` on this phone only; the phone syncs no settings. A field an older file lacks takes its default. Besides the page Lima opens to and Sync it holds the search engine (Google unless you choose DuckDuckGo, Bing, Ecosia or Brave Search, as `AddressInput.search` builds the address), Block Ads and Trackers (Search and browse's pages only: turned off, `WebViews.make` leaves `AdBlocking` out and the lists leave the open pages at once; YouTube in Lima stays without ads either way), where links from other apps open (a new page or a private one), Put Pages Away After (Clean Up's age, two days unless you change it), Clear Cookies and Website Data (the default store; private pages have their own, and so does YouTube, with Sign Out and Clear YouTube Data), Skip Sponsors (no SponsorBlock request when off) and Play When CarPlay Connects (`CarPlayScene` asks before `playForCar`).
+Settings (the page list's gear, or Settings in a bar's More menu; a sheet; `App/SettingsView.swift`) shows the default browser, the page Lima opens to and Appearance (Automatic, Light or Dark; a private page is always dark) first, then a page each for Search and Pages, YouTube, Privacy and Sync. It keeps everything in `AppSettings`, written to `settings.json` on this phone only; the phone syncs no settings. A field an older file lacks takes its default. Besides the page Lima opens to and Sync it holds the search engine (Google unless you choose DuckDuckGo, Bing, Ecosia or Brave Search, as `AddressInput.search` builds the address), Block Ads and Trackers (Search and browse's pages only: turned off, `WebViews.make` leaves `AdBlocking` out and the lists leave the open pages at once; YouTube in Lima stays without ads either way), where links from other apps open (a new page or a private one), Put Pages Away After (Clean Up's age, two days unless you change it), Clear Cookies and Website Data (the default store; private pages have their own, and so does YouTube, with Sign Out and Clear YouTube Data), Skip Sponsors (no SponsorBlock request when off) and Play When CarPlay Connects (`CarPlayScene` asks before `playForCar`).
 
 ## Default browser
 
@@ -282,7 +287,7 @@ The `LimaWidgets` extension (`phone/LimaWidgets/`, embedded in the app as `LimaW
 - **Quick Note in Control Center** (`QuickNoteControl`, iOS 18): `QuickNoteIntent` opens `lima://note/new`.
 - **Timers' Live Activities** (iOS 26): AlarmKit's, drawn by `TimerLiveActivity` (above).
 
-**Links** (`LimaCommon/LimaLink.swift`, the app's `lima` URL scheme): `lima://open/<search|youtube|notebook|cookbook|pages>`, `lima://note/new`, `lima://note/<id>`, `lima://recipe/<id>`; ids are letters, digits, `-` and `_`. Anything else opens nothing. `AppRouter.open` moves to the link's page; the Notebook opens `router.note` and the Cookbook `router.recipe`, then clear it.
+**Links** (`LimaCommon/LimaLink.swift`, the app's `lima` URL scheme): `lima://open/<search|youtube|notebook|cookbook|pages>` (`pages` is Search with its list open), `lima://note/new`, `lima://note/<id>`, `lima://recipe/<id>`; ids are letters, digits, `-` and `_`. Anything else opens nothing. `AppRouter.open` moves to the link's page; the Notebook opens `router.note` and the Cookbook `router.recipe`, then clear it.
 
 **The quick-note hook.** `lima://note/new` calls `AppRouter.shared.newQuickNote()`, which opens the same quick-note sheet as the Notebook's + (see Quick note).
 

@@ -82,7 +82,7 @@ struct FindBar: View {
             if !showsField { name.opacity(pressing ? 0.6 : 1) }
         }
         .barField(isPrivate: tab.isPrivate)
-        .overlay(alignment: .bottom) { progress }
+        .overlay(alignment: .bottom) { BarProgress(value: tab.progress, loading: tab.isLoading && !showsField) }
         .contentShape(.rect)
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("browse")) } action: { frame = $0 }
         .gesture(gesture, including: showsField ? .subviews : .all)
@@ -239,20 +239,6 @@ struct FindBar: View {
         .padding(.horizontal, 12)
     }
 
-    private var progress: some View {
-        GeometryReader { geometry in
-            Capsule()
-                .fill(Theme.accent)
-                .frame(width: geometry.size.width * max(0.05, tab.progress), height: 2)
-                .animation(.easeOut(duration: 0.2), value: tab.progress)
-        }
-        .frame(height: 2)
-        .padding(.horizontal, 10)
-        .opacity(tab.isLoading && !showsField ? 1 : 0)
-        .animation(.easeInOut(duration: 0.3), value: tab.isLoading)
-        .accessibilityHidden(true)
-    }
-
     private var menu: some View {
         Menu {
             if tab.hasPage {
@@ -296,5 +282,25 @@ private struct BlockedBadge: View {
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("\(count) ads and trackers blocked")
         }
+    }
+}
+
+/// How far a page has loaded, along the foot of a bar's name.
+struct BarProgress: View {
+    let value: Double
+    let loading: Bool
+
+    var body: some View {
+        GeometryReader { geometry in
+            Capsule()
+                .fill(Theme.accent)
+                .frame(width: geometry.size.width * max(0.05, value), height: 2)
+                .animation(.easeOut(duration: 0.2), value: value)
+        }
+        .frame(height: 2)
+        .padding(.horizontal, 10)
+        .opacity(loading ? 1 : 0)
+        .animation(.easeInOut(duration: 0.3), value: loading)
+        .accessibilityHidden(true)
     }
 }

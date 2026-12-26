@@ -18,7 +18,7 @@ final class TimerSyncFlowTests: XCTestCase {
         app.launch()
 
         // Pair: a wrong code says so, the Mac's code pairs.
-        app.tabBars.buttons["Pages"].tap()
+        app.openPageList()
         app.buttons["Pair with Your Mac"].tap()
         let field = app.textFields["sync-code"]
         guard field.waitForExistence(timeout: 10) else {
@@ -29,13 +29,14 @@ final class TimerSyncFlowTests: XCTestCase {
         field.typeText("B3QK2-1F5HB-2XTNK-KBZYZ-00GHQ-8\n")
         XCTAssertTrue(app.staticTexts["sync-failure"].waitForExistence(timeout: 15), "a wrong code must say so")
         shot(app, "1-wrong-code")
-        app.buttons["Clear"].tap()
+        app.buttons["sync-code-clear"].tap()
         field.tap()
         field.typeText(code + "\n")
         XCTAssertTrue(app.descendants(matching: .any)["sync-paired"].waitForExistence(timeout: 15))
         shot(app, "2-paired")
 
         // The recipe is the Mac's own page; its timers are in Cook along, step by step.
+        app.closeSettings()
         app.tabBars.buttons["Cookbook"].tap()
         let recipe = app.cookbookCard(title)
         XCTAssertTrue(recipe.waitForExistence(timeout: 10))
@@ -43,9 +44,11 @@ final class TimerSyncFlowTests: XCTestCase {
         recipe.tap()
         let page = app.webViews["recipe-page"]
         let cook = page.buttons.matching(NSPredicate(format: "label IN {'Cook along', 'Back to cooking'}")).firstMatch
-        XCTAssertTrue(cook.waitForExistence(timeout: 20), "the recipe page didn't draw")
+        XCTAssertTrue(page.buttons["More servings"].waitForExistence(timeout: 20), "the recipe page didn't draw")
         shot(app, "2c-recipe")
+        // Its method, with Cook along, is the book's next page.
         page.reveal(cook)
+        XCTAssertTrue(cook.exists, "the method's page")
         cook.tap()
         shot(app, "3-cook-along")
         let step = { (n: Int) in page.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@", "step \(n) of")).firstMatch }

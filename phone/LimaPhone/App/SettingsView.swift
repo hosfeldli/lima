@@ -1,25 +1,29 @@
 import SwiftUI
 import WebKit
 
-/// Settings as a sheet, from Search's page menu.
+/// Settings as a sheet, from the page list's gear and the bars' menus.
 struct SettingsSheet: View {
     @Environment(\.dismiss) private var dismiss
+    @State private var path = AppRouter.shared.settingsPath
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             SettingsView()
                 .navigationDestination(for: SettingsRoute.self) { route in
                     switch route {
-                    case .settings: SettingsView()
-                    case .sync: SyncView()
+                    case .sync: SyncView().toolbar { done }
                     }
                 }
-                .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() }.fontWeight(.semibold) } }
+                .toolbar { done }
         }
+    }
+
+    private var done: some ToolbarContent {
+        ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() }.fontWeight(.semibold) }
     }
 }
 
-/// Lima's settings on the phone, from Pages (its gear) and Search's page menu. What
+/// Lima's settings on the phone, from the page list's gear and the bars' menus. What
 /// you change most is on the first screen; the rest is a page for each part of Lima.
 /// Kept in `settings.json` (AppSettings), on this phone only.
 struct SettingsView: View {
@@ -64,6 +68,7 @@ struct SettingsView: View {
                 NavigationLink(value: SettingsRoute.sync) {
                     LabeledContent { Text(sync.paired ? "On" : "Off") } label: { SettingsLabel("Sync", "arrow.triangle.2.circlepath") }
                 }
+                .accessibilityIdentifier("settings-sync")
             }
             SwiftUI.Section {
                 Button { if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) } } label: {
@@ -143,7 +148,7 @@ private struct BrowsingSettings: View {
             } header: {
                 Text("Pages")
             } footer: {
-                Text("Clean Up, in Pages, puts away the pages you haven't opened for this long. Nothing is deleted.")
+                Text("The page list folds up the pages you haven't opened for this long, and can put them away. Nothing is deleted.")
             }
         }
         .navigationTitle("Search and Pages")

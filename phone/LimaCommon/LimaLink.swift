@@ -1,10 +1,14 @@
 import Foundation
 
-/// The app's five pages, in the tab bar's order. Shared with the widgets, which
-/// open one by its link.
+/// Where Lima opens, in the tab bar's order. Shared with the widgets, which open one
+/// by its link. `pages` is Search with its list of pages open; it has no tab.
 enum LimaPage: String, CaseIterable, Identifiable, Codable, Sendable {
     case search, youtube, notebook, cookbook, pages
     var id: String { rawValue }
+
+    static let tabs: [LimaPage] = [.search, .youtube, .notebook, .cookbook]
+    /// The tab that shows it.
+    var tab: LimaPage { self == .pages ? .search : self }
 
     var title: String {
         switch self {
@@ -30,7 +34,7 @@ enum LimaPage: String, CaseIterable, Identifiable, Codable, Sendable {
 /// A `lima://` link, as the widgets, the Control Center control and the alarms open
 /// Lima (docs/architecture/phone.md, Widgets):
 ///
-/// - `lima://open/<page>`: one of the five pages;
+/// - `lima://open/<page>`: a tab, or `pages`, Search's list of open pages;
 /// - `lima://note/new`: the Notebook with a quick note;
 /// - `lima://note/<id>`: that note;
 /// - `lima://recipe/<id>`: that Cookbook recipe.
@@ -76,7 +80,7 @@ enum LimaLink: Equatable, Sendable {
     /// The page the link opens on.
     var page: LimaPage {
         switch self {
-        case .page(let page): page
+        case .page(let page): page.tab
         case .newNote, .note: .notebook
         case .recipe: .cookbook
         }

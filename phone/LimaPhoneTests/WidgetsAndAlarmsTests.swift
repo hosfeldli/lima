@@ -18,7 +18,8 @@ struct StartPageTests {
         let settings = AppSettings(startPage: .youtube)
         #expect(settings.launchPage(link: .newNote) == .notebook)
         #expect(settings.launchPage(link: .recipe("soup-1")) == .cookbook)
-        #expect(settings.launchPage(link: .page(.pages)) == .pages)
+        #expect(settings.launchPage(link: .page(.pages)) == .search, "the page list is in Search")
+        #expect(!LimaPage.tabs.contains(.pages))
     }
 
     @Test func whereILeftOffOpensOnTheLastPageAfterAColdLaunch() throws {
@@ -31,7 +32,7 @@ struct StartPageTests {
         // A cold launch reads the file again; coming back from the background keeps the router.
         #expect(AppRouter(file: file).page == .cookbook)
         router.startPage = .youtube
-        router.page = .pages
+        router.page = .notebook
         #expect(AppRouter(file: file).page == .youtube)
     }
 

@@ -6,6 +6,7 @@ import WebKit
 /// type, your own things and the web. An empty page is that list with nothing behind.
 struct BrowseView: View {
     @State private var browser = Browser.shared
+    @Bindable private var router = AppRouter.shared
     @Environment(\.scenePhase) private var phase
     @State private var text = ""
     /// The page's own address, as put in the field: not something you typed.
@@ -103,6 +104,16 @@ struct BrowseView: View {
             finding = true
             // The page's own address is selected, so typing replaces it.
             if text == given { selection = TextSelection(range: text.startIndex..<text.endIndex) }
+        }
+        // `lima://open/pages`: the list. Search's own tab tapped again: ready to type.
+        .onChange(of: router.showingPages, initial: true) { _, show in
+            guard show else { return }
+            router.showingPages = false
+            find(false)
+        }
+        .onChange(of: router.tapsAgain) {
+            guard router.page == .search else { return }
+            if editing { leave() } else if tab.hasPage, !finding { find(true) } else { editing = true }
         }
         // Gone to a page from elsewhere (Pages, a link from another app).
         .onChange(of: browser.visits) { if finding, !editing { leave() } }

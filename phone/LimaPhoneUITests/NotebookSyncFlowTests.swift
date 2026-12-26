@@ -22,7 +22,7 @@ final class NotebookSyncFlowTests: XCTestCase {
         app.launch()
 
         // Pair, and the two switches show, on.
-        app.tabBars.buttons["Pages"].tap()
+        app.openPageList()
         app.buttons["Pair with Your Mac"].tap()
         let field = app.textFields["sync-code"]
         XCTAssertTrue(field.waitForExistence(timeout: 10))
@@ -35,6 +35,7 @@ final class NotebookSyncFlowTests: XCTestCase {
         shot(app, "e1-paired-switches")
 
         // The Mac's notes are here.
+        app.closeSettings()
         app.tabBars.buttons["Notebook"].tap()
         let macNote = cell(app, "Mac Note")
         XCTAssertTrue(macNote.waitForExistence(timeout: 30), "the Mac's note didn't arrive:\n\(app.debugDescription)")
@@ -63,8 +64,10 @@ final class NotebookSyncFlowTests: XCTestCase {
         // The Mac's recipe page: Cook along's first step shows the Mac's running timer.
         let page = app.webViews["recipe-page"]
         let cook = page.buttons.matching(NSPredicate(format: "label IN {'Cook along', 'Back to cooking'}")).firstMatch
-        XCTAssertTrue(cook.waitForExistence(timeout: 20), "the recipe page didn't draw")
+        XCTAssertTrue(page.buttons["More servings"].waitForExistence(timeout: 20), "the recipe page didn't draw")
+        // Its method, with Cook along, is the book's next page.
         page.reveal(cook)
+        XCTAssertTrue(cook.exists, "the method's page")
         cook.tap()
         XCTAssertTrue(page.buttons["Pause"].waitForExistence(timeout: 30), "the Mac's timer didn't show on its step")
         shot(app, "e5-mac-recipe-and-timer")
@@ -81,10 +84,12 @@ final class NotebookSyncFlowTests: XCTestCase {
         signal("recipe-deleted")
 
         // Concurrent edits: the Notebook off here while both change the same note.
-        app.tabBars.buttons["Pages"].tap()
+        app.openSettings()
+        app.buttons["settings-sync"].firstMatch.tap()
         XCTAssertTrue(notebookSwitch.waitForExistence(timeout: 5))
         flip(notebookSwitch)
         XCTAssertEqual(notebookSwitch.value as? String, "0")
+        app.closeSettings()
         app.tabBars.buttons["Notebook"].tap()
         cell(app, "Mac Note").tap()
         XCTAssertTrue(editor.waitForExistence(timeout: 5))
@@ -92,10 +97,12 @@ final class NotebookSyncFlowTests: XCTestCase {
         app.navigationBars.buttons.element(boundBy: 0).tap()
         signal("offline-edit")
         try wait("concurrent")
-        app.tabBars.buttons["Pages"].tap()
+        app.openSettings()
+        app.buttons["settings-sync"].firstMatch.tap()
         flip(notebookSwitch)
         XCTAssertEqual(notebookSwitch.value as? String, "1")
         shot(app, "e6-notebook-on-again")
+        app.closeSettings()
         app.tabBars.buttons["Notebook"].tap()
         cell(app, "Mac Note").tap()
         XCTAssertTrue(editor.waitForExistence(timeout: 5))

@@ -14,7 +14,6 @@ final class OpenPagesFlowTests: XCTestCase {
         }
         app.launchEnvironment["LIMA_MACS"] = "[{\"device\":\"mac1\",\"name\":\"Test MacBook\",\"tabs\":[\(tabs.joined(separator: ","))]}]"
         app.launch()
-        app.tabBars.buttons["Search"].tap()
         let pages = app.buttons["show-pages"]
         XCTAssertTrue(pages.waitForExistence(timeout: 15))
         XCTAssertEqual(pages.value as? String, "3 open")

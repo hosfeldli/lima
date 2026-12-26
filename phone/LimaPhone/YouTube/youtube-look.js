@@ -30,6 +30,9 @@
     .feed-nudge-content-wrapper, ytm-sign-in-promo-with-background-renderer, ytm-promo, a.sign-in-header { background: var(--l-bg) !important; }
     .ytSpecButtonShapeNextFilled.ytSpecButtonShapeNextCallToAction { background: var(--l-act) !important; color: var(--l-on) !important; }
     ytm-app:not(:has(ytm-watch)) .page-container { padding-top: 10px !important; }
+    /* The filters stood under the top bar. */
+    .chip-bar { top: 0 !important; background: var(--l-bg) !important; }
+    ytm-rich-item-renderer .ytLockupViewModelVertical > a.ytLockupViewModelContentImage:not(:has(yt-collections-stack)) { width: auto !important; margin: 0 12px !important; border-radius: 12px !important; overflow: hidden !important; }
     ytm-app { padding-top: 0 !important; padding-bottom: 0 !important; }
     #player-container-id, .player-container.sticky-player { top: 0 !important; }
     .media-item-thumbnail-container:not(.stacked) { margin-left: 12px !important; margin-right: 12px !important; }

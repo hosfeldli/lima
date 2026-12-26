@@ -3,7 +3,7 @@ import SwiftUI
 
 /// Lima's toast, as LimaToast is on the Mac: one line saying what Lima did,
 /// and Undo in lime when it can be undone. One at a time; a new one replaces
-/// the last. It stays 6 seconds with Undo, 2.5 without.
+/// the last. It stays 10 seconds with Undo, as the Mac's, 2.5 without.
 @Observable
 @MainActor
 final class LimaToast {
@@ -31,7 +31,7 @@ final class LimaToast {
         AccessibilityNotification.Announcement(undo == nil ? text : "\(text). Undo available.").post()
         timer?.cancel()
         timer = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(undo == nil ? 2.5 : 6))
+            try? await Task.sleep(for: .seconds(undo == nil ? 2.5 : 10))
             guard !Task.isCancelled, self?.current?.id == item.id else { return }
             self?.current = nil
         }

@@ -20,7 +20,7 @@ Once Lima on iPhone is paired, each Mac shows the pages open in the phone's Sear
 - **Both ways.** A page you open on the phone shows in the iPhone container within a couple of seconds; a tab you open in the iPhone container on your Mac opens on the phone, without loading until you look at it. Closing one on either side closes it on the other.
 - **Live.** Open the page the phone has in front, on your Mac, and it's view only and follows the phone as you scroll and type there (never passwords, card details or one-time codes). Your first click on the Mac takes it over, as with your other Macs, and the phone's copy then follows your Mac.
 - **YouTube stays on the phone.** What you watch there never goes to your Macs.
-- **Private pages stay on the phone.** A page you open with **New Private Page** (in the page menu, or press and hold + in your pages) never shows in the iPhone container, isn't kept after Lima closes, and forgets its sign-ins when you close it.
+- **Private pages stay on the phone.** A page you open with **New Private Page** (in the More menu, or the hand in your list of pages) never shows in the iPhone container, isn't kept after Lima closes, and forgets its sign-ins when you close it.
 - **To stop,** turn off **Show iPhone tabs on your Mac** in the phone's Settings → Sync, or delete the iPhone container on your Mac. Turning it off removes the container on each Mac; turning it back on brings it back. Turn Off on the phone stops it too.
 
 If your Macs synced through iCloud Drive before, they move to Lima's sync server on their own, with the same code. A Mac that hasn't updated yet catches up when it does.
@@ -36,7 +36,7 @@ Your settings, what on-device learning learned, your containers' setup and your 
 Each Mac chooses for itself. A kind you switch off stops syncing to and from this Mac, and stays as it is on your other Macs. With three Macs, say, the Cookbook can sync between your kitchen iMac and your MacBook while your work Mac keeps it off. Under each switch Settings → Sync says which of your other Macs have it on.
 
 ## Lima on iPhone
-Lima on iPhone pairs with the same code: in Lima on your iPhone, open Pages, then Settings → Sync, and type the code your Mac's Sync window shows under **Code for your other Macs**. Your Notebook and your Cookbook then sync with your Macs both ways, and nothing else does:
+Lima on iPhone pairs with the same code: in Lima on your iPhone, tap the page count in Search's bar, then **Pair with Your Mac**, and type the code your Mac's Sync window shows under **Code for your other Macs**. Your Notebook and your Cookbook then sync with your Macs both ways, and nothing else does:
 - A note you edit on the iPhone and on a Mac at the same time keeps both edits.
 - A note you delete goes to Recently Deleted on your other devices too, and a recipe you delete leaves the Cookbook everywhere.
 - Locked notes stay on the device they were locked on.

@@ -130,6 +130,8 @@ final class YouTubePlayer: NSObject {
     /// Where the page is, and its title, for the bar (YouTubeBar).
     private(set) var url: URL?
     private(set) var pageTitle = ""
+    private(set) var isLoading = false
+    private(set) var progress = 0.0
     /// What the page lists next: a video's Up next, else the home feed. The last list is
     /// kept on the phone, so CarPlay shows it at once, before the page has loaded again.
     private(set) var upNext: [Video] = Saved.read()?.items ?? []
@@ -169,6 +171,11 @@ final class YouTubePlayer: NSObject {
     /// The page loading now is a video to play (`load(playing:)`).
     @ObservationIgnored fileprivate var playOnLoad = false
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
+    @ObservationIgnored private lazy var refresh: UIRefreshControl = {
+        let control = UIRefreshControl()
+        control.addAction(UIAction { [weak self] _ in self?.webView?.reload() }, for: .valueChanged)
+        return control
+    }()
     @ObservationIgnored private var pageObservations: [NSKeyValueObservation] = []
 
     /// Makes the page and loads YouTube (or `opening`, a video). Lima does this as soon
@@ -185,7 +192,21 @@ final class YouTubePlayer: NSObject {
                 MainActor.assumeIsolated { self?.canGoBack = view.canGoBack }
             },
             view.observe(\.url, options: [.initial, .new]) { [weak self] view, _ in
-                MainActor.assumeIsolated { self?.url = view.url }
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    self.url = view.url
+                    // Pulling down loads a list again, never the video you're watching.
+                    view.scrollView.refreshControl = YouTubeLinks.videoID(view.url) == nil ? self.refresh : nil
+                }
+            },
+            view.observe(\.isLoading, options: [.new]) { [weak self] view, _ in
+                MainActor.assumeIsolated {
+                    self?.isLoading = view.isLoading
+                    if !view.isLoading { self?.refresh.endRefreshing() }
+                }
+            },
+            view.observe(\.estimatedProgress, options: [.new]) { [weak self] view, _ in
+                MainActor.assumeIsolated { self?.progress = view.estimatedProgress }
             },
             view.observe(\.title, options: [.initial, .new]) { [weak self] view, _ in
                 MainActor.assumeIsolated { self?.pageTitle = view.title ?? "" }
@@ -365,13 +386,46 @@ final class YouTubePlayer: NSObject {
         webView?.load(URLRequest(url: YouTubeLinks.home))
     }
 
-    func go(_ place: YouTubeLinks.Place) {
-        webView?.load(URLRequest(url: place.url))
+    func go(_ place: YouTubeLinks.Place) { move(to: place.url) }
+
+    /// Within the page when YouTube is showing (youtube-player.js `go`), else a load.
+    private func move(to url: URL) {
+        guard let webView else { return }
+        guard YouTubeLinks.isYouTube(webView.url) else { webView.load(URLRequest(url: url)); return }
+        Task {
+            let went = try? await webView.callAsyncJavaScript("return window.__limaYT?.go ? window.__limaYT.go(path) : null",
+                                                              arguments: ["path": url.absoluteString], in: nil, contentWorld: .page)
+            if !(went is String) { webView.load(URLRequest(url: url)) }
+        }
+    }
+
+    /// YouTube's tab tapped again: to the top of the page, and from there Home.
+    func toTop() {
+        guard let scroll = webView?.scrollView else { return }
+        let top = -scroll.adjustedContentInset.top
+        if scroll.contentOffset.y > top + 8 {
+            scroll.setContentOffset(CGPoint(x: 0, y: top), animated: true)
+        } else if YouTubeLinks.Place.of(url) != .home {
+            go(.home)
+        }
+    }
+
+    /// The video you left, to go back to from elsewhere in YouTube.
+    var leftVideo: LastPlayed? {
+        guard let last = LastPlayed.read(), last.video.id != YouTubeLinks.videoID(url) else { return nil }
+        return last
+    }
+
+    func resume(_ last: LastPlayed) {
+        guard let link = last.link, let webView else { return }
+        activateAudio()
+        playOnLoad = true
+        webView.load(URLRequest(url: link))
     }
 
     func search(_ text: String) {
         guard let url = YouTubeLinks.search(text) else { return }
-        webView?.load(URLRequest(url: url))
+        move(to: url)
     }
 
     func goBack() { webView?.goBack() }

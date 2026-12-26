@@ -6,8 +6,8 @@ final class StartPageFlowTests: XCTestCase {
     func testTheChosenPageOpensOnAColdLaunchAndALinkWinsOverIt() throws {
         let app = XCUIApplication()
         app.launch()
-        app.tabBars.buttons["Pages"].tap()
-        app.navigationBars.buttons["Settings"].tap()
+        XCTAssertFalse(app.tabBars.buttons["Pages"].exists, "pages are in Search")
+        app.openSettings()
         let picker = app.buttons["settings-start-page"].firstMatch
         XCTAssertTrue(picker.waitForExistence(timeout: 5))
         picker.tap()
@@ -27,12 +27,10 @@ final class StartPageFlowTests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Notebook"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Quick note from the widget"].waitForExistence(timeout: 5), "The quick note wasn't kept")
 
-        // Open in Lima's link: Pages.
-        app.open(URL(string: "lima://open/pages")!)
-        XCTAssertTrue(app.navigationBars["Pages"].waitForExistence(timeout: 5))
+        // Open in Lima's link: the page list, in Search.
+        app.openSettings()
 
         // Back to Search, as before.
-        app.navigationBars.buttons["Settings"].tap()
         app.buttons["settings-start-page"].firstMatch.tap()
         app.buttons["Search"].firstMatch.tap()
     }

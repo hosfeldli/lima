@@ -60,6 +60,8 @@ final class NotebookFlowTests: XCTestCase {
     /// A quick note from the Notebook's + and from a long press on its tab, with Undo.
     @MainActor
     func testQuickNoteFromThePlusAndTheTabsLongPress() throws {
+        // Its own words, so a note an earlier run left never counts.
+        let note = "Call the plumber \(Int.random(in: 100...999))"
         let app = XCUIApplication()
         app.launch()
         app.tabBars.buttons["Notebook"].tap()
@@ -67,16 +69,16 @@ final class NotebookFlowTests: XCTestCase {
         let text = app.textViews["quick-note-text"]
         XCTAssertTrue(text.waitForExistence(timeout: 5))
         text.tap()  // On a real iPhone the sheet may not have the keyboard yet.
-        text.typeText("Call the plumber")
+        text.typeText(note)
         shot(app, "q1-sheet")
         app.buttons["quick-note-save"].tap()
         let undo = app.buttons["toast-undo"]
         XCTAssertTrue(undo.waitForExistence(timeout: 5), "No toast with Undo")
-        XCTAssertTrue(app.staticTexts["Call the plumber"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts[note].waitForExistence(timeout: 5))
         shot(app, "q2-saved")
         undo.tap()
         let gone = NSPredicate(format: "exists == false")
-        expectation(for: gone, evaluatedWith: app.staticTexts["Call the plumber"])
+        expectation(for: gone, evaluatedWith: app.staticTexts[note])
         waitForExpectations(timeout: 5)
 
         app.tabBars.buttons["Search"].tap()

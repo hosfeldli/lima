@@ -27,6 +27,17 @@ struct YouTubeBar: View {
                 if !finding { name }
             }
             .barField()
+            .overlay(alignment: .bottom) { BarProgress(value: player.progress, loading: player.isLoading && !finding) }
+            // Up for the list, as in Search; along the bar to go back.
+            .highPriorityGesture(DragGesture(minimumDistance: 14).onEnded { drag in
+                let up = -drag.translation.height, along = drag.translation.width
+                if up > 20, up > abs(along) {
+                    withAnimation(Motion.settle(reduceMotion)) { finding = true }
+                } else if along > 50, along > abs(up) * 1.4, player.canGoBack {
+                    player.goBack()
+                }
+            }, including: finding ? .subviews : .all)
+            .sensoryFeedback(.selection, trigger: finding)
             if finding {
                 Button("Cancel", action: leave).padding(.horizontal, 6).frame(minHeight: 44)
             } else {
@@ -116,26 +127,48 @@ struct YouTubeBar: View {
     }
 }
 
-/// Everywhere in YouTube, in one list above the bar; with words typed, their search.
+/// Everywhere in YouTube, in one list above the bar, with the video you left first; with
+/// words typed, their search and what YouTube suggests.
 struct YouTubePanel: View {
     let player: YouTubePlayer
     let query: String
     var leave: () -> Void
+    @State private var suggestions: [String] = []
+    @State private var left: YouTubePlayer.LastPlayed?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             if query.isEmpty {
+                if let left {
+                    row("Back to \(left.video.title)", "play.fill", here: false) { player.resume(left); leave() }
+                        .accessibilityIdentifier("youtube-resume")
+                    Theme.line.frame(height: 0.5).padding(.horizontal, 10).padding(.vertical, 4)
+                }
                 ForEach(YouTubeLinks.Place.allCases) { place in
                     row(place.title, place.symbol, here: YouTubeLinks.Place.of(player.url) == place) { player.go(place); leave() }
                         .accessibilityIdentifier("youtube-\(place.rawValue)")
                 }
             } else {
                 row("Search YouTube for “\(query)”", "magnifyingglass", here: false) { player.search(query); leave() }
+                ForEach(suggestions, id: \.self) { words in
+                    row(words, "arrow.up.right", here: false) { player.search(words); leave() }
+                        .accessibilityIdentifier("youtube-suggestion")
+                }
             }
         }
         .padding(10)
         .frame(maxWidth: .infinity)
         .panelShape()
+        .onAppear { left = player.leftVideo }
+        .task(id: query) {
+            guard !query.isEmpty else { suggestions = []; return }
+            // A moment, so a fast typist asks once.
+            try? await Task.sleep(for: .milliseconds(140))
+            guard !Task.isCancelled else { return }
+            let found = await YouTubeSuggestions.fetch(query)
+            if !Task.isCancelled { suggestions = found }
+        }
+        .simultaneousGesture(DragGesture(minimumDistance: 20).onEnded { if $0.translation.height > 50 { leave() } })
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("youtube-panel")
         .accessibilityAction(.escape, leave)
@@ -153,7 +186,15 @@ struct YouTubePanel: View {
             .background(here ? Theme.selected : .clear, in: .rect(cornerRadius: Theme.Radius.control))
             .contentShape(.rect)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressedRow())
         .accessibilityAddTraits(here ? .isSelected : [])
+    }
+}
+
+/// A row that answers the finger at once.
+private struct PressedRow: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .background(configuration.isPressed ? Theme.pressed : .clear, in: .rect(cornerRadius: Theme.Radius.control))
     }
 }

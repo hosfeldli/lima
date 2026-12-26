@@ -23,7 +23,7 @@ final class PhoneTabsFlowTests: XCTestCase {
         app.launch()
 
         // Pair with the Mac's code; the switch is on by default.
-        app.tabBars.buttons["Pages"].tap()
+        app.openPageList()
         app.buttons["Pair with Your Mac"].tap()
         let field = app.textFields["sync-code"]
         XCTAssertTrue(field.waitForExistence(timeout: 10))
@@ -36,6 +36,7 @@ final class PhoneTabsFlowTests: XCTestCase {
         shot(app, "1-paired")
 
         // Open the plan page in Search and browse.
+        app.closeSettings()
         app.tabBars.buttons["Search"].tap()
         let address = app.textFields["address"]
         XCTAssertTrue(address.waitForExistence(timeout: 10))
@@ -69,8 +70,8 @@ final class PhoneTabsFlowTests: XCTestCase {
         shot(app, "4-taken-by-mac")
 
         // Turned off: the Mac's iPhone container goes.
-        app.tabBars.buttons["Pages"].tap()
-        if !toggle.waitForExistence(timeout: 3) { app.buttons["Sync"].firstMatch.tap() }
+        app.openSettings()
+        app.buttons["settings-sync"].firstMatch.tap()
         XCTAssertTrue(toggle.waitForExistence(timeout: 10))
         // Below the Notebook and Cookbook switches: scrolled into view first.
         for _ in 0..<4 where !toggle.isHittable { app.swipeUp(velocity: .slow) }

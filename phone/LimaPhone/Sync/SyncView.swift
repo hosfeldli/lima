@@ -1,6 +1,6 @@
 import SwiftUI
 
-enum SettingsRoute: Hashable { case settings, sync }
+enum SettingsRoute: Hashable { case sync }
 
 /// Pair with your Mac by the code in Lima's Sync window, or turn sync off.
 struct SyncView: View {
@@ -69,6 +69,7 @@ struct SyncView: View {
                                 .foregroundStyle(.secondary)
                                 .buttonStyle(.plain)
                                 .padding(.trailing, 12)
+                                .accessibilityIdentifier("sync-code-clear")
                         }
                     }
                 if let failure {

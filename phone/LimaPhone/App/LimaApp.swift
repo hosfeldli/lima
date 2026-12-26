@@ -84,8 +84,8 @@ struct RootView: View {
     @State private var browser = Browser.shared
 
     var body: some View {
-        TabView(selection: $router.page) {
-            ForEach(Section.allCases) { item in
+        TabView(selection: Binding(get: { router.page }, set: { router.tapped($0) })) {
+            ForEach(Section.tabs) { item in
                 Tab(item.title, systemImage: item.symbol, value: item) {
                     // The toast, and the mini player above the tab bar (AppChrome.swift).
                     screen(for: item).sectionChrome(item) { router.page = .youtube }
@@ -102,7 +102,7 @@ struct RootView: View {
             if let url = activity.webpageURL { router.openWeb(url) }
         }
         .sheet(item: $router.quickNote) { _ in QuickNoteSheet() }
-        .sheet(isPresented: $router.showingSettings) { SettingsSheet() }
+        .sheet(isPresented: $router.showingSettings, onDismiss: { router.settingsPath = [] }) { SettingsSheet() }
         // Quick note from anywhere: the Notebook's +, a long press on its tab, a link.
         .background { TabLongPress(title: Section.notebook.title) { router.newQuickNote() } }
         // A private page in front: the whole app is dark (every tab, sheet and menu),
@@ -128,11 +128,10 @@ struct RootView: View {
     @ViewBuilder
     private func screen(for item: Section) -> some View {
         switch item {
-        case .search: BrowseView()
+        case .search, .pages: BrowseView()
         case .youtube: YouTubeView()
         case .notebook: NotebookView()
         case .cookbook: CookbookView()
-        case .pages: PagesView()
         }
     }
 }

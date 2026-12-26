@@ -34,4 +34,22 @@ struct YouTubeBarTests {
         #expect(YouTubeFeature.scripts.contains("youtube-look"))
         for name in YouTubeFeature.scripts { #expect(Bundle.main.url(forResource: name, withExtension: "js") != nil) }
     }
+
+    @Test func suggestionsAreReadAndNeverRepeatWhatYouTyped() throws {
+        let answer = Data(#"["blender op",["Blender Op","blender open movie","blender opacity"],[],{}]"#.utf8)
+        #expect(YouTubeSuggestions.read(answer, typed: "blender op") == ["blender open movie", "blender opacity"])
+        #expect(YouTubeSuggestions.read(Data("<html>".utf8), typed: "x").isEmpty)
+        #expect(YouTubeLinks.query("q", in: YouTubeSuggestions.url(for: "C++ & cats")) == "C++ & cats")
+        #expect(YouTubeSuggestions.url(for: " ") == nil)
+    }
+
+    @MainActor @Test func theOpenTabTappedAgainStaysAndSaysSo() {
+        let router = AppRouter(file: FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).json"))
+        router.tapped(.youtube)
+        #expect(router.page == .youtube && router.tapsAgain == 0)
+        router.tapped(.youtube)
+        #expect(router.page == .youtube && router.tapsAgain == 1)
+        router.open(.page(.pages))
+        #expect(router.page == .search && router.showingPages)
+    }
 }

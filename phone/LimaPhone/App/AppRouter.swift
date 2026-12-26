@@ -19,7 +19,7 @@ struct AppSettings: Codable, Equatable, Sendable {
     }
 
     enum StartPage: String, Codable, CaseIterable, Identifiable, Sendable {
-        case search, youtube, notebook, cookbook, pages, lastUsed
+        case search, youtube, notebook, cookbook, lastUsed
         var id: String { rawValue }
 
         var title: String {
@@ -100,7 +100,7 @@ struct AppSettings: Codable, Equatable, Sendable {
     func launchPage(link: LimaLink? = nil) -> LimaPage {
         if let link { return link.page }
         switch startPage {
-        case .lastUsed: return lastPage ?? .search
+        case .lastUsed: return lastPage?.tab ?? .search
         default: return LimaPage(rawValue: startPage.rawValue) ?? .search
         }
     }
@@ -138,8 +138,14 @@ final class AppRouter {
     var note: String?
     var recipe: String?
     var quickNote: QuickNote?
-    /// Settings as a sheet over the page you're on (Search's page menu); Pages' gear pushes it.
+    /// Settings as a sheet over the page you're on.
     var showingSettings = false
+    /// What Settings opens on: Sync, from Pair with Your Mac.
+    @ObservationIgnored var settingsPath: [SettingsRoute] = []
+    /// Search opens its list of pages (`lima://open/pages`), then clears it.
+    var showingPages = false
+    /// The tab you're on was tapped again.
+    private(set) var tapsAgain = 0
     @ObservationIgnored private let file: URL
 
     init(file: URL) {
@@ -147,6 +153,18 @@ final class AppRouter {
         let settings = AppSettings.load(from: file)
         self.settings = settings
         self.page = settings.launchPage()
+    }
+
+    /// A tap in the tab bar. On the tab you're on it does that screen's own thing: Search
+    /// is ready to type, YouTube goes to its top, then Home.
+    func tapped(_ tab: LimaPage) {
+        if tab == page { tapsAgain += 1 } else { page = tab }
+    }
+
+    /// Settings, straight at Sync.
+    func pair() {
+        settingsPath = [.sync]
+        showingSettings = true
     }
 
     var startPage: AppSettings.StartPage {
@@ -196,7 +214,7 @@ final class AppRouter {
     func open(_ link: LimaLink) {
         page = link.page
         switch link {
-        case .page: break
+        case .page(let page): showingPages = page == .pages
         case .note(let id): note = id
         case .recipe(let id): recipe = id
         case .newNote: newQuickNote()

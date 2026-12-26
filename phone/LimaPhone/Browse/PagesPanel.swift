@@ -157,6 +157,7 @@ struct PagesPanel: View {
         return VStack(spacing: 6) {
             ForEach(macs, id: \.first?.device) { macCard($0) }
             if !macs.isEmpty { Theme.line.frame(height: 0.5).padding(.horizontal, 10) }
+            if !PhoneSync.shared.paired { pairRow }
             if !older.isEmpty { olderPages(older) }
             if !browser.selected.isPrivate { privatePages(hidden) }
             ForEach(groups) { group in card(group.tabs) }
@@ -222,6 +223,19 @@ struct PagesPanel: View {
     }
 
     // MARK: Your Macs' tabs
+
+    private var pairRow: some View {
+        Button { AppRouter.shared.pair() } label: {
+            Label("Pair with Your Mac", systemImage: "laptopcomputer")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .padding(.horizontal, 10)
+                .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint("Its tabs show here, and this iPhone's pages there")
+    }
 
     private static let macRows = 3
 
@@ -319,13 +333,17 @@ struct PagesPanel: View {
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("browse")) } action: { slide.rows[.newPage] = $0 }
             Button("New Private Page", systemImage: "hand.raised", action: newPrivatePage)
                 .labelStyle(.iconOnly)
-                .frame(width: 48, height: 44)
+                .frame(width: 44, height: 44)
                 .accessibilityIdentifier("panel-new-private")
             Button("Recently Closed", systemImage: "clock.arrow.circlepath") { showingClosed = true }
                 .labelStyle(.iconOnly)
-                .frame(width: 48, height: 44)
-                .disabled(browser.closed.isEmpty)
+                .frame(width: 44, height: 44)
+                .disabled(browser.closed.isEmpty && PutAwayPages.shared.pages.isEmpty)
                 .accessibilityIdentifier("recently-closed")
+            Button("Settings", systemImage: "gearshape") { AppRouter.shared.showingSettings = true }
+                .labelStyle(.iconOnly)
+                .frame(width: 44, height: 44)
+                .accessibilityIdentifier("panel-settings")
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 6)
@@ -450,15 +468,25 @@ private struct PageLine: View {
     }
 }
 
-/// Pages you closed, newest first.
+/// Pages you closed, newest first, and the way to those Clean Up put away.
 private struct ClosedPagesSheet: View {
     let browser: Browser
     var open: (ClosedPage) -> Void
+    @State private var putAway = PutAwayPages.shared
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         NavigationStack {
-            LimaList { ForEach(browser.closed) { page in
+            LimaList {
+                if !putAway.pages.isEmpty {
+                    SwiftUI.Section {
+                        NavigationLink { PutAwayList() } label: {
+                            LabeledContent { Text(putAway.pages.count, format: .number) } label: { Label("Put Away", systemImage: "tray.full") }
+                        }
+                        .accessibilityIdentifier("put-away")
+                    }
+                }
+                ForEach(browser.closed) { page in
                 Button {
                     dismiss()
                     open(page)
@@ -469,8 +497,9 @@ private struct ClosedPagesSheet: View {
                     }
                     .lineLimit(1)
                 }
-            } }
-            .overlay { if browser.closed.isEmpty { ContentUnavailableView("Nothing Closed", systemImage: "clock.arrow.circlepath") } }
+                }
+            }
+            .overlay { if browser.closed.isEmpty, putAway.pages.isEmpty { ContentUnavailableView("Nothing Closed", systemImage: "clock.arrow.circlepath") } }
             .navigationTitle("Recently Closed")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

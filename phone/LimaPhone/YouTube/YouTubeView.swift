@@ -48,6 +48,10 @@ struct YouTubeView: View {
         .sheet(isPresented: $showingQueue) { PlayNextSheet() }
         .animation(Motion.quick(reduceMotion), value: player.queue.isEmpty)
         .animation(Motion.quick(reduceMotion), value: player.note)
+        .onChange(of: AppRouter.shared.tapsAgain) {
+            guard AppRouter.shared.page == .youtube else { return }
+            if finding { leave() } else { player.toTop() }
+        }
         .task { await player.start() }
         // Leaving the tab takes the page out of its window; it's kept in one so it plays on.
         .onDisappear {

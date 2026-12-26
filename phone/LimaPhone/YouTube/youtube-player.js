@@ -255,6 +255,25 @@
       location.assign(`/watch?v=${id}`);
       return "load";
     },
+    // Lima's bar: to another part of YouTube inside the page, as YouTube's own tabs
+    // go there, so nothing loads again. If YouTube doesn't follow, an ordinary load.
+    go(path) {
+      const to = new URL(path, location.href);
+      const shown = () => (document.querySelector(".page-container")?.innerText || "").slice(0, 600);
+      const before = shown();
+      if (to.pathname + to.search === location.pathname + location.search || !document.querySelector("ytm-app")) {
+        location.assign(to.href);
+        return "load";
+      }
+      history.pushState(null, "", to.href);
+      window.dispatchEvent(new PopStateEvent("popstate", { state: null }));
+      window.scrollTo(0, 0);
+      setTimeout(() => {
+        // Gone somewhere else meanwhile: leave it.
+        if (shown() === before && location.pathname === to.pathname) location.replace(to.href);
+      }, 3000);
+      return "page";
+    },
     upNext: () => upNext(),
     // CarPlay's Now Playing buttons: the speed (through YouTube's player, which keeps
     // it), and playing this video again and again until another one starts.
