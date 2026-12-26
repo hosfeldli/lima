@@ -19,6 +19,9 @@ struct NoteEditorView: View {
     @State private var saveTask: Task<Void, Never>?
     @State private var confirmDelete = false
     @State private var lastSaved = ""
+    @State private var controller = NoteTextController()
+    @State private var dictation = Dictation()
+    @State private var assist = NoteAssist()
 
     private var note: Note? { store.note(id) }
     private var locked: Bool { note?.isLocked == true }
@@ -32,8 +35,11 @@ struct NoteEditorView: View {
                 ContentUnavailableView("A canvas", systemImage: "rectangle.on.rectangle",
                                        description: Text("Canvases open on your Mac. The phone shows their title only."))
             } else if showingText {
-                MarkdownTextView(text: $text, focusOnAppear: isNew)
-                    .ignoresSafeArea(.container, edges: .bottom)
+                MarkdownTextView(text: $text, focusOnAppear: isNew, controller: controller)
+                    .ignoresSafeArea(.container, edges: hasBar ? [] : .bottom)
+                    .safeAreaInset(edge: .bottom, spacing: 0) {
+                        bottomBar.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { LimaToast.shared.lift = $0 }
+                    }
                     .transition(.opacity)
             } else {
                 lockedCover
@@ -53,7 +59,8 @@ struct NoteEditorView: View {
             loaded = true
             text = note.markdown
             lastSaved = note.markdown
-            if note.isLocked { unlock() }
+            if note.isLocked { unlock() } else { assist.refresh(text, delay: .zero) }
+            controller.onDictate = { startDictation() }
             store.flushers[id] = {
                 saveTask?.cancel()
                 save(text)
@@ -68,6 +75,7 @@ struct NoteEditorView: View {
         }
         .onChange(of: text) { _, value in
             guard loaded else { return }
+            if showingText { assist.refresh(value) }
             saveTask?.cancel()
             saveTask = Task {
                 try? await Task.sleep(for: .milliseconds(400))
@@ -75,6 +83,8 @@ struct NoteEditorView: View {
             }
         }
         .onDisappear {
+            LimaToast.shared.lift = 0
+            dictation.cancel()
             saveTask?.cancel()
             save(text)
             store.flushers[id] = nil
@@ -86,12 +96,18 @@ struct NoteEditorView: View {
                 save(text)
             }
             // A locked note doesn't stay open behind the app switcher.
-            if phase == .background { close() }
+            if phase == .background {
+                dictation.cancel()
+                close()
+            }
         }
         .confirmationDialog("Delete this note?", isPresented: $confirmDelete, titleVisibility: .visible) {
             Button("Delete Note", role: .destructive) {
                 saveTask?.cancel()
-                store.trash(id)
+                save(text)
+                if let before = store.trash(id) {
+                    LimaToast.shared.show("Moved to Recently Deleted") { store.restore(before) }
+                }
                 dismiss()
             }
         } message: { Text("It moves to Recently Deleted.") }
@@ -144,6 +160,10 @@ struct NoteEditorView: View {
                             }
                         }
                     }
+                    if showingText, note.kind == .classic {
+                        Button("Dictate", systemImage: "mic") { startDictation() }
+                        Button("Find in Note", systemImage: "magnifyingglass") { controller.find() }
+                    }
                     if showingText {
                         ShareLink(item: text, preview: SharePreview(note.title)) { Label("Share", systemImage: "square.and.arrow.up") }
                     }
@@ -155,6 +175,54 @@ struct NoteEditorView: View {
             }
             .accessibilityLabel("More")
         }
+    }
+
+    private var hasBar: Bool { dictation.state != .idle || !assist.suggestions.isEmpty }
+
+    @ViewBuilder
+    private var bottomBar: some View {
+        if dictation.state != .idle {
+            DictationPanel(dictation: dictation)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+        } else {
+            SuggestionsBar(assist: assist) { suggestion in
+                assist.accept(suggestion, in: text, apply: { controller.change(to: $0) }, current: { text })
+            }
+        }
+    }
+
+    // MARK: Dictation
+
+    private func startDictation() {
+        guard showingText, note?.kind == .classic, !dictation.isActive else { return }
+        dictation.start { raw in insertDictation(raw) }
+    }
+
+    /// The cleaned words go in at the cursor (or on a new line at the end when
+    /// you weren't typing), and Undo on the toast brings back what you said.
+    private func insertDictation(_ raw: String) {
+        let length = (text as NSString).length
+        var at = controller.isEditing ? controller.selection : NSRange(location: length, length: 0)
+        var lead = ""
+        if !controller.isEditing, length > 0, !text.hasSuffix("\n") { lead = "\n" }
+        if at.location > length { at = NSRange(location: length, length: 0) }
+        let starts = lead.isEmpty ? NoteEditing.startsSentence(in: text, at: at.location) : true
+        DictationInsert.finish(raw, startsSentence: starts, insert: { cleaned in
+            let spaced = lead + (lead.isEmpty ? NoteEditing.spaced(cleaned, in: text, replacing: at) : cleaned)
+            return controller.replace(at, with: spaced) ?? {
+                // No text view (it's going): straight into the text.
+                text = (text as NSString).replacingCharacters(in: at, with: spaced)
+                return NSRange(location: at.location, length: (spaced as NSString).length)
+            }()
+        }, restore: { range, cleaned, raw in
+            let source = text as NSString
+            guard NSMaxRange(range) <= source.length else { return }
+            let current = source.substring(with: range)
+            let core = current.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard core == cleaned.trimmingCharacters(in: .whitespacesAndNewlines), let inner = current.range(of: core) else { return }
+            let restored = current.replacingCharacters(in: inner, with: raw)
+            controller.replace(range, with: restored)
+        })
     }
 
     private func save(_ value: String) {
@@ -192,6 +260,7 @@ struct NoteEditorView: View {
     /// Drops a locked note's text from memory.
     private func close() {
         guard locked, opened != nil else { return }
+        assist.refreshNow("")
         opened = nil
         lastSaved = ""
         text = ""

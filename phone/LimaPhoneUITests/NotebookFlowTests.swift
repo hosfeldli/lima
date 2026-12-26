@@ -86,6 +86,103 @@ final class NotebookFlowTests: XCTestCase {
         app.buttons["Cancel"].tap()
     }
 
+    /// Dictation through the app's seam (`LIMA_DICTATION_SCRIPT` plays a transcript,
+    /// as the Simulator has no voice), cleaned into the note with Undo; then the
+    /// task it suggests added, its box ticked by a tap, and the alarm it suggests set.
+    @MainActor
+    func testDictateIntoANoteThenAddTheSuggestedTaskAndAlarm() throws {
+        let app = XCUIApplication()
+        // A new sink each run: a suggestion used once doesn't come back for the same words.
+        let sink = String((0..<6).map { _ in "abcdefghijklmnopqrstuvwxyz".randomElement()! })
+        app.launchEnvironment["LIMA_DICTATION_SCRIPT"] = "um remind me to call the the plumber about the \(sink) sink at 5, no, 6 pm"
+        app.launch()
+        app.tabBars.buttons["Notebook"].tap()
+        app.buttons["New Note"].firstMatch.tap()
+        let editor = app.textViews["note-text"]
+        XCTAssertTrue(editor.waitForExistence(timeout: 5))
+        editor.tap()
+        editor.typeText("Plumbing\n")
+
+        let dictate = app.buttons["editor-dictate"]
+        XCTAssertTrue(dictate.waitForExistence(timeout: 10), "No Dictate button above the keyboard")
+        dictate.tap()
+        let live = app.staticTexts["dictation-live"]
+        XCTAssertTrue(live.waitForExistence(timeout: 5), "No live text while dictating")
+        let heard = NSPredicate(format: "label CONTAINS 'plumber'")
+        expectation(for: heard, evaluatedWith: live)
+        waitForExpectations(timeout: 10)
+        shot(app, "d1-listening")
+        app.buttons["dictation-done"].tap()
+
+        XCTAssertTrue(app.staticTexts["Dictation cleaned up"].waitForExistence(timeout: 5), "No toast after dictation")
+        XCTAssertTrue(app.buttons["toast-undo"].exists, "The cleaned-up toast has no Undo")
+        let cleaned = editor.value as? String ?? ""
+        XCTAssertTrue(cleaned.contains("Remind me to call the plumber about the \(sink) sink at 6 pm"), "Dictation went in as: \(cleaned)")
+        shot(app, "d2-cleaned")
+
+        // A task: the sentence becomes a checklist line.
+        let addTask = app.buttons["suggestion-task"]
+        XCTAssertTrue(addTask.waitForExistence(timeout: 5), "No task suggested")
+        XCTAssertTrue(app.staticTexts["Add as task"].exists)
+        shot(app, "d3-suggestions")
+        addTask.tap()
+        let tasked = NSPredicate(format: "value CONTAINS %@", "- [ ] Call the plumber about the \(sink) sink")
+        expectation(for: tasked, evaluatedWith: editor)
+        waitForExpectations(timeout: 5)
+        XCTAssertTrue(app.staticTexts["Added as a task"].waitForExistence(timeout: 5))
+
+        // Tapping the box ticks it (the line under the title).
+        app.buttons["Hide Keyboard"].firstMatch.tap()
+        sleep(1)
+        let lineHeight = 22.0
+        let titleHeight = 40.0
+        editor.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 28, dy: 12 + titleHeight + lineHeight / 2 + 4)).tap()
+        let ticked = NSPredicate(format: "value CONTAINS %@", "- [x] Call the plumber about the \(sink) sink")
+        expectation(for: ticked, evaluatedWith: editor)
+        waitForExpectations(timeout: 5)
+        shot(app, "d4-ticked")
+
+        // The alarm: AlarmKit asks once; a notification stands in if it's not allowed.
+        let setAlarm = app.buttons["suggestion-alarm"]
+        if setAlarm.waitForExistence(timeout: 3) {
+            setAlarm.tap()
+            // The permission prompt, from the system or in the app, the first time.
+            sleep(2)
+            shot(app, "d5a-asking")
+            let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+            for alerts in [springboard.alerts, app.alerts] where alerts.firstMatch.exists {
+                let allow = alerts.firstMatch.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Allow'")).firstMatch
+                if allow.exists { allow.tap() } else { alerts.firstMatch.buttons.element(boundBy: alerts.firstMatch.buttons.count - 1).tap() }
+                sleep(2)
+            }
+            let set = NSPredicate(format: "label BEGINSWITH 'Alarm set for' OR label BEGINSWITH 'Reminder set for'")
+            expectation(for: set, evaluatedWith: app.staticTexts.matching(set).firstMatch)
+            waitForExpectations(timeout: 10)
+            shot(app, "d5-alarm")
+            app.buttons["toast-undo"].tap()
+        } else {
+            XCTFail("No alarm suggested for 6 pm")
+        }
+        // Leave nothing behind for the other flows.
+        app.navigationBars.buttons["More"].tap()
+        app.buttons["Delete Note"].tap()
+        app.buttons["Delete Note"].firstMatch.tap()
+
+        // The quick note dictates too.
+        app.buttons["quick-note"].tap()
+        let quick = app.textViews["quick-note-text"]
+        XCTAssertTrue(quick.waitForExistence(timeout: 5))
+        app.buttons["quick-note-dictate"].tap()
+        XCTAssertTrue(app.buttons["dictation-done"].waitForExistence(timeout: 5))
+        sleep(2)
+        app.buttons["dictation-done"].tap()
+        let quickCleaned = NSPredicate(format: "value CONTAINS %@", "Remind me to call the plumber about the \(sink) sink at 6 pm")
+        expectation(for: quickCleaned, evaluatedWith: quick)
+        waitForExpectations(timeout: 5)
+        shot(app, "d6-quick-note")
+        app.buttons["Cancel"].tap()
+    }
+
     private func shot(_ app: XCUIApplication, _ name: String) {
         let png = XCUIScreen.main.screenshot().pngRepresentation
         let attachment = XCTAttachment(data: png, uniformTypeIdentifier: "public.png")

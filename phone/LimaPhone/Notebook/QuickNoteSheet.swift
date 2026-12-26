@@ -7,6 +7,8 @@ import SwiftUI
 struct QuickNoteSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var text = ""
+    @State private var dictation = Dictation()
+    @State private var assist = NoteAssist()
     @FocusState private var focused: Bool
 
     var body: some View {
@@ -26,6 +28,9 @@ struct QuickNoteSheet: View {
                             .allowsHitTesting(false)
                     }
                 }
+                .safeAreaInset(edge: .bottom, spacing: 0) {
+                    bottomBar.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { LimaToast.shared.lift = $0 }
+                }
                 .navigationTitle("Quick Note")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
@@ -33,14 +38,64 @@ struct QuickNoteSheet: View {
                     ToolbarItem(placement: .confirmationAction) {
                         Button("Save") { save() }
                             .fontWeight(.semibold)
-                            .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                            .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || dictation.isActive)
                             .accessibilityIdentifier("quick-note-save")
                     }
                 }
+                .onChange(of: text) { _, value in assist.refresh(value) }
         }
+        // The sheet covers the section's toast, so it shows its own.
+        .overlay(alignment: .bottom) { LimaToastView() }
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
         .onAppear { focused = true }
+        .onDisappear {
+            LimaToast.shared.lift = 0
+            dictation.cancel()
+        }
+    }
+
+    @ViewBuilder
+    private var bottomBar: some View {
+        if dictation.state != .idle {
+            DictationPanel(dictation: dictation)
+        } else {
+            VStack(spacing: 0) {
+                SuggestionsBar(assist: assist) { suggestion in
+                    assist.accept(suggestion, in: text, apply: { text = $0 }, current: { text })
+                }
+                HStack {
+                    Spacer()
+                    Button {
+                        dictation.start { raw in insertDictation(raw) }
+                    } label: {
+                        Label("Dictate", systemImage: "mic").font(.subheadline.weight(.semibold))
+                    }
+                    .buttonStyle(.bordered)
+                    .tint(Theme.accent)
+                    .accessibilityIdentifier("quick-note-dictate")
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
+            }
+        }
+    }
+
+    /// Dictation goes at the end of what's written.
+    private func insertDictation(_ raw: String) {
+        let at = NSRange(location: (text as NSString).length, length: 0)
+        DictationInsert.finish(raw, startsSentence: NoteEditing.startsSentence(in: text, at: at.location), insert: { cleaned in
+            let spaced = NoteEditing.spaced(cleaned, in: text, replacing: at)
+            text += spaced
+            return NSRange(location: at.location, length: (spaced as NSString).length)
+        }, restore: { range, cleaned, raw in
+            let source = text as NSString
+            guard NSMaxRange(range) <= source.length else { return }
+            let current = source.substring(with: range)
+            let core = current.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard core == cleaned.trimmingCharacters(in: .whitespacesAndNewlines), let inner = current.range(of: core) else { return }
+            text = source.replacingCharacters(in: range, with: current.replacingCharacters(in: inner, with: raw))
+        })
     }
 
     private func save() {

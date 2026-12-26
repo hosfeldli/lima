@@ -251,7 +251,8 @@ final class AlarmKitScheduler: AlarmScheduling {
     func cancel(_ id: UUID) throws { try manager.cancel(id: id) }
 
     func alarms() -> [UUID: AlarmPhase] {
-        let all = (try? manager.alarms) ?? []
+        // A note's alarm (NoteAlarms) isn't a timer's: left alone here.
+        let all = ((try? manager.alarms) ?? []).filter { !NoteAlarms.owns($0.id) }
         return Dictionary(all.compactMap { alarm -> (UUID, AlarmPhase)? in
             switch alarm.state {
             case .countdown, .scheduled: (alarm.id, .countdown)
