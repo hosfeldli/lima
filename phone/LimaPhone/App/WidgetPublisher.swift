@@ -16,7 +16,8 @@ final class WidgetPublisher {
 
     /// What the widgets may see: the newest notes' titles (none for a locked note)
     /// and the running and paused timers. Never a note's text.
-    static func snapshot(notes: [Note], timers: [CookTimers.Timer], saved: (String) -> Bool, now: Date) -> WidgetSnapshot {
+    static func snapshot(notes: [Note], timers: [CookTimers.Timer], saved: (String) -> Bool,
+                         alarm: (String) -> UUID? = { _ in nil }, now: Date) -> WidgetSnapshot {
         let newest = notes.filter { $0.trashedAt == nil }.sorted { $0.modifiedAt > $1.modifiedAt }.prefix(WidgetSnapshot.noteLimit)
         let items = newest.map { note in
             WidgetSnapshot.NoteItem(id: note.id, title: note.isLocked ? nil : String(note.title.prefix(120)),
@@ -28,7 +29,8 @@ final class WidgetPublisher {
             return WidgetSnapshot.TimerItem(
                 sid: timer.sid, recipe: timer.cookbook, saved: saved(timer.cookbook), label: timer.label, title: timer.title,
                 paused: status == .paused, endsAt: status == .running ? timer.endsAt.map { Date(timeIntervalSince1970: $0 / 1000) } : nil,
-                remaining: status == .paused ? (timer.remainingMs ?? 0) / 1000 : nil, duration: timer.durationMs / 1000)
+                remaining: status == .paused ? (timer.remainingMs ?? 0) / 1000 : nil, duration: timer.durationMs / 1000,
+                alarm: alarm(timer.sid))
         }
         return WidgetSnapshot(notes: Array(items), timers: live)
     }
@@ -47,7 +49,8 @@ final class WidgetPublisher {
     func write() {
         guard let url = WidgetSnapshot.url else { return }
         let snapshot = Self.snapshot(notes: NotebookStore.shared.list, timers: CookTimers.shared.visible,
-                                     saved: { CookbookStore.shared.record($0) != nil }, now: Date())
+                                     saved: { CookbookStore.shared.record($0) != nil },
+                                     alarm: { CookTimers.shared.alarms.alarm(for: $0) }, now: Date())
         let before = last ?? WidgetSnapshot.read(from: url)
         guard snapshot != before || last == nil else { return }
         guard let data = try? snapshot.data(), (try? LimaGroup.write(data, to: url)) != nil else { return }

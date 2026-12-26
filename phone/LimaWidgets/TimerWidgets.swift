@@ -21,6 +21,23 @@ struct TimersWidget: Widget {
 
 extension WidgetSnapshot.TimerItem {
     var link: URL { saved ? LimaLink.recipe(recipe).url : LimaLink.page(.cookbook).url }
+    var metadata: CookTimerMetadata { CookTimerMetadata(sid: sid, recipe: recipe, saved: saved, label: label, title: title) }
+}
+
+/// Stop on the widget: the timer ends everywhere, its alarm and Live Activity too.
+struct StopTimerButton: View {
+    let timer: WidgetSnapshot.TimerItem
+
+    var body: some View {
+        Button(intent: CookTimerIntent(.stop, timer.metadata, alarm: timer.alarm)) {
+            Image(systemName: "xmark").font(.caption.weight(.bold))
+                .frame(width: 26, height: 26)
+                .background(.quaternary, in: Circle())
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(.secondary)
+        .accessibilityLabel("Stop \(timer.label)")
+    }
 }
 
 /// A timer's time left: counting down while it runs, still while it's paused.
@@ -67,8 +84,12 @@ struct TimersView: View {
     private var small: some View {
         if let timer = timers.first {
             VStack(alignment: .leading, spacing: 2) {
-                Label(timer.paused ? "Paused" : "Timer", systemImage: timer.paused ? "pause.fill" : "timer")
-                    .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                HStack(alignment: .top) {
+                    Label(timer.paused ? "Paused" : "Timer", systemImage: timer.paused ? "pause.fill" : "timer")
+                        .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                    Spacer(minLength: 4)
+                    StopTimerButton(timer: timer)
+                }
                 Spacer()
                 TimeLeft(timer: timer).font(.system(size: 34, weight: .semibold, design: .rounded)).lineLimit(1).minimumScaleFactor(0.6)
                 Text(timer.label).font(.subheadline.weight(.medium)).lineLimit(1)
@@ -98,6 +119,7 @@ struct TimersView: View {
                             Spacer(minLength: 6)
                             if timer.paused { Image(systemName: "pause.fill").font(.caption).foregroundStyle(.secondary) }
                             TimeLeft(timer: timer).font(.title3.weight(.semibold)).frame(maxWidth: 90, alignment: .trailing)
+                            StopTimerButton(timer: timer)
                         }
                         .padding(.horizontal, 10)
                         .padding(.vertical, 5)
@@ -242,8 +264,10 @@ struct TimerActivityButtons: View {
                 switch state.mode {
                 case .countdown:
                     button("Pause", "pause.fill", CookTimerIntent(.pause, metadata, alarm: state.alarmID))
+                    button("Stop", "xmark", CookTimerIntent(.stop, metadata, alarm: state.alarmID))
                 case .paused:
                     button("Resume", "play.fill", CookTimerIntent(.resume, metadata, alarm: state.alarmID))
+                    button("Stop", "xmark", CookTimerIntent(.stop, metadata, alarm: state.alarmID))
                 default:
                     EmptyView()
                 }

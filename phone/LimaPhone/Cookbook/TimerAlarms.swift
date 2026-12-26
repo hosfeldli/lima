@@ -197,6 +197,9 @@ final class TimerAlarms {
 
     var hasAlarms: Bool { !records.isEmpty }
 
+    /// The alarm a timer rings with, if it has one now.
+    func alarm(for sid: String) -> UUID? { records[sid]?.id }
+
     private func save() {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]

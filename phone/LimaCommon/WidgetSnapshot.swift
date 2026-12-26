@@ -52,6 +52,8 @@ struct WidgetSnapshot: Codable, Equatable, Sendable {
         var remaining: Double?
         /// Its whole length, in seconds, for the progress ring.
         var duration: Double
+        /// Its alarm, so Stop on the widget ends the alarm too while the phone is locked.
+        var alarm: UUID? = nil
         var id: String { sid }
     }
 

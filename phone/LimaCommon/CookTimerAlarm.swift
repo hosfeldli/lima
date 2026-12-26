@@ -6,9 +6,10 @@ import WidgetKit
 import AlarmKit
 #endif
 
-/// What you can do to a recipe timer from its alarm or its Live Activity.
+/// What you can do to a recipe timer from its alarm, its Live Activity or the widget.
+/// Stop ends it whatever it's doing (running, paused or ringing), everywhere.
 enum TimerAction: String, Codable, Sendable {
-    case pause, resume, addFive, putAway
+    case pause, resume, addFive, putAway, stop
 }
 
 /// A timer's alarm, as AlarmKit carries it to the Live Activity (the widget
@@ -69,10 +70,10 @@ struct CookTimerIntent: LiveActivityIntent {
 
     init() {}
 
-    init(_ action: TimerAction, _ metadata: CookTimerMetadata, alarm: UUID) {
+    init(_ action: TimerAction, _ metadata: CookTimerMetadata, alarm: UUID?) {
         self.sid = metadata.sid
         self.action = action.rawValue
-        self.alarm = alarm.uuidString
+        self.alarm = alarm?.uuidString ?? ""
         self.recipe = metadata.recipe
         self.saved = metadata.saved
         self.label = metadata.label
@@ -142,6 +143,7 @@ enum TimerInbox {
                 let next = UUID()
                 _ = try? await manager.schedule(id: next, configuration: CookTimerAlarm.configuration(metadata, seconds: 300, alarm: next))
             case .putAway: break
+            case .stop: try? manager.cancel(id: alarm)
             }
         }
         #endif
@@ -174,7 +176,7 @@ extension WidgetSnapshot {
                 timer.endsAt = max(timer.endsAt ?? now, now).addingTimeInterval(300)
             }
             timer.duration += 300
-        case .putAway:
+        case .putAway, .stop:
             copy.timers.remove(at: at)
             return copy
         }

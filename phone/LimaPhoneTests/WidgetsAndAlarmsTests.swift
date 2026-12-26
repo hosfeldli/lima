@@ -252,6 +252,26 @@ struct TimerAlarmTests {
         #expect(timers.timer(recipe: "soup-1", step: 0, index: 0) == nil)
     }
 
+    @Test func stopEndsATimerWhateverItsDoingAndItsAlarmAndWidgetRowGo() async throws {
+        let fake = FakeAlarms()
+        let timers = try make(fake)
+        let running = timers.start(label: "Simmer", recipe: "soup-1", recipeTitle: "Soup", step: 0, index: 0, seconds: 120)
+        let paused = timers.start(label: "Rest", recipe: "soup-1", recipeTitle: "Soup", step: 1, index: 0, seconds: 300)
+        await timers.settled()
+        timers.pause(paused.sid)
+        await timers.settled()
+        #expect(fake.live.count == 2)
+        #expect(timers.alarms.alarm(for: paused.sid) != nil, "the widget gets the alarm, to stop it while locked")
+        timers.apply(.stop, to: paused.sid, at: Date(timeIntervalSinceNow: 1))
+        timers.apply(.stop, to: running.sid, at: Date(timeIntervalSinceNow: 1))
+        await timers.settled()
+        #expect(timers.visible.isEmpty)
+        #expect(fake.live.isEmpty, "their alarms and Live Activities end")
+        let now = Date()
+        let snapshot = WidgetPublisher.snapshot(notes: [], timers: [running], saved: { _ in true }, now: now)
+        #expect(snapshot.applying(.stop, to: running.sid, at: now).timers.isEmpty)
+    }
+
     @Test func anActionLeftWhileLockedIsDroppedIfTheTimerChangedSince() throws {
         let timers = try make(FakeAlarms())
         let timer = timers.start(label: "Simmer", recipe: "soup-1", recipeTitle: "Soup", step: 0, index: 0, seconds: 120)

@@ -194,6 +194,7 @@ final class CookTimers: NSObject {
         case .resume: resume(sid, at: at)
         case .addFive: addFive(sid, at: at)
         case .putAway: if timer.status(at: Date()) != .paused { reset(sid, at: at) }
+        case .stop: reset(sid, at: at)
         }
     }
 
