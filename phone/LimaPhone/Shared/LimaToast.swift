@@ -20,6 +20,9 @@ final class LimaToast {
     }
 
     private(set) var current: Item?
+    /// How far above the bottom a screen's own bar (the Notebook's suggestions
+    /// and dictation) needs the toast, so it doesn't cover it.
+    var lift: CGFloat = 0
     @ObservationIgnored private var timer: Task<Void, Never>?
 
     func show(_ text: String, detail: String? = nil, undo: (@MainActor () -> Void)? = nil) {
@@ -80,7 +83,7 @@ struct LimaToastView: View {
                 .background(.regularMaterial, in: .rect(cornerRadius: 18))
                 .shadow(color: .black.opacity(0.12), radius: 10, y: 3)
                 .padding(.horizontal, 14)
-                .padding(.bottom, 10)
+                .padding(.bottom, 10 + toast.lift)
                 .id(item.id)
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("toast")

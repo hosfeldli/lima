@@ -40,9 +40,14 @@
 			</array>
 		</dict>
 	</array>
-	<!-- Recipe timers ring as alarms on iOS 26 and later (TimerAlarms). -->
+	<!-- Recipe timers and the alarms you set from a note ring as alarms on iOS 26 and later (TimerAlarms, NoteAlarms). -->
 	<key>NSAlarmKitUsageDescription</key>
-	<string>Lima rings your recipe timers as alarms, even in silent mode.</string>
+	<string>Lima rings your recipe timers, and the alarms you set from your notes, as alarms, even in silent mode.</string>
+	<!-- Dictation in the Notebook, recognized on this iPhone only (Notebook/Dictation.swift). -->
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Lima listens while you dictate a note. Your voice stays on this iPhone.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Lima turns what you dictate into text on this iPhone. Nothing you say is sent anywhere.</string>
 	<key>NSSupportsLiveActivities</key>
 	<true/>
 </dict>

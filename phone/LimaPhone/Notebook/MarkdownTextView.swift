@@ -1,17 +1,56 @@
 import SwiftUI
 import UIKit
 
+/// What the note's view (NoteEditorView) asks of its text view: edits that go
+/// into the text view's own undo, dictation at the cursor, Find.
+@MainActor
+final class NoteTextController {
+    fileprivate weak var view: UITextView?
+    /// The bar's microphone.
+    var onDictate: (() -> Void)?
+
+    var selection: NSRange { view?.selectedRange ?? NSRange(location: 0, length: 0) }
+    var isEditing: Bool { view?.isFirstResponder == true }
+
+    /// Replaces `range` with `string` as one undoable edit; returns the new text's range.
+    @discardableResult
+    func replace(_ range: NSRange, with string: String, select: Bool = false) -> NSRange? {
+        guard let view, let start = view.position(from: view.beginningOfDocument, offset: range.location),
+              let end = view.position(from: start, offset: range.length),
+              let textRange = view.textRange(from: start, to: end) else { return nil }
+        view.replace(textRange, withText: string)
+        (view.delegate as? MarkdownTextView.Coordinator)?.caughtUp(view)
+        let inserted = NSRange(location: range.location, length: (string as NSString).length)
+        view.selectedRange = select ? inserted : NSRange(location: NSMaxRange(inserted), length: 0)
+        view.scrollRangeToVisible(view.selectedRange)
+        return inserted
+    }
+
+    /// Makes the text `new` with the smallest undoable edit.
+    func change(to new: String) {
+        guard let view else { return }
+        let edit = NoteEditing.difference(from: view.text, to: new)
+        replace(edit.range, with: edit.replacement)
+    }
+
+    func find() {
+        view?.findInteraction?.presentFindNavigator(showingReplace: false)
+    }
+}
+
 /// The note editor's text: Lima's note format as you type it, with headings,
 /// lists, checklists, quotes, code and emphasis styled in place. The text is the
-/// note's Markdown exactly, so what's stored is what you wrote.
+/// note's Markdown exactly, so what's stored is what you wrote. Tapping a
+/// checklist item's box ticks it; Return continues a list.
 struct MarkdownTextView: UIViewRepresentable {
     @Binding var text: String
     var focusOnAppear = false
+    var controller: NoteTextController?
 
     func makeCoordinator() -> Coordinator { Coordinator(text: $text) }
 
     func makeUIView(context: Context) -> UITextView {
-        let view = UITextView()
+        let view = NoteTextView()
         view.delegate = context.coordinator
         view.font = MarkdownStyle.body
         view.textColor = .label
@@ -24,10 +63,23 @@ struct MarkdownTextView: UIViewRepresentable {
         view.smartQuotesType = .default
         view.autocapitalizationType = .sentences
         view.dataDetectorTypes = []
-        view.inputAccessoryView = context.coordinator.accessory(for: view)
+        view.isFindInteractionEnabled = true
+        view.accessibilityIdentifier = "note-text"
+        // Long notes: lay out only what's on screen.
+        view.layoutManager.allowsNonContiguousLayout = true
         view.text = text
         MarkdownStyle.apply(to: view)
         context.coordinator.view = view
+        context.coordinator.controller = controller
+        controller?.view = view
+        view.inputAccessoryView = context.coordinator.accessory(for: view)
+        context.coordinator.placeholder(in: view)
+
+        let tap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.tapped(_:)))
+        tap.delegate = context.coordinator
+        view.boxTap = tap
+        view.addGestureRecognizer(tap)
+
         if focusOnAppear {
             DispatchQueue.main.async { view.becomeFirstResponder() }
         }
@@ -35,85 +87,216 @@ struct MarkdownTextView: UIViewRepresentable {
     }
 
     func updateUIView(_ view: UITextView, context: Context) {
+        context.coordinator.controller = controller
+        controller?.view = view
         if view.text != text {
+            // Another device's edit merged in: keep the cursor where it was if it can stay.
+            let selection = view.selectedRange
             view.text = text
             MarkdownStyle.apply(to: view)
+            let length = (text as NSString).length
+            view.selectedRange = NSRange(location: min(selection.location, length), length: 0)
+            context.coordinator.updatePlaceholder()
         }
     }
 
-    final class Coordinator: NSObject, UITextViewDelegate {
+    final class Coordinator: NSObject, UITextViewDelegate, UIGestureRecognizerDelegate {
         var text: Binding<String>
         weak var view: UITextView?
+        weak var controller: NoteTextController?
+        private weak var placeholderLabel: UILabel?
+        private weak var undoButton: UIButton?
+        private weak var redoButton: UIButton?
+        /// The characters an edit touched, restyled after it (not the whole note).
+        private var edited: NSRange?
 
         init(text: Binding<String>) { self.text = text }
 
         func textViewDidChange(_ view: UITextView) {
-            if view.markedTextRange == nil { MarkdownStyle.apply(to: view) }
+            if view.markedTextRange == nil {
+                if let edited { MarkdownStyle.apply(to: view, around: edited) } else { MarkdownStyle.apply(to: view) }
+                edited = nil
+            }
             text.wrappedValue = view.text
+            updatePlaceholder()
+            updateUndo()
         }
 
-        /// Return continues a list; Return on an empty item ends it.
+        func textViewDidChangeSelection(_ view: UITextView) { updateUndo() }
+
         func textView(_ view: UITextView, shouldChangeTextIn range: NSRange, replacementText replacement: String) -> Bool {
-            guard replacement == "\n", range.length == 0 else { return true }
-            let source = view.text as NSString
-            let line = source.lineRange(for: NSRange(location: range.location, length: 0))
-            let current = source.substring(with: NSRange(location: line.location, length: range.location - line.location))
-            guard let marker = Self.listMarker(current) else { return true }
-            if current.trimmingCharacters(in: .whitespaces) == marker.trimmingCharacters(in: .whitespaces) {
-                replace(in: view, NSRange(location: line.location, length: range.location - line.location), with: "")
-                return false
-            }
-            replace(in: view, range, with: "\n" + Self.nextMarker(marker))
+            let changed = NSRange(location: range.location, length: (replacement as NSString).length)
+            edited = edited.map { NSUnionRange($0, changed) } ?? changed
+            // Return continues a list; Return on an empty item ends it.
+            guard replacement == "\n", range.length == 0, let edit = NoteEditing.returnKey(in: view.text, cursor: range.location) else { return true }
+            edited = NSRange(location: edit.range.location, length: (edit.replacement as NSString).length)
+            replace(in: view, edit.range, with: edit.replacement)
             return false
-        }
-
-        static func listMarker(_ line: String) -> String? {
-            let patterns = [#"^\s*[-*+] \[[ xX]\] "#, #"^\s*[-*+] "#, #"^\s*\d+\. "#, #"^> "#]
-            for pattern in patterns {
-                if let found = line.range(of: pattern, options: .regularExpression) { return String(line[found]) }
-            }
-            return nil
-        }
-
-        static func nextMarker(_ marker: String) -> String {
-            if let found = marker.range(of: #"\d+"#, options: .regularExpression), let number = Int(marker[found]) {
-                return marker.replacingCharacters(in: found, with: String(number + 1))
-            }
-            return marker.replacingOccurrences(of: "[x]", with: "[ ]").replacingOccurrences(of: "[X]", with: "[ ]")
         }
 
         private func replace(in view: UITextView, _ range: NSRange, with string: String) {
             guard let start = view.position(from: view.beginningOfDocument, offset: range.location),
                   let end = view.position(from: start, offset: range.length),
                   let textRange = view.textRange(from: start, to: end) else { return }
+            edited = edited.map { NSUnionRange($0, NSRange(location: range.location, length: (string as NSString).length)) }
+                ?? NSRange(location: range.location, length: (string as NSString).length)
             view.replace(textRange, withText: string)
+            caughtUp(view)
+        }
+
+        /// After an edit made in code: the binding and the styling follow it, if
+        /// the text view didn't already say it changed.
+        func caughtUp(_ view: UITextView) {
+            if text.wrappedValue != view.text { textViewDidChange(view) }
+        }
+
+        // MARK: Ticking a box
+
+        private func offset(of gesture: UIGestureRecognizer, in view: UITextView) -> Int? {
+            let point = gesture.location(in: view)
+            guard let position = view.closestPosition(to: point) else { return nil }
+            // A tap past a short line's end lands on the line, not the box.
+            let caret = view.caretRect(for: position)
+            guard abs(caret.midY - point.y) < max(caret.height, 22) else { return nil }
+            return view.offset(from: view.beginningOfDocument, to: position)
+        }
+
+        func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
+            guard let view, let offset = offset(of: gesture, in: view) else { return false }
+            return NoteEditing.tapTicks(in: view.text, at: offset)
+        }
+
+        func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { false }
+
+        @objc func tapped(_ gesture: UITapGestureRecognizer) {
+            guard let view, let offset = offset(of: gesture, in: view),
+                  let edit = NoteEditing.toggleCheckbox(in: view.text, near: offset) else { return }
+            let selection = view.selectedRange
+            edited = edit.range
+            replace(in: view, edit.range, with: edit.replacement)
+            view.selectedRange = selection
+            UISelectionFeedbackGenerator().selectionChanged()
+        }
+
+        // MARK: Empty note
+
+        func placeholder(in view: UITextView) {
+            let label = UILabel()
+            label.text = "Title"
+            label.font = MarkdownStyle.titleFont
+            label.textColor = .placeholderText
+            label.adjustsFontForContentSizeCategory = true
+            label.translatesAutoresizingMaskIntoConstraints = false
+            label.isAccessibilityElement = false
+            view.addSubview(label)
+            NSLayoutConstraint.activate([
+                label.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: view.textContainerInset.left + view.textContainer.lineFragmentPadding),
+                label.topAnchor.constraint(equalTo: view.topAnchor, constant: view.textContainerInset.top),
+            ])
+            placeholderLabel = label
+            updatePlaceholder()
+        }
+
+        func updatePlaceholder() {
+            placeholderLabel?.isHidden = !(view?.text.isEmpty ?? true)
         }
 
         // MARK: The bar above the keyboard
 
+        private func updateUndo() {
+            undoButton?.isEnabled = view?.undoManager?.canUndo == true
+            redoButton?.isEnabled = view?.undoManager?.canRedo == true
+        }
+
         func accessory(for view: UITextView) -> UIView {
-            let bar = UIToolbar(frame: CGRect(x: 0, y: 0, width: 320, height: 44))
-            func item(_ symbol: String, _ label: String, _ action: @escaping (UITextView) -> Void) -> UIBarButtonItem {
-                let button = UIBarButtonItem(image: UIImage(systemName: symbol), primaryAction: UIAction { [weak view] _ in
+            let bar = UIInputView(frame: CGRect(x: 0, y: 0, width: 320, height: 46), inputViewStyle: .keyboard)
+            bar.allowsSelfSizing = true
+            func button(_ symbol: String, _ label: String, _ identifier: String? = nil, _ action: @escaping (UITextView) -> Void) -> UIButton {
+                var configuration = UIButton.Configuration.plain()
+                configuration.image = UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 17, weight: .regular))
+                configuration.baseForegroundColor = UIColor(Theme.accent)
+                configuration.contentInsets = NSDirectionalEdgeInsets(top: 8, leading: 10, bottom: 8, trailing: 10)
+                let button = UIButton(configuration: configuration, primaryAction: UIAction { [weak view] _ in
                     guard let view else { return }
                     action(view)
                 })
                 button.accessibilityLabel = label
+                button.accessibilityIdentifier = identifier
+                button.widthAnchor.constraint(greaterThanOrEqualToConstant: 40).isActive = true
                 return button
             }
-            let space = { UIBarButtonItem(systemItem: .flexibleSpace) }
-            bar.items = [
-                item("number", "Heading") { [weak self] in self?.cycleLine($0, ["# ", "## ", "### ", ""]) },
-                space(), item("bold", "Bold") { [weak self] in self?.wrap($0, "**") },
-                space(), item("italic", "Italic") { [weak self] in self?.wrap($0, "*") },
-                space(), item("list.bullet", "List") { [weak self] in self?.cycleLine($0, ["- ", ""]) },
-                space(), item("checklist", "Checklist") { [weak self] in self?.toggleCheck($0) },
-                space(), item("text.quote", "Quote") { [weak self] in self?.cycleLine($0, ["> ", ""]) },
-                space(), item("chevron.left.forwardslash.chevron.right", "Code") { [weak self] in self?.wrap($0, "`") },
-                space(), item("keyboard.chevron.compact.down", "Hide Keyboard") { $0.resignFirstResponder() },
+            let undo = button("arrow.uturn.backward", "Undo", "editor-undo") { [weak self] view in
+                view.undoManager?.undo()
+                self?.restyle(view)
+            }
+            let redo = button("arrow.uturn.forward", "Redo", "editor-redo") { [weak self] view in
+                view.undoManager?.redo()
+                self?.restyle(view)
+            }
+            undoButton = undo
+            redoButton = redo
+            let tools: [UIView] = [
+                undo, redo,
+                button("number", "Heading") { [weak self] in self?.cycleLine($0, ["# ", "## ", "### ", ""]) },
+                button("checklist", "Checklist", "editor-checklist") { [weak self] in self?.toggleCheck($0) },
+                button("list.bullet", "List") { [weak self] in self?.cycleLine($0, ["- ", ""]) },
+                button("list.number", "Numbered List") { [weak self] in self?.cycleLine($0, ["1. ", ""]) },
+                button("bold", "Bold") { [weak self] in self?.wrap($0, "**") },
+                button("italic", "Italic") { [weak self] in self?.wrap($0, "*") },
+                button("strikethrough", "Strikethrough") { [weak self] in self?.wrap($0, "~~") },
+                button("text.quote", "Quote") { [weak self] in self?.cycleLine($0, ["> ", ""]) },
+                button("chevron.left.forwardslash.chevron.right", "Code") { [weak self] in self?.wrap($0, "`") },
+                button("increase.indent", "Indent") { [weak self] in self?.indent($0, by: 1) },
+                button("decrease.indent", "Outdent") { [weak self] in self?.indent($0, by: -1) },
             ]
-            bar.sizeToFit()
+            let stack = UIStackView(arrangedSubviews: tools)
+            stack.axis = .horizontal
+            stack.spacing = 0
+            stack.translatesAutoresizingMaskIntoConstraints = false
+            let scroll = UIScrollView()
+            scroll.showsHorizontalScrollIndicator = false
+            scroll.translatesAutoresizingMaskIntoConstraints = false
+            scroll.addSubview(stack)
+
+            let dictate = button("mic", "Dictate", "editor-dictate") { [weak self] _ in self?.controller?.onDictate?() }
+            let hide = button("keyboard.chevron.compact.down", "Hide Keyboard") { $0.resignFirstResponder() }
+            let trailing = UIStackView(arrangedSubviews: [dictate, hide])
+            trailing.axis = .horizontal
+            trailing.translatesAutoresizingMaskIntoConstraints = false
+            let divider = UIView()
+            divider.backgroundColor = .separator
+            divider.translatesAutoresizingMaskIntoConstraints = false
+
+            bar.addSubview(scroll)
+            bar.addSubview(divider)
+            bar.addSubview(trailing)
+            NSLayoutConstraint.activate([
+                scroll.leadingAnchor.constraint(equalTo: bar.leadingAnchor, constant: 4),
+                scroll.topAnchor.constraint(equalTo: bar.topAnchor),
+                scroll.bottomAnchor.constraint(equalTo: bar.bottomAnchor),
+                scroll.trailingAnchor.constraint(equalTo: divider.leadingAnchor),
+                stack.leadingAnchor.constraint(equalTo: scroll.contentLayoutGuide.leadingAnchor),
+                stack.trailingAnchor.constraint(equalTo: scroll.contentLayoutGuide.trailingAnchor),
+                stack.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor),
+                stack.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor),
+                stack.heightAnchor.constraint(equalTo: scroll.frameLayoutGuide.heightAnchor),
+                divider.widthAnchor.constraint(equalToConstant: 1 / UIScreen.main.scale),
+                divider.topAnchor.constraint(equalTo: bar.topAnchor, constant: 10),
+                divider.bottomAnchor.constraint(equalTo: bar.bottomAnchor, constant: -10),
+                divider.trailingAnchor.constraint(equalTo: trailing.leadingAnchor, constant: -2),
+                trailing.trailingAnchor.constraint(equalTo: bar.trailingAnchor, constant: -4),
+                trailing.centerYAnchor.constraint(equalTo: bar.centerYAnchor),
+                bar.heightAnchor.constraint(equalToConstant: 46),
+            ])
+            updateUndo()
             return bar
+        }
+
+        private func restyle(_ view: UITextView) {
+            MarkdownStyle.apply(to: view)
+            text.wrappedValue = view.text
+            updatePlaceholder()
+            updateUndo()
         }
 
         private static let lineMarker = #"^(?:#{1,6} |[-*+] \[[ xX]\] |[-*+] |\d+\. |> )"#
@@ -123,21 +306,40 @@ struct MarkdownTextView: UIViewRepresentable {
             let source = view.text as NSString
             let line = source.lineRange(for: view.selectedRange)
             let text = source.substring(with: line)
-            let current = text.range(of: Self.lineMarker, options: .regularExpression).map { String(text[$0]) } ?? ""
+            let indent = String(text.prefix { $0 == " " || $0 == "\t" })
+            let body = String(text.dropFirst(indent.count))
+            let current = body.range(of: Self.lineMarker, options: .regularExpression).map { String(body[$0]) } ?? ""
             let next = markers.firstIndex(of: current).map { markers[($0 + 1) % markers.count] } ?? markers[0]
             let cursor = view.selectedRange
-            replace(in: view, NSRange(location: line.location, length: (current as NSString).length), with: next)
+            let start = line.location + (indent as NSString).length
+            replace(in: view, NSRange(location: start, length: (current as NSString).length), with: next)
             let shift = (next as NSString).length - (current as NSString).length
-            view.selectedRange = NSRange(location: max(line.location, cursor.location + shift), length: cursor.length)
+            view.selectedRange = NSRange(location: max(start, cursor.location + shift), length: cursor.length)
         }
 
         /// A checklist item: none, then open, then ticked, then open again.
         private func toggleCheck(_ view: UITextView) {
             let source = view.text as NSString
-            let text = source.substring(with: source.lineRange(for: view.selectedRange))
+            let text = source.substring(with: source.lineRange(for: view.selectedRange)).trimmingCharacters(in: .whitespaces)
             if text.hasPrefix("- [ ] ") { cycleLine(view, ["- [ ] ", "- [x] "]) }
             else if text.hasPrefix("- [x] ") || text.hasPrefix("- [X] ") { cycleLine(view, ["- [x] ", "- [ ] "]) }
             else { cycleLine(view, ["- [ ] "]) }
+        }
+
+        private func indent(_ view: UITextView, by step: Int) {
+            let source = view.text as NSString
+            let line = source.lineRange(for: NSRange(location: view.selectedRange.location, length: 0))
+            let cursor = view.selectedRange
+            if step > 0 {
+                replace(in: view, NSRange(location: line.location, length: 0), with: "  ")
+                view.selectedRange = NSRange(location: cursor.location + 2, length: cursor.length)
+            } else {
+                let text = source.substring(with: line)
+                let spaces = min(2, text.prefix { $0 == " " }.count)
+                guard spaces > 0 else { return }
+                replace(in: view, NSRange(location: line.location, length: spaces), with: "")
+                view.selectedRange = NSRange(location: max(line.location, cursor.location - spaces), length: cursor.length)
+            }
         }
 
         private func wrap(_ view: UITextView, _ mark: String) {
@@ -150,10 +352,31 @@ struct MarkdownTextView: UIViewRepresentable {
     }
 }
 
+/// The note's text view: a tap on a checklist box ticks it without moving the
+/// cursor or bringing up the keyboard, so the text view's own taps wait for
+/// the box's to fail (it fails at once anywhere else).
+final class NoteTextView: UITextView {
+    weak var boxTap: UITapGestureRecognizer? {
+        didSet { gestureRecognizers?.forEach(wait) }
+    }
+
+    override func addGestureRecognizer(_ gesture: UIGestureRecognizer) {
+        super.addGestureRecognizer(gesture)
+        wait(gesture)
+    }
+
+    private func wait(_ gesture: UIGestureRecognizer) {
+        guard let boxTap, gesture !== boxTap, let tap = gesture as? UITapGestureRecognizer, tap.numberOfTapsRequired == 1 else { return }
+        tap.require(toFail: boxTap)
+    }
+}
+
 /// How the editor shows Lima's Markdown. Only attributes change; the text never does.
 @MainActor
 enum MarkdownStyle {
     static var body: UIFont { UIFont.preferredFont(forTextStyle: .body) }
+    /// A note's first line is its title (Note.title(from:)), so it looks like one.
+    static var titleFont: UIFont { font(.title2, .traitBold) }
     private static var mono: UIFont {
         UIFontMetrics(forTextStyle: .body).scaledFont(for: .monospacedSystemFont(ofSize: 15, weight: .regular))
     }
@@ -163,6 +386,9 @@ enum MarkdownStyle {
         guard let descriptor = base.fontDescriptor.withSymbolicTraits(base.fontDescriptor.symbolicTraits.union(traits)) else { return base }
         return UIFont(descriptor: descriptor, size: 0)
     }
+
+    private static let fence = try! NSRegularExpression(pattern: #"^```"#, options: [.anchorsMatchLines])
+    private static let codeBlock = try! NSRegularExpression(pattern: #"^```[^\n]*\n[\s\S]*?(?:^```\s*$|\z)"#, options: [.anchorsMatchLines])
 
     private static let rules: [(NSRegularExpression, (NSTextCheckingResult, NSMutableAttributedString) -> Void)] = {
         func re(_ pattern: String) -> NSRegularExpression { try! NSRegularExpression(pattern: pattern, options: [.anchorsMatchLines]) }
@@ -179,7 +405,7 @@ enum MarkdownStyle {
             (re(#"^\s*([-*+]|\d+\.) "#), { match, text in text.addAttributes([.foregroundColor: UIColor.secondaryLabel], range: match.range(at: 1)) }),
             // Checklists; a ticked item is crossed out.
             (re(#"^\s*[-*+] (\[[ xX]\]) (.*)$"#), { match, text in
-                text.addAttributes([.foregroundColor: UIColor.secondaryLabel], range: match.range(at: 1))
+                text.addAttributes([.foregroundColor: UIColor.secondaryLabel, .font: mono], range: match.range(at: 1))
                 if (text.string as NSString).substring(with: match.range(at: 1)).lowercased() == "[x]" {
                     text.addAttributes([.strikethroughStyle: NSUnderlineStyle.single.rawValue, .foregroundColor: UIColor.secondaryLabel], range: match.range(at: 2))
                 }
@@ -209,10 +435,6 @@ enum MarkdownStyle {
                 text.addAttributes([.foregroundColor: UIColor(Theme.accent), .underlineStyle: NSUnderlineStyle.single.rawValue], range: match.range(at: 1))
                 text.addAttributes(dim, range: match.range(at: 2))
             }),
-            // Fenced code, last so nothing inside it is styled as Markdown.
-            (re(#"^```[^\n]*\n[\s\S]*?(?:^```\s*$|\z)"#), { match, text in
-                text.setAttributes([.font: mono, .foregroundColor: UIColor.label, .backgroundColor: UIColor.secondarySystemFill], range: match.range)
-            }),
         ]
     }()
 
@@ -223,16 +445,60 @@ enum MarkdownStyle {
         text.addAttributes(dim, range: NSRange(location: NSMaxRange(inner), length: NSMaxRange(whole) - NSMaxRange(inner)))
     }
 
-    static func apply(to view: UITextView) {
-        let storage = view.textStorage
-        let all = NSRange(location: 0, length: storage.length)
+    private static var paragraph: NSParagraphStyle {
         let paragraph = NSMutableParagraphStyle()
         paragraph.lineSpacing = 3
         paragraph.paragraphSpacing = 6
+        return paragraph
+    }
+
+    /// Styles the whole note.
+    static func apply(to view: UITextView) {
+        style(view, NSRange(location: 0, length: view.textStorage.length))
+    }
+
+    /// Styles only the lines an edit touched, so typing in a long note stays
+    /// quick. An edit on a code fence's line restyles the whole note, since
+    /// it can change where every block after it starts and ends.
+    static func apply(to view: UITextView, around edited: NSRange) {
+        let storage = view.textStorage
+        let string = storage.string as NSString
+        let location = min(edited.location, string.length)
+        let lines = string.lineRange(for: NSRange(location: location, length: min(edited.length, string.length - location)))
+        // The first line is the title: an edit near it restyles from the top.
+        let range = lines.location <= string.lineRange(for: NSRange(location: 0, length: 0)).length ? NSUnionRange(NSRange(location: 0, length: 0), lines) : lines
+        if fence.firstMatch(in: storage.string, range: range) != nil || string.length < 4000 {
+            style(view, NSRange(location: 0, length: string.length))
+        } else {
+            style(view, range)
+        }
+    }
+
+    private static func style(_ view: UITextView, _ range: NSRange) {
+        let storage = view.textStorage
+        let all = NSRange(location: 0, length: storage.length)
+        let paragraph = self.paragraph
         storage.beginEditing()
-        storage.setAttributes([.font: body, .foregroundColor: UIColor.label, .paragraphStyle: paragraph], range: all)
+        storage.setAttributes([.font: body, .foregroundColor: UIColor.label, .paragraphStyle: paragraph], range: range)
+        // The title line, unless it's already a heading or a list.
+        let first = (storage.string as NSString).lineRange(for: NSRange(location: 0, length: 0))
+        if NSIntersectionRange(first, range).length > 0 || range.location == 0 {
+            let line = (storage.string as NSString).substring(with: first)
+            if !line.isEmpty, NoteEditing.listMarker(line) == nil, !line.hasPrefix("#"), !line.hasPrefix("```") {
+                storage.addAttribute(.font, value: titleFont, range: first)
+            }
+        }
         for (expression, style) in rules {
-            for match in expression.matches(in: storage.string, range: all) { style(match, storage) }
+            for match in expression.matches(in: storage.string, range: range) { style(match, storage) }
+        }
+        // Fenced code, last so nothing inside it is styled as Markdown. Found in the
+        // whole note (a block can start above the edit) and drawn where it meets it.
+        for match in codeBlock.matches(in: storage.string, range: all) {
+            let inside = NSIntersectionRange(match.range, range)
+            if inside.length > 0 {
+                storage.setAttributes([.font: mono, .foregroundColor: UIColor.label, .backgroundColor: UIColor.secondarySystemFill,
+                                       .paragraphStyle: paragraph], range: inside)
+            }
         }
         storage.endEditing()
         view.typingAttributes = [.font: body, .foregroundColor: UIColor.label, .paragraphStyle: paragraph]
