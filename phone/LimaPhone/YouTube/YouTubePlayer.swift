@@ -125,6 +125,8 @@ final class YouTubePlayer: NSObject {
 
     /// YouTube's own website data, kept apart from Search and browse's.
     static let dataStoreID = UUID(uuidString: "6C1A7E55-0B5E-4D1B-9E0B-5C0A1D7E0001")!
+    /// One for every YouTube page: the player's and CarPlay's feeds (YouTubeFeeds).
+    static let dataStore = WKWebsiteDataStore(forIdentifier: dataStoreID)
     private static let log = Logger(subsystem: "dev.lima.phone", category: "youtube")
 
     #if DEBUG
@@ -137,7 +139,7 @@ final class YouTubePlayer: NSObject {
     func start() async {
         guard webView == nil else { return }
         let view = await WebViews.make(features: [YouTubeFeature(handler: self)],
-                                       dataStore: WKWebsiteDataStore(forIdentifier: Self.dataStoreID))
+                                       dataStore: Self.dataStore)
         view.navigationDelegate = self
         view.uiDelegate = self
         view.scrollView.contentInsetAdjustmentBehavior = .automatic
@@ -247,6 +249,32 @@ final class YouTubePlayer: NSObject {
         call("window.__limaYT?.toggle()")
     }
 
+    /// The speeds CarPlay's speed button steps through, in order.
+    static let rates: [Double] = [1, 1.25, 1.5, 2, 0.75]
+    /// The speed set from CarPlay; YouTube's player keeps it for the videos after.
+    private(set) var rate: Double = 1
+    /// Whether this video plays again when it ends (until another one starts).
+    private(set) var repeating = false
+
+    /// The next speed in `rates`, shown as a quiet note on the phone too.
+    func nextRate() {
+        let index = Self.rates.firstIndex(of: rate).map { ($0 + 1) % Self.rates.count } ?? 0
+        rate = Self.rates[index]
+        call("window.__limaYT?.rate(\(rate))")
+        show(note: rate == 1 ? "Normal speed" : "\(Self.rateText(rate)) speed")
+    }
+
+    func toggleRepeat() {
+        repeating.toggle()
+        call("window.__limaYT?.repeat(\(repeating))")
+        show(note: repeating ? "Repeating this video" : "Repeat off")
+    }
+
+    /// "1.25×", "2×".
+    static func rateText(_ rate: Double) -> String {
+        (rate == rate.rounded() ? String(Int(rate)) : String(rate)) + "×"
+    }
+
     /// A video a link points at, as the page lists it (title, channel), for Play Next.
     func video(for link: URL) async -> Video? {
         guard let id = YouTubeLinks.videoID(link), id.count <= 20,
@@ -351,6 +379,9 @@ extension YouTubePlayer: WKScriptMessageHandlerWithReply {
             show(note: "Skipped sponsor")
         case "adSkipped":
             show(note: "Skipped ad")
+        case "repeat":
+            // Another video started: repeat was for the one before.
+            repeating = body["on"] as? Bool ?? false
         case "queueNext":
             // The video ended, or the page's next (Lock Screen, AirPods, a car): Play Next first.
             return (queue.next()?.id, nil)

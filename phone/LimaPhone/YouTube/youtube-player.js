@@ -86,6 +86,16 @@
     }, true);
   }
 
+  // Repeat holds for one video: YouTube plays the next in the same video element.
+  let repeating = null;
+  document.addEventListener("loadstart", event => {
+    const v = event.target;
+    if (!(v instanceof HTMLVideoElement) || !repeating || repeating === videoID()) return;
+    repeating = null;
+    v.loop = false;
+    post({ type: "repeat", on: false });
+  }, true);
+
   // A video that ends plays the first one you chose with Play Next, before
   // YouTube's own autoplay (the app answers null when nothing is queued).
   document.addEventListener("ended", async event => {
@@ -210,6 +220,22 @@
       return "load";
     },
     upNext: () => upNext(),
+    // CarPlay's Now Playing buttons: the speed (through YouTube's player, which keeps
+    // it), and playing this video again and again until another one starts.
+    rate(value) {
+      const r = Math.min(2, Math.max(0.5, Number(value) || 1));
+      const p = player();
+      if (p?.setPlaybackRate) p.setPlaybackRate(r);
+      const v = video();
+      if (v) v.playbackRate = r;
+      return r;
+    },
+    repeat(on) {
+      const v = video();
+      repeating = on ? videoID() : null;
+      if (v) v.loop = !!on;
+      return !!repeating;
+    },
     // One listed video's title, channel, length and views (Play Next from a link's menu).
     describe(id) {
       if (!/^[\w-]{6,20}$/.test(String(id))) return null;
@@ -248,65 +274,9 @@
       thumbnail: `https://i.ytimg.com/vi/${id}/mqdefault.jpg`,
     };
   }
-  // YouTube only draws the tiles that are on screen, and Lima's page isn't on one while
-  // you're on another tab or the phone is locked in the car. The videos are still in the
-  // data the page loaded with, so Up Next reads them from there when no tiles are drawn.
-  // That data belongs to the address the page loaded at: YouTube keeps it as it is when
-  // you move to another page inside it.
-  // The path and the video, not the whole address: YouTube adds its own parameters
-  // (?ra=m) to the address after loading, on the same page.
-  const pageKey = () => location.pathname + "|" + (new URLSearchParams(location.search).get("v") || "");
-  const loadedAt = pageKey();
-  const content = text => (typeof text === "string" ? text : text?.content || text?.simpleText
-    || (text?.runs || []).map(run => run.text).join("") || "").trim();
-  function dataItem(key, value) {
-    if (key === "lockupViewModel") {
-      if (value.contentType !== "LOCKUP_CONTENT_TYPE_VIDEO" || !value.contentId) return null;
-      const meta = value.metadata?.lockupMetadataViewModel;
-      const parts = (meta?.metadata?.contentMetadataViewModel?.metadataRows || [])
-        .flatMap(row => (row.metadataParts || []).map(part => content(part.text)));
-      const badges = (value.contentImage?.thumbnailViewModel?.overlays || [])
-        .flatMap(overlay => overlay.thumbnailBottomOverlayViewModel?.badges || [])
-        .map(badge => badge.thumbnailBadgeViewModel?.text || "");
-      return { id: value.contentId, title: content(meta?.title), parts, length: badges.find(Boolean) || "" };
-    }
-    if (/^(videoRenderer|compactVideoRenderer|playlistPanelVideoRenderer|videoWithContextRenderer)$/.test(key)) {
-      if (!value.videoId) return null;
-      const parts = [content(value.shortBylineText || value.longBylineText || value.ownerText), content(value.shortViewCountText || value.viewCountText)];
-      return { id: value.videoId, title: content(value.title || value.headline), parts, length: content(value.lengthText) };
-    }
-    return null;
-  }
-  function dataItems(seen) {
-    const data = window.ytInitialData;
-    if (!data || pageKey() !== loadedAt) return [];
-    const items = [];
-    const walk = (node, depth) => {
-      if (!node || typeof node !== "object" || depth > 60 || items.length >= 20) return;
-      for (const [key, value] of Object.entries(node)) {
-        if (!value || typeof value !== "object") continue;
-        // Ads, Shorts and whatever YouTube marks as promoted are left out, with all inside them.
-        if (/^(adSlotRenderer|promotedVideoRenderer|promotedSparklesWebRenderer|reelShelfRenderer|reelItemRenderer|shortsLockupViewModel|richShelfRenderer)$/.test(key)) continue;
-        const found = dataItem(key, value);
-        if (found) {
-          if (found.title && !seen.has(found.id) && /^[\w-]{6,}$/.test(found.id)) {
-            seen.add(found.id);
-            const views = found.parts.find(part => /\bviews?\b|\bwatching\b/i.test(part)) || "";
-            items.push({
-              id: found.id, title: found.title,
-              channel: found.parts.find(part => part && part !== views && !/\bago\b/i.test(part)) || "",
-              length: found.length, views,
-              thumbnail: `https://i.ytimg.com/vi/${found.id}/mqdefault.jpg`,
-            });
-          }
-          continue;
-        }
-        walk(value, depth + 1);
-      }
-    };
-    walk(data, 0);
-    return items;
-  }
+  // The videos in the page's own data, for when YouTube hasn't drawn its tiles (youtube-feed.js).
+  const dataItems = seen => window.__limaFeed?.items(seen) ?? [];
+
   function upNext() {
     const current = videoID();
     const seen = new Set(current ? [current] : []);

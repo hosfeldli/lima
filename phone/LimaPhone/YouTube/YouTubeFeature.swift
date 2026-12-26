@@ -1,10 +1,11 @@
 import WebKit
 
 /// The scripts that bottle YouTube, each in its own file so it's easy to update
-/// when YouTube changes: youtube-shorts.js, youtube-ads.js and youtube-player.js.
+/// when YouTube changes: youtube-shorts.js, youtube-ads.js, youtube-feed.js and
+/// youtube-player.js.
 /// Installed only in the YouTube web view, on top of `PageFeatures.all`.
 struct YouTubeFeature: PageFeature {
-    static let scripts = ["youtube-shorts", "youtube-ads", "youtube-player"]
+    static let scripts = ["youtube-shorts", "youtube-ads", "youtube-feed", "youtube-player"]
     static let handlerName = "limaYouTube"
 
     /// Hears from the page (Now Playing, sponsor segments, skips).
