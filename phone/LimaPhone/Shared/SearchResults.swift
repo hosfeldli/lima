@@ -64,8 +64,9 @@ struct SearchResults: View {
             if !model.recipes.isEmpty {
                 SwiftUI.Section("Your recipes") {
                     ForEach(model.recipes) { row in
-                        NavigationLink {
-                            RecipePage(source: .saved(row.id))
+                        // The recipe's page in the Cookbook's book, as its link opens it.
+                        Button {
+                            AppRouter.shared.open(.recipe(row.id))
                         } label: {
                             ResultLabel(row: row, symbol: "fork.knife",
                                         detail: CookbookStore.shared.record(row.id)?["recipe"]["source"]["site"].string ?? "")

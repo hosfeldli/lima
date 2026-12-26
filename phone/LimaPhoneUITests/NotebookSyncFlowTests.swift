@@ -56,9 +56,9 @@ final class NotebookSyncFlowTests: XCTestCase {
         XCTAssertTrue(waitUntilGone(cell(app, "Mac Doomed"), timeout: 30), "the note the Mac deleted is still here")
         shot(app, "e4-mac-deleted-one")
         app.tabBars.buttons["Cookbook"].tap()
-        let soup = app.staticTexts["Mac Soup"].firstMatch
+        let soup = app.cookbookCard("Mac Soup")
         XCTAssertTrue(soup.waitForExistence(timeout: 30), "the Mac's recipe didn't arrive")
-        XCTAssertTrue(app.staticTexts["Phone Bread"].firstMatch.exists, "the phone's own recipe stays")
+        XCTAssertTrue(app.cookbookCard("Phone Bread").exists, "the phone's own recipe stays")
         soup.tap()
         // The Mac's recipe page: Cook along's first step shows the Mac's running timer.
         let page = app.webViews["recipe-page"]
@@ -71,13 +71,13 @@ final class NotebookSyncFlowTests: XCTestCase {
         page.buttons["Leave Cook along"].tap()
         // Delete the phone's recipe: it leaves the Mac's Cookbook too.
         app.navigationBars.buttons.element(boundBy: 0).tap()
-        app.staticTexts["Phone Bread"].firstMatch.tap()
+        app.cookbookCard("Phone Bread").tap()
         let delete = app.webViews["recipe-page"].buttons["Delete"]
         XCTAssertTrue(delete.waitForExistence(timeout: 20))
         app.webViews["recipe-page"].reveal(delete)
         delete.tap()
         app.buttons["Delete Recipe"].firstMatch.tap()
-        XCTAssertTrue(waitUntilGone(app.staticTexts["Phone Bread"].firstMatch, timeout: 10))
+        XCTAssertTrue(waitUntilGone(app.webViews["recipe-page"].buttons.matching(NSPredicate(format: "label BEGINSWITH 'Phone Bread'")).firstMatch, timeout: 10))
         signal("recipe-deleted")
 
         // Concurrent edits: the Notebook off here while both change the same note.

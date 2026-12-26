@@ -6,6 +6,8 @@ enum Theme {
     static let accent = Color(light: 0x2C2F34, dark: 0xE8E9EC)
     static let signal = Color(light: 0x4A601A, dark: 0xCFE08F)
     static let signalFill = Color(light: 0xE5EDCF, dark: 0x3A4524)
+    /// The desk under the Cookbook (theme.css `--lima-book-desk`).
+    static let bookDesk = Color(light: 0xE8DFCF, dark: 0x1B1A18)
 }
 
 extension Color {

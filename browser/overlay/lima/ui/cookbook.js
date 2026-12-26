@@ -121,7 +121,7 @@ export async function renderCookbook(app) {
   let paintLive = () => {};
 
   const search = el("input", { type: "search", class: "cookbook-search", placeholder: "Search recipes", "aria-label": "Search recipes", spellcheck: "false",
-    oninput: () => { view = search.value.trim() ? { kind: "search", query: search.value } : { kind: "contents", spread: 0, side: 0 }; draw(); },
+    oninput: () => { view = search.value.trim() ? { kind: "search", query: search.value, side: 0 } : { kind: "contents", spread: 0, side: 0 }; draw(); },
     onkeydown: event => { if (event.key === "Escape") { event.preventDefault(); search.value = ""; search.blur(); view = { kind: "contents", spread: 0, side: 0 }; draw(); } } });
   const back = el("button", { type: "button", class: "cookbook-back", onclick: () => leave() }, "‹ Contents");
   const brand = el("span", { class: "cookbook-brand" }, "Lima", el("span", { "aria-hidden": "true", text: " · " }), "Cookbook");
@@ -171,6 +171,8 @@ export async function renderCookbook(app) {
       const at = order.indexOf(recipe?.id);
       return { prev: narrow() && view.side === 1 ? true : at > 0, next: narrow() && view.side === 0 ? true : at >= 0 && at < order.length - 1, order, at };
     }
+    // A narrow window shows one page of the results at a time; the second has the rest.
+    if (view.kind === "search") return { prev: narrow() && view.side === 1, next: narrow() && view.side === 0 && searchRecipes(records, view.query, { limit: 40 }).length > 8 };
     if (view.kind !== "contents" && view.kind !== "pages") return { prev: false, next: false };
     const count = 1 + spreads(pages()).length;
     const spread = view.kind === "contents" ? 0 : view.spread;
@@ -184,9 +186,11 @@ export async function renderCookbook(app) {
       if (narrow() && (delta > 0 ? view.side === 0 : view.side === 1)) { view.side += delta; animate(delta); draw(); return; }
       if (cooking) return;
       const id = can.order[can.at + delta];
-      if (id) openRecipe(id, { delta });
+      // Back from a recipe's first page is the last page of the one before, as in a book.
+      if (id) openRecipe(id, { delta, side: narrow() && delta < 0 ? 1 : 0 });
       return;
     }
+    if (view.kind === "search") { view.side += delta; animate(delta); draw(); return; }
     if (narrow() && (delta > 0 ? view.side === 0 : view.side === 1)) view.side += delta;
     else {
       const spread = (view.kind === "contents" ? 0 : view.spread) + delta;
@@ -197,10 +201,11 @@ export async function renderCookbook(app) {
     draw();
   }
   /** The 240 ms turn: the turning page sweeps over with the fold's shadow
-   * moving across it; under Reduce Motion the spreads cross-fade. */
+   * moving across it; under Reduce Motion the spreads cross-fade. A narrow
+   * window turns the one page it shows. */
   function animate(delta) {
     if (still()) { book.animate([{ opacity: 0.25 }, { opacity: 1 }], { duration: 240, easing: "ease-out" }); return; }
-    const page = delta > 0 ? right : left;
+    const page = narrow() ? (view.side === 1 ? right : left) : delta > 0 ? right : left;
     const origin = delta > 0 ? "left center" : "right center";
     page.animate([{ transform: `perspective(1800px) rotateY(${delta > 0 ? 28 : -28}deg)`, transformOrigin: origin },
       { transform: "perspective(1800px) rotateY(0deg)", transformOrigin: origin }], { duration: 240, easing: "cubic-bezier(.2,.8,.25,1)" });
@@ -327,7 +332,7 @@ export async function renderCookbook(app) {
 
   /* ---------- A recipe ---------- */
 
-  async function openRecipe(id, { cook = false, delta = 1 } = {}) {
+  async function openRecipe(id, { cook = false, delta = 1, side = 0 } = {}) {
     await persist.flush();
     try {
       const record = await call("cookbook.get", { id });
@@ -335,7 +340,7 @@ export async function renderCookbook(app) {
       recipe = record;
       recipe.state ??= {};
       cooking = false;
-      view = { kind: "recipe", side: 0 };
+      view = { kind: "recipe", side };
       address(`?view=cookbook&recipe=${encodeURIComponent(id)}${cook ? "&cook=1" : ""}`);
       setPage(recipe.title || "Cookbook", "cookbook");
       animate(delta);

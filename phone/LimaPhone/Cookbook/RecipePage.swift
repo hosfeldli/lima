@@ -45,17 +45,20 @@ struct RecipePage: View {
     }
 }
 
-private struct RecipePageContent: View {
+struct RecipePageContent: View {
     let page: RecipePageController
     var onDelete: () -> Void
+    /// The Cookbook's shopping list (the book's contents only).
+    var onShoppingList: (() -> Void)?
     private let store = CookbookStore.shared
 
     var body: some View {
         @Bindable var page = page
-        // The page runs under the home indicator (phone-cookbook.css pads it).
+        // A found recipe runs under the home indicator (phone-cookbook.css pads
+        // it); the book sits on its desk above the tab bar.
         WebViewHost(view: page.webView)
-            .ignoresSafeArea(.container, edges: .bottom)
-            .background(Color(uiColor: .systemBackground))
+            .ignoresSafeArea(.container, edges: page.inBook ? [] : .bottom)
+            .background(page.inBook ? Theme.bookDesk : Color(uiColor: .systemBackground))
             .navigationTitle(page.cooking ? "" : page.title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar(page.cooking ? .hidden : .automatic, for: .navigationBar)
@@ -70,7 +73,7 @@ private struct RecipePageContent: View {
                 UIApplication.shared.isIdleTimerDisabled = false
                 page.leave()
             }
-            .onChange(of: page.removed) { _, removed in if removed { onDelete() } }
+            .onChange(of: page.removed) { _, removed in if removed && !page.inBook { onDelete() } }
             .confirmationDialog("Delete this recipe from the Cookbook?", isPresented: $page.askingDelete, titleVisibility: .visible) {
                 Button("Delete Recipe", role: .destructive) { page.answerDelete(true) }
                 Button("Cancel", role: .cancel) { page.answerDelete(false) }
@@ -83,6 +86,23 @@ private struct RecipePageContent: View {
 
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
+        if page.inBook && page.view != "contents" && !page.cooking {
+            // The book's ‹ Contents: back through the pages to the front.
+            ToolbarItem(placement: .topBarLeading) {
+                Button { page.back() } label: {
+                    Label("Contents", systemImage: "chevron.backward").labelStyle(.titleAndIcon)
+                }
+                .accessibilityLabel("Contents")
+            }
+        }
+        if page.inBook && page.view != "recipe", let onShoppingList {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button(action: onShoppingList) {
+                    Image(systemName: store.shopping.recipes.isEmpty ? "cart" : "cart.fill")
+                }
+                .accessibilityLabel("Shopping List")
+            }
+        }
         if !page.saved {
             ToolbarItem(placement: .confirmationAction) {
                 Button {
@@ -103,7 +123,7 @@ private struct RecipePageContent: View {
                 ShareLink(item: url, subject: Text(page.title)) { Image(systemName: "square.and.arrow.up") }
                     .accessibilityLabel("Share")
             }
-            if page.saved {
+            if page.saved && (!page.inBook || page.view == "recipe") {
                 let id = page.recipeID
                 Button {
                     store.toggleShopping(id)
@@ -120,10 +140,18 @@ private struct RecipePageContent: View {
 @Observable
 @MainActor
 final class RecipePageController: NSObject {
-    static func url(for id: String) -> URL {
+    static func url(for id: String?, book: Bool = false) -> URL {
         var parts = URLComponents(string: "\(ModuleHost.scheme)://lima/cookbook.html")!
-        parts.queryItems = [URLQueryItem(name: "view", value: "cookbook"), URLQueryItem(name: "recipe", value: id)]
+        parts.queryItems = [URLQueryItem(name: "view", value: "cookbook")]
+        if book { parts.queryItems?.append(URLQueryItem(name: "book", value: "1")) }
+        if let id { parts.queryItems?.append(URLQueryItem(name: "recipe", value: id)) }
         return parts.url!
+    }
+
+    /// The whole Cookbook as the Mac's book, one page at a time, for the
+    /// Cookbook tab: its contents, chapters, search and recipes, turned by hand.
+    static func book(opening id: String? = nil, store: CookbookStore = .shared) -> RecipePageController {
+        RecipePageController(id: id, bridge: RecipePageBridge(store: store), foundOnPage: false, inBook: true)
     }
 
     /// The page for a source: a saved recipe, or a found one (already saved, or held unsaved).
@@ -144,8 +172,16 @@ final class RecipePageController: NSObject {
 
     let bridge: RecipePageBridge
     let webView: WKWebView
+    /// The recipe on the page (in the book, the one open, or "" on its other pages).
     private(set) var recipeID: String
     let foundOnPage: Bool
+    /// The whole book (the Cookbook tab), rather than one recipe.
+    let inBook: Bool
+    /// What the book shows: contents, pages (a chapter), search or recipe.
+    private(set) var view = "recipe"
+    private(set) var ready = false
+    @ObservationIgnored private var waiting: String?
+    @ObservationIgnored private var visible = false
     private(set) var cooking = false
     private(set) var saved: Bool
     private(set) var removed = false
@@ -153,10 +189,12 @@ final class RecipePageController: NSObject {
     var saveError: String?
     @ObservationIgnored private var deleteAnswer: CheckedContinuation<Bool, Never>?
 
-    private init(id: String, bridge: RecipePageBridge, foundOnPage: Bool) {
-        self.recipeID = id
+    private init(id: String?, bridge: RecipePageBridge, foundOnPage: Bool, inBook: Bool = false) {
+        self.recipeID = id ?? ""
         self.bridge = bridge
         self.foundOnPage = foundOnPage
+        self.inBook = inBook
+        if inBook { view = id == nil ? "contents" : "recipe" }
         self.saved = bridge.isSaved
         let config = WKWebViewConfiguration()
         config.setURLSchemeHandler(ModuleScheme(), forURLScheme: ModuleHost.scheme)
@@ -172,6 +210,11 @@ final class RecipePageController: NSObject {
         view.scrollView.backgroundColor = .clear
         view.allowsLinkPreview = false
         view.accessibilityIdentifier = "recipe-page"
+        // The book's pages scroll on their own; the book itself stays put.
+        if inBook {
+            view.scrollView.isScrollEnabled = false
+            view.scrollView.bounces = false
+        }
         #if DEBUG
         view.isInspectable = true
         #endif
@@ -193,26 +236,53 @@ final class RecipePageController: NSObject {
                 self.askingDelete = true
             }
         }
-        view.load(URLRequest(url: Self.url(for: id)))
+        view.load(URLRequest(url: Self.url(for: id, book: inBook)))
     }
 
-    var record: JSON? { bridge.pending ?? bridge.store.record(recipeID) }
-    var title: String { record?["title"].string ?? "Recipe" }
+    var record: JSON? { bridge.pending ?? (recipeID.isEmpty ? nil : bridge.store.record(recipeID)) }
+    var title: String {
+        if inBook && view != "recipe" { return "Cookbook" }
+        return record?["title"].string ?? "Recipe"
+    }
     var sourceURL: URL? {
         guard let text = record?["recipe"]["source"]["url"].string, let url = URL(string: text), url.scheme?.hasPrefix("http") == true else { return nil }
         return url
     }
 
-    func appeared() { bridge.watch() }
+    func appeared() {
+        visible = true
+        bridge.watch()
+    }
 
     /// The app is leaving the page: what's left to save is saved (the page's
-    /// `pagehide`), then the page stops hearing changes.
+    /// `pagehide`), then the page stops hearing changes, unless it's back by then.
     func leave() {
+        visible = false
         webView.evaluateJavaScript("window.limaPhoneLeave?.()", completionHandler: nil)
-        let bridge = bridge
-        Task { @MainActor in
+        Task { @MainActor [weak self] in
             try? await Task.sleep(for: .seconds(1))
-            bridge.stop()
+            guard let self, !self.visible else { return }
+            self.bridge.stop()
+        }
+    }
+
+    /// The book's ‹ Contents: the page turns back to its contents (or out of its search).
+    func back() {
+        webView.evaluateJavaScript("window.limaPhoneBook?.back()", completionHandler: nil)
+    }
+
+    /// Opens a recipe in the book (a `lima://recipe/<id>` link, Search): a turn to
+    /// its card when it's on the page you're on, else the book opens at it.
+    func open(_ id: String) {
+        guard inBook, LocalFiles.safeID(id) else { return }
+        guard ready else { waiting = id; return }
+        if view == "recipe" && recipeID == id { return }
+        webView.evaluateJavaScript("window.limaPhoneBook?.open(\(JSON.string(id).text)) === true") { [weak self] result, _ in
+            MainActor.assumeIsolated {
+                guard let self, (result as? Bool) != true else { return }
+                self.ready = false
+                self.webView.load(URLRequest(url: Self.url(for: id, book: true)))
+            }
         }
     }
 
@@ -241,7 +311,7 @@ final class RecipePageController: NSObject {
             // Already in the Cookbook under another id: show that one.
             if let id = kept["id"].string, id != recipeID {
                 recipeID = id
-                webView.load(URLRequest(url: Self.url(for: id)))
+                webView.load(URLRequest(url: Self.url(for: id, book: inBook)))
             }
         } catch {
             saveError = error.localizedDescription
@@ -250,7 +320,23 @@ final class RecipePageController: NSObject {
 
     fileprivate func pageSaid(_ body: Any) {
         guard let message = body as? [String: Any] else { return }
+        #if DEBUG
+        if let error = message["error"] as? String { NSLog("Cookbook page: %@", error) }
+        #endif
         if let cooking = message["cooking"] as? Bool { self.cooking = cooking }
+        // The book says what's open as you turn its pages.
+        if inBook, let view = message["view"] as? String {
+            self.view = view
+            if view == "recipe", let id = message["recipe"] as? String, LocalFiles.safeID(id) { recipeID = id }
+            else if view != "recipe" { recipeID = "" }
+        }
+        if message["ready"] as? Bool == true {
+            ready = true
+            if let id = waiting {
+                waiting = nil
+                open(id)
+            }
+        }
     }
 }
 
@@ -273,7 +359,10 @@ extension RecipePageController: WKNavigationDelegate, WKUIDelegate {
     /// If WebKit ends the page's process, the page opens again where it was.
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         cooking = false
-        webView.load(URLRequest(url: Self.url(for: recipeID)))
+        ready = false
+        // The page keeps its own address on what's open (phone-cookbook-page.js).
+        let here = webView.url.flatMap { $0.scheme == ModuleHost.scheme ? $0 : nil }
+        webView.load(URLRequest(url: inBook ? here ?? Self.url(for: nil, book: true) : Self.url(for: recipeID)))
     }
 }
 
