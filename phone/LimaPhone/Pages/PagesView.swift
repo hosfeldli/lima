@@ -143,7 +143,8 @@ struct PagesView: View {
 
     private func open(_ page: MacPages.Page) {
         guard let url = URL(string: page.url) else { return }
-        if browser.selected.hasPage { browser.newTab(url: url, select: true) } else { browser.selected.load(url) }
+        // A Mac's page opens as an ordinary page, never in a private one.
+        if let front = browser.frontPage, !front.hasPage { front.load(url) } else { browser.newTab(url: url, select: true) }
         AppRouter.shared.page = .search
     }
 }

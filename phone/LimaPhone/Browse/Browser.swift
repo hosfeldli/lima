@@ -4,6 +4,8 @@ import WebKit
 /// The open pages in Search and browse, and which one is showing. The pages'
 /// addresses are kept between launches; each one loads when you open it. Once
 /// paired, they're also the phone's container on your Macs (Sync/PhoneTabs.swift).
+/// Private pages are kept apart, in `privateTabs`: never saved, never on your
+/// Macs, and sharing one website data store that goes with the last of them.
 @MainActor
 @Observable
 final class Browser {
@@ -11,31 +13,41 @@ final class Browser {
     static let shared = Browser()
 
     private(set) var tabs: [BrowserTab] = []
+    /// Private pages, as in Safari: in memory only, so a relaunch starts without them.
+    private(set) var privateTabs: [BrowserTab] = []
+    /// The private pages' cookies, storage and sign-ins, in memory only; made for
+    /// the first private page and dropped (emptied) when the last one closes.
+    @ObservationIgnored private(set) var privateStore: WKWebsiteDataStore?
+    /// The ordinary page that was in front before a private one, to go back to.
+    @ObservationIgnored private var lastOrdinaryID: BrowserTab.ID?
     var selectedID: BrowserTab.ID?
     /// Pages opened, closed, moved or given a new address or title (`true`:
     /// another page came to front).
     @ObservationIgnored var onTabsChanged: ((Bool) -> Void)?
     @ObservationIgnored private let persists: Bool
+    @ObservationIgnored private let defaults: UserDefaults
 
     private static let savedKey = "browse.pages"
     private static let titlesKey = "browse.titles"
     private static let selectedKey = "browse.selected"
     private static let usedKey = "browse.used"
 
-    init(restore: Bool = true) {
+    /// `defaults`: where the pages are kept (another suite in tests).
+    init(restore: Bool = true, defaults: UserDefaults = .standard) {
         persists = restore
-        let saved = restore ? (UserDefaults.standard.stringArray(forKey: Self.savedKey) ?? []) : []
-        let titles = restore ? (UserDefaults.standard.stringArray(forKey: Self.titlesKey) ?? []) : []
+        self.defaults = defaults
+        let saved = restore ? (defaults.stringArray(forKey: Self.savedKey) ?? []) : []
+        let titles = restore ? (defaults.stringArray(forKey: Self.titlesKey) ?? []) : []
         // When each page was last in front, for Clean Up; a page from before
         // Lima kept that counts from now, so nothing is put away at once.
-        let used = restore ? (UserDefaults.standard.array(forKey: Self.usedKey) as? [Double] ?? []) : []
+        let used = restore ? (defaults.array(forKey: Self.usedKey) as? [Double] ?? []) : []
         let now = (Date().timeIntervalSince1970 * 1000).rounded()
         tabs = saved.enumerated().compactMap { index, text in
             URL(string: text).map { wire(BrowserTab(url: $0, title: titles.indices.contains(index) ? titles[index] : "",
                                                     used: used.indices.contains(index) && used[index] > 0 ? used[index] : now)) }
         }
         if tabs.isEmpty { tabs = [wire(BrowserTab(url: nil))] }
-        let index = UserDefaults.standard.integer(forKey: Self.selectedKey)
+        let index = defaults.integer(forKey: Self.selectedKey)
         selectedID = tabs[min(max(index, 0), tabs.count - 1)].id
         #if DEBUG
         // For checking by hand: xcrun simctl launch <device> dev.lima.phone -LimaOpen <address>
@@ -48,7 +60,62 @@ final class Browser {
     }
 
     var selected: BrowserTab {
-        tabs.first { $0.id == selectedID } ?? tabs[0]
+        privateTabs.first { $0.id == selectedID } ?? tabs.first { $0.id == selectedID } ?? tabs[0]
+    }
+
+    /// The page in front when it's an ordinary one: what your Macs may see. Nil
+    /// while a private page is in front.
+    var frontPage: BrowserTab? {
+        let tab = selected
+        return tab.isPrivate ? nil : tab
+    }
+
+    /// A new private page (the search screen unless `url`), selected.
+    @discardableResult
+    func newPrivateTab(url: URL? = nil) -> BrowserTab {
+        let tab = wire(BrowserTab(url: url, privateStore: privateDataStore()))
+        insertPrivate(tab, select: true)
+        if url != nil { Task { await tab.start() } }
+        return tab
+    }
+
+    /// Closes every private page; their cookies and sign-ins go with them.
+    func closeAllPrivate() {
+        guard !privateTabs.isEmpty else { return }
+        let wasFront = selected.isPrivate
+        for tab in privateTabs { tab.webView?.stopLoading() }
+        privateTabs = []
+        dropPrivateStore()
+        if wasFront { selectedID = ordinaryToShow(near: nil) }
+        save(front: wasFront)
+    }
+
+    private func privateDataStore() -> WKWebsiteDataStore {
+        if let privateStore { return privateStore }
+        let store = WKWebsiteDataStore.nonPersistent()
+        privateStore = store
+        return store
+    }
+
+    private func dropPrivateStore() {
+        guard let store = privateStore else { return }
+        privateStore = nil
+        // Non-persistent already; emptied too, in case a web view lingers a moment.
+        store.removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast) {}
+    }
+
+    /// The ordinary page to show when private ones are gone.
+    private func ordinaryToShow(near index: Int?) -> BrowserTab.ID {
+        if let lastOrdinaryID, tabs.contains(where: { $0.id == lastOrdinaryID }) { return lastOrdinaryID }
+        return tabs[min(index ?? 0, tabs.count - 1)].id
+    }
+
+    private func insertPrivate(_ tab: BrowserTab, select: Bool) {
+        if !selected.isPrivate { lastOrdinaryID = selectedID }
+        let after = privateTabs.firstIndex { $0.id == selectedID }.map { $0 + 1 } ?? privateTabs.count
+        privateTabs.insert(tab, at: min(after, privateTabs.count))
+        if select { selectedID = tab.id }
+        save(front: select)
     }
 
     /// A new, empty page (the search screen), selected.
@@ -86,7 +153,7 @@ final class Browser {
             tabs.insert(tab, at: min(index, tabs.count))
         }
         if tabs.isEmpty { tabs = [wire(BrowserTab(url: nil))] }
-        if !tabs.contains(where: { $0.id == selectedID }) { selectedID = tabs[0].id }
+        if !tabs.contains(where: { $0.id == selectedID }), !privateTabs.contains(where: { $0.id == selectedID }) { selectedID = tabs[0].id }
         save()
     }
 
@@ -105,6 +172,7 @@ final class Browser {
     }
 
     func close(_ tab: BrowserTab) {
+        if tab.isPrivate { closePrivate(tab); return }
         guard let index = tabs.firstIndex(where: { $0.id == tab.id }) else { return }
         tab.webView?.stopLoading()
         tabs.remove(at: index)
@@ -114,15 +182,32 @@ final class Browser {
         save(front: wasFront)
     }
 
+    /// Closes every ordinary page (private ones have their own Close All).
     func closeAll() {
         tabs = [wire(BrowserTab(url: nil))]
-        selectedID = tabs[0].id
+        lastOrdinaryID = nil
+        if !selected.isPrivate || privateTabs.isEmpty { selectedID = tabs[0].id }
         save(front: true)
     }
 
     func select(_ tab: BrowserTab) {
+        if tab.isPrivate, !selected.isPrivate { lastOrdinaryID = selectedID }
         selectedID = tab.id
         save(front: true)
+    }
+
+    private func closePrivate(_ tab: BrowserTab) {
+        guard let index = privateTabs.firstIndex(where: { $0.id == tab.id }) else { return }
+        tab.webView?.stopLoading()
+        privateTabs.remove(at: index)
+        let wasFront = selectedID == tab.id
+        if privateTabs.isEmpty {
+            dropPrivateStore()
+            if wasFront { selectedID = ordinaryToShow(near: nil) }
+        } else if wasFront {
+            selectedID = privateTabs[min(index, privateTabs.count - 1)].id
+        }
+        save(front: wasFront)
     }
 
     // MARK: Your Macs' changes to the phone's container (PhoneTabs)
@@ -165,36 +250,48 @@ final class Browser {
     }
 
     private func wire(_ tab: BrowserTab) -> BrowserTab {
-        tab.openInNewTab = { [weak self, weak tab] request, config in
+        let isPrivate = tab.isPrivate
+        tab.openInNewTab = { [weak self] request, config in
             guard let self else { return nil }
             if let config {
                 // WebKit's own new window (a target=_blank link or window.open): it
-                // must get a web view made from the configuration it gave.
+                // must get a web view made from the configuration it gave (a
+                // private page's has the private store, so its child is private too).
                 let view = WebViews.child(of: config)
-                let child = self.wire(BrowserTab(child: view))
-                self.insert(child, select: true)
+                let child = self.wire(BrowserTab(child: view, isPrivate: isPrivate))
+                if isPrivate { self.insertPrivate(child, select: true) } else { self.insert(child, select: true) }
                 return view
             }
             // "Open in New Page" from a link's menu: behind this one, as in Safari.
-            if let url = request?.url { _ = tab; self.newTab(url: url, select: false) }
+            guard let url = request?.url else { return nil }
+            if isPrivate {
+                let next = self.wire(BrowserTab(url: url, privateStore: self.privateDataStore()))
+                self.insertPrivate(next, select: false)
+                Task { await next.start() }
+            } else {
+                self.newTab(url: url, select: false)
+            }
             return nil
         }
         tab.onClose = { [weak self, weak tab] in
             guard let self, let tab else { return }
             self.close(tab)
         }
-        tab.onChange = { [weak self, weak tab] in self?.save(front: tab?.id == self?.selectedID) }
+        // A private page's addresses and titles are never saved or sent.
+        tab.onChange = isPrivate ? nil : { [weak self, weak tab] in self?.save(front: tab?.id == self?.selectedID) }
         return tab
     }
 
     private func save(front: Bool = false, notify: Bool = true) {
         if persists {
             let kept = tabs.filter { $0.url != nil }
-            UserDefaults.standard.set(kept.compactMap { $0.url?.absoluteString }, forKey: Self.savedKey)
-            UserDefaults.standard.set(kept.map(\.syncTitle), forKey: Self.titlesKey)
-            UserDefaults.standard.set(kept.map(\.lastUsed), forKey: Self.usedKey)
-            let selectedWithURL = kept.firstIndex { $0.id == selectedID } ?? 0
-            UserDefaults.standard.set(selectedWithURL, forKey: Self.selectedKey)
+            defaults.set(kept.compactMap { $0.url?.absoluteString }, forKey: Self.savedKey)
+            defaults.set(kept.map(\.syncTitle), forKey: Self.titlesKey)
+            defaults.set(kept.map(\.lastUsed), forKey: Self.usedKey)
+            // With a private page in front, the ordinary one before it is kept.
+            let front = selected.isPrivate ? lastOrdinaryID : selectedID
+            let selectedWithURL = kept.firstIndex { $0.id == front } ?? 0
+            defaults.set(selectedWithURL, forKey: Self.selectedKey)
         }
         if front { selected.used() }
         if notify { onTabsChanged?(front) }

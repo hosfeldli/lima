@@ -20,6 +20,7 @@ Once Lima on iPhone is paired, each Mac shows the pages open in the phone's Sear
 - **Both ways.** A page you open on the phone shows in the iPhone container within a couple of seconds; a tab you open in the iPhone container on your Mac opens on the phone, without loading until you look at it. Closing one on either side closes it on the other.
 - **Live.** Open the page the phone has in front, on your Mac, and it's view only and follows the phone as you scroll and type there (never passwords, card details or one-time codes). Your first click on the Mac takes it over, as with your other Macs, and the phone's copy then follows your Mac.
 - **YouTube stays on the phone.** What you watch there never goes to your Macs.
+- **Private pages stay on the phone.** A page you open with **New Private Page** (in the page menu, or press and hold + in your pages) never shows in the iPhone container, isn't kept after Lima closes, and forgets its sign-ins when you close it.
 - **To stop,** turn off **Show iPhone tabs on your Mac** in the phone's Settings → Sync, or delete the iPhone container on your Mac. Turning it off removes the container on each Mac; turning it back on brings it back. Turn Off on the phone stops it too.
 
 If your Macs synced through iCloud Drive before, they move to Lima's sync server on their own, with the same code. A Mac that hasn't updated yet catches up when it does.
