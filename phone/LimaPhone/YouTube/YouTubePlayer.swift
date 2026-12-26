@@ -1,5 +1,4 @@
 import AVFoundation
-import CarPlay
 import SwiftUI
 import WebKit
 import os
@@ -172,7 +171,9 @@ final class YouTubePlayer: NSObject {
                     let asked = Date()
                     let result = try? await view.evaluateJavaScript(probe)
                     let waited = String(format: "%.1fs", Date().timeIntervalSince(asked))
-                    let state = UIApplication.shared.applicationState == .active ? "active" : "background"
+                    let held = view.window.map { "\(type(of: $0)) \($0.windowScene.map { "\(type(of: $0)) \($0.activationState.rawValue)" } ?? "no scene")" } ?? "no window"
+                    let scenes = UIApplication.shared.connectedScenes.map { "\(type(of: $0)):\($0.activationState.rawValue)" }.joined(separator: ",")
+                    let state = (UIApplication.shared.applicationState == .active ? "active" : "background") + " [\(held); \(scenes)]"
                     let line = "\(Date().formatted(date: .omitted, time: .standard)) \(state), answered in \(waited): \(String(describing: result))\n"
                     Self.log.notice("probe: \(line, privacy: .public)")
                     FileHandle.standardError.write(Data(line.utf8))
@@ -191,24 +192,31 @@ final class YouTubePlayer: NSObject {
     /// tiles there. When the YouTube tab isn't showing the page (you're on another tab,
     /// or CarPlay started Lima on a locked phone), it waits out of sight behind Lima's
     /// own screens, or in CarPlay's window when the phone has none. The tab takes it back.
+    @ObservationIgnored private static var offscreen: UIWindow?
+
     func park() {
         guard let view = webView, view.window == nil else { return }
         let scenes = UIApplication.shared.connectedScenes
         let phone = scenes.compactMap { $0 as? UIWindowScene }.filter { $0.activationState != .unattached }
             .sorted { $0.activationState.rawValue < $1.activationState.rawValue }
             .lazy.compactMap { $0.windows.first { $0.isKeyWindow } ?? $0.windows.first }.first
-        let car = scenes.compactMap { ($0 as? CPTemplateApplicationScene)?.carWindow }.first
-        guard let window = phone ?? car else {
-            Self.log.notice("no window to keep YouTube in")
-            return
-        }
+        // CarPlay started Lima on a locked phone: its only scene is the car's, and an audio
+        // app has no window there. A window of Lima's own, in no scene, is never drawn on
+        // any screen but is enough for WebKit to load and play the video.
+        let window = phone ?? {
+            if let offscreen = Self.offscreen { return offscreen }
+            let made = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+            made.isHidden = false
+            Self.offscreen = made
+            return made
+        }()
         view.removeFromSuperview()
         view.frame = window.bounds
         view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         view.alpha = 0.01
         view.isUserInteractionEnabled = false
         window.insertSubview(view, at: 0)
-        Self.log.notice("kept YouTube in the \(phone != nil ? "phone's" : "car's", privacy: .public) window")
+        Self.log.notice("kept YouTube in \(phone != nil ? "the phone's window" : "a window of its own", privacy: .public)")
     }
 
     /// Plays one of `upNext` (CarPlay), in the page, so it plays on with the screen off.
