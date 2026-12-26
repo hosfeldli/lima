@@ -19,24 +19,21 @@ struct NotebookView: View {
                     ContentUnavailableView {
                         Label("No notes yet", systemImage: "note.text")
                     } description: {
-                        Text("Write one here. Notes from your Macs show up once this iPhone is paired.")
+                        Text("Write or dictate one here, or hold the Notebook tab for a quick note. Notes from your Macs show up once this iPhone is paired.")
                     } actions: {
-                        Button("New Note") { newNote() }.buttonStyle(.borderedProminent)
+                        Button("New Note") { newNote() }.buttonStyle(.borderedProminent).tint(Theme.accent)
+                        Button("Quick Note", systemImage: "plus") { AppRouter.shared.newQuickNote() }
+                            .tint(Theme.accent)
                     }
                 } else {
                     List {
                         if !lockedNotes.isEmpty { lockedSection(lockedNotes) }
-                        ForEach(notes) { note in
-                            NavigationLink(value: NoteRoute(id: note.id)) { NoteRow(note: note) }
-                                .swipeActions(edge: .trailing) {
-                                    Button("Delete", systemImage: "trash", role: .destructive) { store.trash(note.id) }
-                                }
-                                .swipeActions(edge: .leading) {
-                                    Button(note.pinned ? "Unpin" : "Pin", systemImage: note.pinned ? "pin.slash" : "pin") {
-                                        store.setPinned(note.id, !note.pinned)
-                                    }
-                                    .tint(Theme.accent)
-                                }
+                        let pinned = notes.filter(\.pinned)
+                        if pinned.isEmpty {
+                            rows(notes)
+                        } else {
+                            SwiftUI.Section("Pinned") { rows(pinned) }
+                            SwiftUI.Section("Notes") { rows(notes.filter { !$0.pinned }) }
                         }
                         if all.isEmpty { ContentUnavailableView.search(text: query) }
                     }
@@ -67,6 +64,33 @@ struct NotebookView: View {
                 }
             }
         }
+    }
+
+    private func rows(_ notes: [Note]) -> some View {
+        ForEach(notes) { note in
+            NavigationLink(value: NoteRoute(id: note.id)) { NoteRow(note: note, query: query) }
+                .swipeActions(edge: .trailing) {
+                    Button("Delete", systemImage: "trash", role: .destructive) { delete(note) }
+                }
+                .swipeActions(edge: .leading) {
+                    Button(note.pinned ? "Unpin" : "Pin", systemImage: note.pinned ? "pin.slash" : "pin") {
+                        store.setPinned(note.id, !note.pinned)
+                    }
+                    .tint(Theme.accent)
+                }
+                .contextMenu {
+                    Button(note.pinned ? "Unpin" : "Pin", systemImage: note.pinned ? "pin.slash" : "pin") {
+                        store.setPinned(note.id, !note.pinned)
+                    }
+                    Button("Delete", systemImage: "trash", role: .destructive) { delete(note) }
+                }
+        }
+    }
+
+    /// To Recently Deleted, with Undo.
+    private func delete(_ note: Note) {
+        guard let before = store.trash(note.id) else { return }
+        LimaToast.shared.show("Moved to Recently Deleted") { store.restore(before) }
     }
 
     /// Locked notes behind one row: one Face ID opens them all until Lima leaves the front.
@@ -131,6 +155,21 @@ struct NoteRoute: Hashable {
 
 struct NoteRow: View {
     let note: Note
+    var query = ""
+
+    /// While searching, the line that matched instead of the first lines.
+    private var preview: String {
+        let words = query.lowercased().split(separator: " ")
+        guard let first = words.first, !note.isLocked else { return note.preview }
+        for line in note.markdown.split(separator: "\n").dropFirst() where line.localizedCaseInsensitiveContains(first) {
+            let text = line.replacingOccurrences(of: #"^(?:#{1,6}\s+|>\s*|\s*[-*+]\s+(?:\[[ xX]\]\s+)?|\d+\.\s+)"#, with: "", options: .regularExpression)
+            guard let at = text.range(of: first, options: .caseInsensitive) else { return text }
+            // A little before the match, so it shows.
+            let start = text.index(at.lowerBound, offsetBy: -min(24, text.distance(from: text.startIndex, to: at.lowerBound)))
+            return (start == text.startIndex ? "" : "…") + text[start...]
+        }
+        return note.preview
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -141,7 +180,7 @@ struct NoteRow: View {
             }
             HStack(spacing: 6) {
                 Text(note.modified, format: .relative(presentation: .named))
-                Text(note.preview).lineLimit(1)
+                Text(preview).lineLimit(1)
             }
             .font(.subheadline)
             .foregroundStyle(.secondary)
