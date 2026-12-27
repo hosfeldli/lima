@@ -128,6 +128,23 @@ struct CookVoiceTests {
         #expect(try f.voice.timeLeft() == "The timer has 12 minutes left.")
     }
 
+    @Test func stopMeansATimerThatJustRangThenTheStepsOwn() async throws {
+        let f = try fixture()
+        _ = try await f.voice.start("cookies-1")
+        _ = try await f.voice.next()
+        for (minutes, stopped) in [(2.0, "soup-1"), (30.0, "cookies-1")] {
+            _ = try await f.voice.timer(.start)
+            f.timers.start(label: "Step 1, 20 minutes", recipe: "soup-1", recipeTitle: "Soup", step: 0, index: 0, seconds: 1200)
+            var soup = f.timers.visible.first { $0.cookbook == "soup-1" }!
+            soup.endsAt = CookTimers.Timer.ms(Date()) - minutes * 60_000
+            soup.rev += 1
+            let others = f.timers.all.filter { $0.cookbook != "soup-1" }
+            await f.timers.adopt([["timers": try JSON(encoding: others + [soup]), "runs": .array(f.timers.runs)]])
+            _ = try await f.voice.timer(.stop)
+            #expect(!f.timers.visible.contains { $0.cookbook == stopped }, "\(minutes) minutes after it ended")
+        }
+    }
+
     @Test func nothingIsReadOrLostWhileThePhoneIsLocked() async throws {
         let f = try fixture(unlocked: false)
         await #expect(throws: SiriFailure.locked) { try await f.voice.start("cookies-1") }

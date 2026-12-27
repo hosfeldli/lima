@@ -310,8 +310,11 @@ final class CookVoice {
         return said + (await silence())
     }
 
+    /// How long after its end a timer is the one you mean before any other (ms).
+    static let ringing = 5 * 60_000.0
+
     /// Which timer you mean: the step's own if it can do that, else the first
-    /// of those worth talking about. Stop means a ringing one before any other.
+    /// of those worth talking about. Stop and five more minutes mean one that just rang before any other.
     private func target(for move: TimerMove) async throws -> CookTimers.Timer? {
         let now = Date()
         let able = current(at: now).filter { timer in
@@ -321,7 +324,9 @@ final class CookVoice {
             default: false
             }
         }
-        if move == .stop || move == .addFive, let ringing = able.first(where: { $0.status(at: now) == .done }) { return ringing }
+        if move == .stop || move == .addFive, let ringing = able.first(where: {
+            $0.status(at: now) == .done && CookTimers.Timer.ms(now) - ($0.endsAt ?? 0) < Self.ringing
+        }) { return ringing }
         if cookingID != nil, let place = try? await place(), let own = able.first(where: { $0.cookbook == place.id && $0.step == place.step }) { return own }
         return able.first
     }

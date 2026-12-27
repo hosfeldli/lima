@@ -113,6 +113,13 @@ final class SiriFlowTests: XCTestCase {
         XCTAssertTrue(added.contains("shopping list"))
         let list: [String] = try await lima.intents["ReadShoppingListIntent"].makeIntent().run().value
         XCTAssertTrue(list.contains { $0.contains("eggs") }, "\(list)")
+
+        // Settings says what to say.
+        app.activate()
+        app.openSettings()
+        app.buttons["settings-siri"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["\"Next step in Lima\""].waitForExistence(timeout: 10), app.debugDescription)
+        shot(app, "3-settings")
     }
 
     @MainActor
