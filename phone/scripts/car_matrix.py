@@ -32,6 +32,10 @@ class Phone:
         raise Failed("Lima didn't start")
     def close(self): self.simctl("terminate", self.sim, APP); time.sleep(0.5)
     def leave(self): self.simctl("launch", self.sim, "com.apple.Preferences"); time.sleep(1.5)
+    def leave_again(self):
+        """In front for a moment, then away: the Simulator spends an app's 30 s in the background
+        even while it plays (a phone doesn't), and freezes the page once they're gone."""
+        self.launch(); self.leave()
     def forget(self):
         for name in ("last-played.json", "up-next.json"): (self.data / name).unlink(missing_ok=True)
     def last(self, video, position, duration):
@@ -138,11 +142,11 @@ def _(p): play(p); p.leave(); p.plays(BUNNY); p.seek_to_end(); p.plays(not_video
 @scenario("three videos end in a row in the background")
 def _(p):
     s = play(p); p.leave()
-    for _ in range(3): was = s["page"]["id"]; p.seek_to_end(); s = p.plays(not_video=was, within=40)
+    for _ in range(3): was = s["page"]["id"]; p.leave_again(); p.seek_to_end(); s = p.plays(not_video=was, within=40)
 @scenario("video ends with one queued: the queued one plays")
 def _(p): play(p); p.do("queue", SINTEL); p.seek_to_end(); s = p.plays(SINTEL, within=40); time.sleep(6); s = p.plays(SINTEL); check(not s["queue"], "still queued")
 @scenario("two queued play in order in the background")
-def _(p): play(p); p.do("queue", SINTEL); p.do("queue", TEARS); p.leave(); p.seek_to_end(); p.plays(SINTEL, within=40); p.seek_to_end(); p.plays(TEARS, within=40)
+def _(p): play(p); p.do("queue", SINTEL); p.do("queue", TEARS); p.leave(); p.seek_to_end(); p.plays(SINTEL, within=40); p.leave_again(); p.seek_to_end(); p.plays(TEARS, within=40)
 @scenario("a short video ends by itself: another plays")
 def _(p): play(p, SHORT); p.plays(not_video=SHORT, within=60)
 @scenario("next from the car plays another")
@@ -275,7 +279,7 @@ def _(p):
     for _ in range(5): p.leave(); p.launch()
     p.plays(BUNNY)
 @scenario("plays for a while in the background without stopping")
-def _(p): play(p); p.leave(); a = p.plays(BUNNY); t = time.time(); time.sleep(25); b = p.plays(BUNNY); gone = b["page"]["position"] - a["page"]["position"]; check(abs(gone - (time.time() - t)) < 6, f"played {gone:.0f}s of {time.time()-t:.0f}s")
+def _(p): play(p); p.leave(); a = p.plays(BUNNY); t = time.time(); time.sleep(65); b = p.plays(BUNNY); gone = b["page"]["position"] - a["page"]["position"]; check(abs(gone - (time.time() - t)) < 6, f"played {gone:.0f}s of {time.time()-t:.0f}s")
 
 @scenario("the car goes as an interruption, back in, a video is chosen")
 def _(p): play(p); p.do("route-gone-interrupt"); time.sleep(1); p.silent(5); p.do("connect"); p.do("choose", SINTEL); p.plays(SINTEL)
