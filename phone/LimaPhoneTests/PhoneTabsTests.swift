@@ -98,6 +98,31 @@ struct PhoneTabsTests {
         #expect(try JSON.parse(ChaChaPoly.open(ChaChaPoly.SealedBox(combined: last), using: key))["v"].isNull)
     }
 
+    @Test func turningOffWhileATreeIsOnItsWayStillTakesThePagesAway() async throws {
+        let (memory, folder) = try await SyncTests.macPaired()
+        let relay = SlowRelay(memory)
+        let sync = PhoneSync(root: folder, transport: relay)
+        try await sync.pair(Self.code)
+        let browser = Browser(restore: false)
+        browser.newTab(url: URL(string: "https://example.org/one")!, select: true)
+        let tabs = PhoneTabs(sync: sync, file: folder.appendingPathComponent("tabs.json"))
+        tabs.attach(browser, catchUp: false)
+        tabs.setVisible(true)
+        // The first send takes a while; Lima is told to stop meanwhile.
+        let sending = Task { await tabs.publishTree(force: true) }
+        for _ in 0..<200 where !relay.sending { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(relay.sending)
+        await tabs.setOn(false)
+        await sending.value
+        let credentials = try RelayCredentials(code: Self.code)
+        let read = try await memory.read(credentials, channel: credentials.channel("records"), after: [:])
+        let frames = try #require(read.streams.first { $0.device == credentials.handle(sync.device + ".tabs") }.map { PhoneTabs.unframe($0.frames) })
+        let key = try PhoneTabs.recordsKey(Self.code)
+        let records = try frames.map { try JSON.parse(ChaChaPoly.open(ChaChaPoly.SealedBox(combined: $0), using: key)) }
+        #expect(records.count >= 2 && records.dropLast().allSatisfy { !$0["v"].isNull } && records.last?["v"].isNull == true, "the empty tree is last: \(records.map { $0["v"].isNull ? "empty" : "tree" }) \(tabs.log)")
+        #expect((records.last?["t"].number ?? 0) > (records.first?["t"].number ?? 0), "and newer")
+    }
+
     @Test func aMacAskingForThePageInFrontGetsItsAddress() async throws {
         let (relay, folder) = try await SyncTests.macPaired()
         let sync = PhoneSync(root: folder, transport: relay)
@@ -122,5 +147,37 @@ struct PhoneTabsTests {
         let states = try await relay.states(credentials, channel: credentials.channel("tabs"))
         let mine = try JSON.parse(#require(states.first { $0.device == sync.handle }.flatMap { RelayLive.open($0.data, credentials) }))
         #expect(mine["tabs"].items.first?["selected"] == false, "a page handed to a Mac isn't claimed here until it comes to front again")
+    }
+}
+
+/// The relay in memory, with a first send to a log that takes a while.
+private final class SlowRelay: RelayTransport, @unchecked Sendable {
+    private let relay: MemoryRelay
+    private let lock = NSLock()
+    private var started = false
+    var sending: Bool { lock.withLock { started } }
+
+    init(_ relay: MemoryRelay) { self.relay = relay }
+
+    func append(_ credentials: RelayCredentials, channel: String, device: String, generation: String, frames: Data) async throws {
+        if lock.withLock({ defer { started = true }; return !started }) { try await Task.sleep(for: .milliseconds(400)) }
+        try await relay.append(credentials, channel: channel, device: device, generation: generation, frames: frames)
+    }
+    func putPairing(_ credentials: RelayCredentials, _ sealed: Data) async throws -> RelayPairingResult { try await relay.putPairing(credentials, sealed) }
+    func pairing(_ credentials: RelayCredentials) async throws -> Data? { try await relay.pairing(credentials) }
+    func read(_ credentials: RelayCredentials, channel: String, after: [String: RelayCursor]) async throws -> (streams: [RelayStream], more: Bool) {
+        try await relay.read(credentials, channel: channel, after: after)
+    }
+    func putState(_ credentials: RelayCredentials, channel: String, device: String, data: Data, ttl: Int) async throws {
+        try await relay.putState(credentials, channel: channel, device: device, data: data, ttl: ttl)
+    }
+    func states(_ credentials: RelayCredentials, channel: String) async throws -> [RelayState] { try await relay.states(credentials, channel: channel) }
+    func send(_ credentials: RelayCredentials, to device: String, data: Data) async throws { try await relay.send(credentials, to: device, data: data) }
+    func inbox(_ credentials: RelayCredentials, device: String) async throws -> [RelayMessage] { try await relay.inbox(credentials, device: device) }
+    func acknowledge(_ credentials: RelayCredentials, device: String, message: String) async throws { try await relay.acknowledge(credentials, device: device, message: message) }
+    func devices(_ credentials: RelayCredentials) async throws -> [(device: String, connected: Bool)] { try await relay.devices(credentials) }
+    func forget(_ credentials: RelayCredentials, device: String) async throws { try await relay.forget(credentials, device: device) }
+    func listen(_ credentials: RelayCredentials, device: String, events: @escaping @Sendable (RelayEvent) -> Void) async throws {
+        try await relay.listen(credentials, device: device, events: events)
     }
 }

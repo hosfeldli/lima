@@ -128,6 +128,7 @@ final class PhoneTabs {
 
     var paired: Bool { sync.paired }
     private var active: Bool { on && sync.paired }
+    @ObservationIgnored private var appending: Task<Void, any Error>?
     var channel: String? { sync.handle.map { "c:\u{2}phone\u{1}" + $0 } }
     /// The phone's own log on the records channel.
     var logHandle: String? { sync.credentials?.handle(sync.device + ".tabs") }
@@ -400,7 +401,7 @@ final class PhoneTabs {
     /// Sends the phone's tree when it changed since it was last sent or taken in.
     func publishTree(force: Bool = false) async {
         guard active, !applying, let credentials = sync.credentials, let code = sync.code, let channel, let logHandle,
-              let key = try? Self.recordsKey(code), let made = await tree() else { return }
+              let key = try? Self.recordsKey(code), let made = await tree(), active else { return }
         let items = made.items
         let old = saved["record"]
         if !force, saved["sent"] == .array(items) { return }
@@ -432,7 +433,19 @@ final class PhoneTabs {
 
     /// Appends to the phone's log; the first time, and past 1 MB, the log
     /// starts again (a new generation) with only the phone's latest record.
+    /// One at a time and in order, so the empty tree sent on turning off is always
+    /// the last: a tree still on its way then can't put your pages back after it.
     private func append(_ record: JSON, credentials: RelayCredentials, key: SymmetricKey, handle: String) async throws {
+        let previous = appending
+        let task = Task { @MainActor in
+            _ = await previous?.result
+            try await self.appendNow(record, credentials: credentials, key: key, handle: handle)
+        }
+        appending = task
+        try await task.value
+    }
+
+    private func appendNow(_ record: JSON, credentials: RelayCredentials, key: SymmetricKey, handle: String) async throws {
         let frame = Self.frame(try ChaChaPoly.seal(record.data, using: key).combined)
         var generation = saved["generation"].string
         var bytes = saved["logBytes"].int ?? 0
@@ -459,7 +472,7 @@ final class PhoneTabs {
         sentPresence = ""
         if let code = sync.code, let key = try? Self.recordsKey(code), let channel, let logHandle {
             let old = saved["record"]
-            let record: JSON = ["k": .string(Self.kind), "i": .string(channel), "t": .number(max(LocalFiles.now(), (old["t"].number ?? 0) + 1)),
+            let record: JSON = ["k": .string(Self.kind), "i": .string(channel), "t": .number(max(LocalFiles.now(), (old["t"].number ?? 0) + 1) + 1),
                                 "d": .string(sync.device), "l": true]
             do {
                 try await append(record, credentials: credentials, key: key, handle: logHandle)
