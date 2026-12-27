@@ -270,6 +270,19 @@ A video plays until you pause it, with a pause button: YouTube's own on the play
 
 The scene is declared in `phone/LimaPhone-Info.plist`. Apple granted the `com.apple.developer.carplay-audio` entitlement to the team on Dec 25, 2026, so `phone/LimaPhone.entitlements` (CarPlay and the App Group) applies to every SDK, and phone and TestFlight builds carry it. To check it, use Apple's CarPlay Simulator (Additional Tools for Xcode) with the iPhone on a cable; for a locked phone, turn on Allow CarPlay While Locked for the "CarPlay Simulator" car in Settings › General › CarPlay. The Simulator's own CarPlay screen doesn't take clicks. With `-LimaPlayUpNext YES` (Debug), the app plays the first listed video as a CarPlay choice would.
 
+## Siri
+
+Siri and the Shortcuts app run Lima's App Intents (`phone/LimaPhone/Siri/`). It's on the phone only: no server, no account, and nothing is sent anywhere by Lima.
+
+- **`CookVoice`** is Cook along by voice, and what every cooking action calls. It moves the same run (`CookTimers.setRun`), ticks (`state.done`) and timers (the same sync ids and labels) as the recipe page, so the page, the widgets, the alarms and the Macs follow. How a recipe is read comes from Lima's own modules: phone-cookbook.js `cookPlan` gives the steps in Cook along's order with the timer the page offers on each, and the amounts at your servings and measures, in words ("2 tbsp" is read as "2 tablespoons"). The plan of the recipe being cooked is kept in `Cookbook/cooking.json` (complete protection), so with Lima closed an answer doesn't wait for the module host. What you're cooking is the run changed last, on a recipe that's in the Cookbook, within 12 hours.
+- **The page follows.** cookbook.js takes a record's new `state` while cooking when it has nothing of its own to save, so a step done by voice is ticked on the page. Siri's Cook opens the Cookbook tab at the recipe with `cook=1` (`AppRouter.cook`).
+- **Phrases** (`LimaShortcuts`): ten App Shortcuts, Apple's limit, each phrase with the app's name in it, as Apple requires. Recipe names (the newest 80, with a short name such as "Chocolate Chip Cookies" for "Best Chocolate Chip Cookies Recipe") and the ingredients of the recipe being cooked are given to Siri by `SiriWords`, when they change. The rest (Open Recipe, Open, Read and Add to Note) are in the Shortcuts app.
+- **Locked.** Lima's files can't be read while the phone is locked, so each action asks for it to be unlocked (`requiresLocalDeviceAuthentication`), and `CookVoice.ready` refuses before a store is touched: one read while locked would look empty. Locked notes are never offered to Siri, by title or text.
+- **Ringing.** A timer started by Siri waits for its alarm to be set before Siri answers, and says so when Lima isn't allowed to ring.
+- **Limits.** Siri needs "Lima" in every phrase, and can't answer to a bare "next step". A recipe found on a page has to be saved first. Whether Siri hears a phrase right can only be tried by voice on an iPhone.
+
+Tests: `CookVoiceTests` (what's done and said), and `SiriFlowTests`, run by `phone/scripts/siri_actions.py` with `AppIntentsTesting` (iOS 27): it runs the actions from outside the app, with Lima on screen, in the background and closed. iOS allows that only when the app and the test are signed alike, so `make phone-test` signs to run locally (`CODE_SIGN_IDENTITY=-`).
+
 ## Which page opens first
 
 Settings has Open Lima To: Search (the default), YouTube, Notebook, Cookbook, or Where I Left Off. It applies when Lima starts (a cold launch); coming back from the background keeps the page you were on. A link wins: a widget or the control that opens a page, a note or a recipe opens there, whatever the setting.

@@ -146,6 +146,8 @@ final class AppRouter {
     private(set) var settings: AppSettings
     var note: String?
     var recipe: String?
+    /// A recipe to open in Cook along (Siri), whose run is already going.
+    var cooking: String?
     var quickNote: QuickNote?
     /// Settings as a sheet over the page you're on.
     var showingSettings = false
@@ -247,6 +249,14 @@ final class AppRouter {
         case .recipe(let id): recipe = id
         case .newNote: newQuickNote()
         }
+    }
+
+    /// Siri's Cook: the recipe in Cook along, in front of whatever was open.
+    func cook(_ id: String) {
+        showingSettings = false
+        quickNote = nil
+        page = .cookbook
+        cooking = id
     }
 
     /// Opens the quick note sheet over whatever is showing: the Notebook's +,

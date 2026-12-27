@@ -65,6 +65,8 @@ struct SettingsView: View {
                     .accessibilityIdentifier("settings-youtube")
                 NavigationLink { PrivacySettings() } label: { SettingsLabel("Privacy", "hand.raised") }
                     .accessibilityIdentifier("settings-privacy")
+                NavigationLink { SiriSettings() } label: { SettingsLabel("Siri", "mic") }
+                    .accessibilityIdentifier("settings-siri")
                 NavigationLink(value: SettingsRoute.sync) {
                     LabeledContent { Text(sync.paired ? "On" : "Off") } label: { SettingsLabel("Sync", "arrow.triangle.2.circlepath") }
                 }

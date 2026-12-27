@@ -140,18 +140,19 @@ struct RecipePageContent: View {
 @Observable
 @MainActor
 final class RecipePageController: NSObject {
-    static func url(for id: String?, book: Bool = false) -> URL {
+    static func url(for id: String?, book: Bool = false, cook: Bool = false) -> URL {
         var parts = URLComponents(string: "\(ModuleHost.scheme)://lima/cookbook.html")!
         parts.queryItems = [URLQueryItem(name: "view", value: "cookbook")]
         if book { parts.queryItems?.append(URLQueryItem(name: "book", value: "1")) }
         if let id { parts.queryItems?.append(URLQueryItem(name: "recipe", value: id)) }
+        if cook, id != nil { parts.queryItems?.append(URLQueryItem(name: "cook", value: "1")) }
         return parts.url!
     }
 
     /// The whole Cookbook as the Mac's book, one page at a time, for the
     /// Cookbook tab: its contents, chapters, search and recipes, turned by hand.
-    static func book(opening id: String? = nil, store: CookbookStore = .shared) -> RecipePageController {
-        RecipePageController(id: id, bridge: RecipePageBridge(store: store), foundOnPage: false, inBook: true)
+    static func book(opening id: String? = nil, cook: Bool = false, store: CookbookStore = .shared) -> RecipePageController {
+        RecipePageController(id: id, bridge: RecipePageBridge(store: store), foundOnPage: false, inBook: true, cook: cook)
     }
 
     /// The page for a source: a saved recipe, or a found one (already saved, or held unsaved).
@@ -189,7 +190,7 @@ final class RecipePageController: NSObject {
     var saveError: String?
     @ObservationIgnored private var deleteAnswer: CheckedContinuation<Bool, Never>?
 
-    private init(id: String?, bridge: RecipePageBridge, foundOnPage: Bool, inBook: Bool = false) {
+    private init(id: String?, bridge: RecipePageBridge, foundOnPage: Bool, inBook: Bool = false, cook: Bool = false) {
         self.recipeID = id ?? ""
         self.bridge = bridge
         self.foundOnPage = foundOnPage
@@ -236,7 +237,7 @@ final class RecipePageController: NSObject {
                 self.askingDelete = true
             }
         }
-        view.load(URLRequest(url: Self.url(for: id, book: inBook)))
+        view.load(URLRequest(url: Self.url(for: id, book: inBook, cook: cook)))
     }
 
     var record: JSON? { bridge.pending ?? (recipeID.isEmpty ? nil : bridge.store.record(recipeID)) }
@@ -282,6 +283,21 @@ final class RecipePageController: NSObject {
                 guard let self, (result as? Bool) != true else { return }
                 self.ready = false
                 self.webView.load(URLRequest(url: Self.url(for: id, book: true)))
+            }
+        }
+    }
+
+    /// Opens a recipe in Cook along, whose run Siri has started. On that recipe and
+    /// cooking already, the page follows the run by itself.
+    func cook(_ id: String) {
+        guard inBook, LocalFiles.safeID(id), !(cooking && recipeID == id) else { return }
+        waiting = nil
+        // The page's last changes are kept first.
+        webView.evaluateJavaScript("window.limaPhoneLeave?.()") { [weak self] _, _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.ready = false
+                self.webView.load(URLRequest(url: Self.url(for: id, book: true, cook: true)))
             }
         }
     }

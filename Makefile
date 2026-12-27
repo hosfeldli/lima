@@ -200,6 +200,7 @@ phone:
 	  CODE_SIGNING_ALLOWED=NO build
 
 # The phone's Swift Testing tests (stores, the module bridge, recipe scaling), in the visible Simulator.
+# Signed to run locally: iOS runs Siri actions for a test only when it and the app are signed alike.
 phone-test:
 	open -a Simulator 2>/dev/null || open -a DeviceHub
 	xcrun simctl boot '$(PHONE_SIM)' 2>/dev/null || true
@@ -209,9 +210,10 @@ phone-test:
 	sleep 5
 	xcodebuild -project phone/LimaPhone.xcodeproj -scheme LimaPhone -sdk iphonesimulator \
 	  -destination 'platform=iOS Simulator,name=$(PHONE_SIM)' -derivedDataPath $(PHONE_DD) \
-	  CODE_SIGNING_ALLOWED=NO test
+	  CODE_SIGN_IDENTITY=- test
 	node phone/scripts/recipe_bundle_check.mjs
 	python3 phone/scripts/timer_sync_e2e.py '$(PHONE_SIM)'
+	PHONE_DD=$(PHONE_DD) python3 phone/scripts/siri_actions.py '$(PHONE_SIM)'
 	@if [ -d build/Lima.app ]; then python3 phone/scripts/notebook_sync_e2e.py '$(PHONE_SIM)' build/Lima.app; \
 	else echo "notebook_sync_e2e.py skipped: make browser first"; fi
 

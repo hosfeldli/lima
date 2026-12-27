@@ -373,6 +373,8 @@ export async function renderCookbook(app) {
       address(`?view=cookbook&recipe=${encodeURIComponent(id)}${cook ? "&cook=1" : ""}`);
       setPage(recipe.title || "Cookbook", "cookbook");
       animate(delta);
+      // Opened to cook: a run already going (Siri started it) is found before asking which part first.
+      if (cook) await timerRequest({ op: "list" }).catch(() => {});
       if (cook || timerSnapshot().runs.some(run => run.recipe === runKey(id))) startCooking({ ask: cook });
       else draw();
     } catch (error) { fail(error); }
@@ -731,6 +733,16 @@ export async function renderCookbook(app) {
   });
   onEvent(async message => {
     if (message?.event !== "cookbook.changed") return;
+    // Cooking, a step done elsewhere (Siri on the iPhone, another device) is
+    // done here too; an edit of ours still to be saved goes first.
+    if (cooking && recipe && message.data?.id === recipe.id && !message.data?.deleted && !dirty) {
+      const fresh = await call("cookbook.get", { id: recipe.id }).catch(() => null);
+      if (fresh && recipe?.id === fresh.id && !dirty && JSON.stringify(fresh.state ?? {}) !== JSON.stringify(recipe.state)) {
+        recipe.state = fresh.state ?? {};
+        recipe.cookedAt = fresh.cookedAt;
+        if (run()) drawCooking();
+      }
+    }
     // Our own save comes back as this too.
     if (recipe && message.data?.id === recipe.id && Date.now() - savedAt < 3000) return;
     await load();

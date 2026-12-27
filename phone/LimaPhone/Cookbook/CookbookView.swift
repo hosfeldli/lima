@@ -25,15 +25,24 @@ struct CookbookView: View {
         .task {
             // The book opens at the recipe a link asked for, else at its contents.
             guard book == nil else { return }
-            let id = router.recipe
+            let id = router.cooking ?? router.recipe
+            let cook = router.cooking != nil
             router.recipe = nil
-            book = .book(opening: id.flatMap { CookbookStore.shared.record($0) != nil ? $0 : nil })
+            router.cooking = nil
+            book = .book(opening: id.flatMap { CookbookStore.shared.record($0) != nil ? $0 : nil }, cook: cook)
         }
         // `lima://recipe/<id>` (the timers widget) and Search: that recipe's page in the book.
         .onChange(of: router.recipe) { _, id in
             guard let id, let book else { return }
             router.recipe = nil
             if CookbookStore.shared.record(id) != nil { book.open(id) }
+        }
+        // Siri's Cook: that recipe in Cook along.
+        .onChange(of: router.cooking) { _, id in
+            guard let id, let book else { return }
+            router.cooking = nil
+            shopping = false
+            if CookbookStore.shared.record(id) != nil { book.cook(id) }
         }
     }
 }

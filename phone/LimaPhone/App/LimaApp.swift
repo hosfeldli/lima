@@ -49,6 +49,7 @@ struct LimaApp: App {
                     // first, so the first screen never waits on them.
                     await NotebookStore.shared.preload()
                     await CookbookStore.shared.preload()
+                    SiriWords.shared.watch()
                     await records.syncNow()
                     await notebook.pull()
                     await timers.pull()
