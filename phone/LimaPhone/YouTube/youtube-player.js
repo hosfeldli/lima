@@ -476,8 +476,23 @@
   }
   let lastUpNext = "";
   let upNextTimer = 0;
+  // YouTube goes on to another video by itself too (its own countdown), and its player can
+  // stop dead there: the app looks after that video like one Lima started.
+  let arrivedAt = null;
+  const lookAfterArrival = () => {
+    const id = videoID();
+    if (id === arrivedAt) return;
+    arrivedAt = id;
+    if (!id) return;
+    setTimeout(() => {
+      if (!wanted || held || videoID() !== id || window.__limaYT.state().playing) return;
+      if (player()?.getVideoData?.()?.video_id === id && atEnd(video())) return;
+      post({ type: "stuck", id });
+    }, 4000);
+  };
   const sendUpNext = () => {
     upNextTimer = 0;
+    lookAfterArrival();
     const list = upNext();
     const key = JSON.stringify(list);
     if (key !== lastUpNext) { lastUpNext = key; post(list); }

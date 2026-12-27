@@ -137,6 +137,11 @@ def play(p, video=BUNNY):
 # --- Endings and what's next
 @scenario("video ends: another plays")
 def _(p): play(p); p.seek_to_end(); p.plays(not_video=BUNNY, within=40)
+@scenario("YouTube goes on by itself and its player stops dead: the new one plays")
+def _(p):
+    play(p); time.sleep(2)
+    p.js(f"document.getElementById('movie_player').stopVideo(); history.pushState(null, '', '/watch?v={SINTEL}'); document.body.append(document.createElement('i')); 1")
+    p.plays(SINTEL, within=40)
 @scenario("video ends in the background: another plays")
 def _(p): play(p); p.leave(); p.plays(BUNNY); p.seek_to_end(); p.plays(not_video=BUNNY, within=40)
 @scenario("three videos end in a row in the background")
