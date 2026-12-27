@@ -3,7 +3,8 @@ import test from "node:test";
 import { readFileSync } from "node:fs";
 import { CHAPTERS, FIRST_PAGE, chapterOf, contents, cookSequence, cookingNow, drawingOf, factsLine, isRecipeNote, partsLine, pickDrawing, recipeBlock,
   recipeId, recordFromNote, recordFromRecipe, runKey, searchRecipes, spreadOf, spreads } from "../overlay/lima/ui/cookbook.sys.mjs";
-import { DRAWINGS, DRAWING_IDS, drawing } from "../overlay/lima/ui/cookbook-drawings.sys.mjs";
+import { DRAWINGS, DRAWING_IDS, KINDS, drawing } from "../overlay/lima/ui/cookbook-drawings.sys.mjs";
+import { PANTRY, TOOL_DRAWINGS, pantryDrawing, pantryFor, toolsFor } from "../overlay/lima/ui/cookbook-pantry.sys.mjs";
 import { bakingTips, gramsOf, isBaking, stepHints, weighIngredient } from "../overlay/lima/ui/recipe-tips.sys.mjs";
 import { parseIngredient, recipeFrom, recipeMarkdown, scaleIngredient } from "../overlay/lima/ui/recipe.sys.mjs";
 import { detectRecipe } from "../overlay/lima/ui/recipe-detect.sys.mjs";
@@ -11,8 +12,10 @@ import { parseHTML } from "./mini-dom.mjs";
 
 const page = (name, dir = "") => detectRecipe(parseHTML(readFileSync(new URL(`./fixtures/recipes/${dir}${name}`, import.meta.url), "utf8")), { url: `https://recipes.example/${name}` });
 
-test("about thirty drawings, each two layers: a wash and 1.7 px ink lines", () => {
-  assert.ok(DRAWINGS.length >= 28 && DRAWINGS.length <= 34, `${DRAWINGS.length} drawings`);
+test("over a hundred drawings, each two layers: a wash and 1.7 px ink lines", () => {
+  assert.ok(DRAWINGS.length >= 100, `${DRAWINGS.length} drawings`);
+  assert.equal(KINDS.length, 30);
+  for (const entry of DRAWINGS) if (entry.like) assert.ok(KINDS.some(kind => kind.id === entry.like), `${entry.id} is like ${entry.like}`);
   assert.equal(new Set(DRAWING_IDS).size, DRAWINGS.length, "ids are unique");
   for (const entry of DRAWINGS) {
     assert.match(entry.wash.light, /^#[0-9a-f]{6}$/i, entry.id);
@@ -33,17 +36,43 @@ test("about thirty drawings, each two layers: a wash and 1.7 px ink lines", () =
 
 test("each recipe gets the drawing its category and words call for", () => {
   const cases = [
-    [{ title: "Brown Butter Apple Pie" }, "pie"], [{ title: "Overnight Focaccia" }, "focaccia"], [{ title: "Sourdough boule" }, "bread"],
-    [{ title: "Chocolate Layer Cake with Ganache Drip" }, "cake"], [{ title: "Brown Butter Chocolate Chip Cookies" }, "cookies"],
-    [{ title: "My Weeknight Black Bean Soup" }, "soup"], [{ title: "Easy chicken korma" }, "curry"], [{ title: "Creamy Tuscan Chicken Pasta" }, "pasta"],
+    [{ title: "Brown Butter Apple Pie" }, "applepie"], [{ title: "Overnight Focaccia" }, "focaccia"], [{ title: "Sourdough boule" }, "bread"],
+    [{ title: "Chocolate Layer Cake with Ganache Drip" }, "chocolatecake"], [{ title: "Brown Butter Chocolate Chip Cookies" }, "cookies"],
+    [{ title: "My Weeknight Black Bean Soup" }, "soup"], [{ title: "Grandma Ruth's Banana Bread" }, "bananabread"], [{ title: "Smash Burgers" }, "burger"], [{ title: "Sour cherry pie" }, "cherrypie"],
+    [{ title: "Pan bagnat", ingredients: [{ name: "baguette" }] }, "bread"], [{ title: "Easy chicken korma" }, "curry"], [{ title: "Creamy Tuscan Chicken Pasta" }, "pasta"],
     [{ title: "Sheet Pan Pizza" }, "pizza"], [{ title: "Lemon ricotta pancakes with blueberry compote" }, "pancakes"],
     [{ title: "Charred Corn Salad", appendix: { course: ["Salad"] } }, "salad"], [{ title: "Pork and Cabbage Dumplings" }, "dumplings"],
     [{ title: "Crunchy Taco Salad", appendix: { course: ["Tacos"] } }, "tacos"], [{ title: "Shakshuka with Feta" }, "eggs"],
-    [{ title: "Classic Guacamole" }, "sauce"], [{ title: "Blueberry Oat Muffins" }, "cupcake"], [{ title: "Rhubarb compote", appendix: { keywords: ["jam"] } }, "preserves"],
+    [{ title: "Classic Guacamole" }, "guacamole"], [{ title: "Blueberry Oat Muffins" }, "cupcake"], [{ title: "Rhubarb compote", appendix: { keywords: ["jam"] } }, "preserves"],
     [{ title: "Something", ingredients: [{ name: "flour" }, { name: "sugar" }] }, "cake"], [{ title: "Something" }, "stew"],
   ];
   for (const [recipe, want] of cases) assert.equal(pickDrawing(recipe), want, recipe.title);
   assert.equal(drawingOf({ drawing: "fish", recipe: { title: "Pie" } }), "fish", "his choice wins");
+  assert.equal(drawingOf({ drawing: "bread", recipe: { title: "Banana bread" } }), "bananabread", "the one picked for it when there were thirty gives way to today's");
+  assert.equal(drawingOf({ drawing: "cake", recipe: { title: "Banana bread" } }), "cake", "one he chose stays");
+  assert.equal(recordFromRecipe({ title: "Banana bread", ingredients: [], steps: [] }).drawing, "", "a new recipe's is picked as it's shown");
+});
+
+test("ingredients and tools have small drawings of their own", () => {
+  const all = [...PANTRY, ...TOOL_DRAWINGS];
+  assert.ok(all.length >= 50, `${all.length}`);
+  assert.equal(new Set(all.map(entry => entry.id)).size, all.length);
+  for (const entry of all) {
+    assert.match(entry.blob, /^M[\d\s.,a-z-]+z$/i, entry.id);
+    assert.ok(entry.lines.length >= 2 && entry.lines.every(path => /^M[\d\s.,a-zA-Z-]+$/.test(path)), entry.id);
+    for (const point of [entry.blob, ...entry.lines].flatMap(path => path.match(/[ML]\s*-?\d+(\.\d+)?\s+-?\d+(\.\d+)?/g) ?? [])) {
+      assert.ok(point.slice(1).trim().split(/\s+/).map(Number).every(at => at >= 0 && at <= 64), `${entry.id}: ${point}`);
+    }
+  }
+  const cases = [["2 large eggs", "egg"], ["egg noodles", "pasta"], ["unsalted butter", "butter"], ["peanut butter", "nuts"], ["coconut milk", "coconut"], ["chicken stock", undefined],
+    ["freshly ground black pepper", "salt"], ["red bell pepper", "pepper"], ["garlic cloves", "garlic"], ["cloves garlic, minced", "garlic"], ["bread flour", "flour"], ["butternut squash", "pumpkin"],
+    ["cream cheese", "cheese"], ["cherry tomatoes", "tomato"], ["olive oil", "oil"], ["sweet potatoes", "pumpkin"], ["baking soda", undefined], ["very ripe bananas", "banana"], ["red wine vinegar", undefined], ["green beans", "peas"]];
+  for (const [text, want] of cases) assert.equal(pantryDrawing(text)?.id, want, text);
+  const recipe = { ingredients: ["flour", "salt", "bananas", "eggs", "ripe bananas"].map(name => ({ name })), steps: [{ text: "Preheat the oven." }, { text: "Whisk the eggs in a bowl." }] };
+  assert.deepEqual(pantryFor(recipe).map(entry => entry.id), ["banana", "egg", "flour", "salt"], "each once, the everyday ones last");
+  assert.equal(pantryFor(recipe, 2).length, 2);
+  assert.deepEqual(toolsFor(recipe).map(entry => entry.id), ["oven", "whisk", "bowl"]);
+  assert.deepEqual([pantryFor({}), toolsFor(null)], [[], []]);
 });
 
 test("chapters come from the kind of dish, whether it's been cooked, and time", () => {
@@ -96,7 +125,9 @@ test("a recipe from a page becomes a Cookbook record with an id, a drawing and i
   const recipe = page("tasty-groups.html", "sections/");
   const record = recordFromRecipe(recipe, { now: 1000, id: recipeId(recipe.title, () => 0) });
   assert.equal(record.id, "brown-butter-lemon-bars-aaaaaa");
-  assert.equal(record.drawing, "tart");
+  assert.equal(record.drawing, "", "picked as it's shown");
+  assert.equal(drawingOf(record), "lemonbars");
+  assert.equal(drawingOf({ ...record, recipe: { title: record.title, ingredientNames: record.recipe.ingredients.map(item => item.name ?? item.text) } }), "lemonbars", "the same in the list, which has only names");
   assert.equal(record.savedAt, 1000);
   assert.equal(record.recipe.detectedFrom, undefined);
   assert.match(factsLine(record), /^1 h 5 min · 16 bars · from recipes\.example$/);

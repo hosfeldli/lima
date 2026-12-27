@@ -115,7 +115,7 @@ const done = arguments[arguments.length - 1];
   const record = await LimaBridge.request("cookbook.get", { id: result.record.id });
   for (let i = 0; i < 60 && !gBrowser.selectedBrowser.currentURI.spec.startsWith("about:lima?view=cookbook"); i++) await wait(100);
   return { id: record.id, opened: gBrowser.selectedBrowser.currentURI.spec, ingredients: record.recipe.ingredients.length, steps: record.recipe.steps.length,
-    drawing: record.drawing, noNote: (await LimaNotesBookmarks.noteBookmarks()).length === notesBefore,
+    drawing: ChromeUtils.importESModule("resource://lima/ui/cookbook.sys.mjs").drawingOf(record), noNote: (await LimaNotesBookmarks.noteBookmarks()).length === notesBefore,
     toast: document.getElementById("lima-action-notice")?.textContent ?? "" };
 })().then(done, error => done({ error: String(error), stack: error.stack }));
 """

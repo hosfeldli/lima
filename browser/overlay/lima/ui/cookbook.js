@@ -2,7 +2,8 @@
  * desk: the contents spread, chapter pages two recipes to a page, and a
  * recipe with Cook along on the facing page. Recipes live in the runtime's
  * encrypted store (cookbook.* calls); the model is cookbook.sys.mjs, the
- * drawings cookbook-drawings.sys.mjs, tips recipe-tips.sys.mjs, and timers
+ * drawings cookbook-drawings.sys.mjs (dishes) and cookbook-pantry.sys.mjs
+ * (ingredients and tools), tips recipe-tips.sys.mjs, and timers
  * the same LimaRecipeTimers every recipe uses (recipe-view.js).
  *
  * URL: &recipe=<id> opens a recipe, &cook=1 in Cook along, &chapter=<name>
@@ -17,6 +18,7 @@ import { renderers } from "./rich-content.js";
 import { signal } from "./signal.sys.mjs";
 import { timerClock, timerLeft, timerRequest, timerSnapshot, watchTimers } from "./recipe-view.js";
 import { DRAWINGS, drawing } from "./cookbook-drawings.sys.mjs";
+import { pantryFor, toolsFor } from "./cookbook-pantry.sys.mjs";
 import { EXTRA_INDEX, timerSyncId } from "./timer-sync.sys.mjs";
 import { CHAPTERS, chapterOf, contents, cookSequence, cookingNow, drawingOf, factsLine, partsLine, runKey, searchRecipes, spreadOf, spreads } from "./cookbook.sys.mjs";
 import { bakingTips, stepHints, weighIngredient } from "./recipe-tips.sys.mjs";
@@ -41,6 +43,15 @@ export function drawingNode(id, width, height, className = "cookbook-drawing") {
     svg("path", { d: entry.blob, class: "cookbook-wash", style: `--wash-light:${entry.wash.light};--wash-dark:${entry.wash.dark}` }),
     ...entry.lines.map(d => svg("path", { d, class: "cookbook-ink" })));
   return node;
+}
+
+/** Small drawings in a row (ingredients, tools), only to look at. */
+function smallDrawings(entries, size, className) {
+  if (!entries.length) return null;
+  return el("div", { class: `cookbook-small ${className}`, "aria-hidden": "true" }, entries.map(entry =>
+    svg("svg", { viewBox: "0 0 64 64", width: size, height: size, class: "cookbook-drawing", "data-small": entry.id },
+      svg("path", { d: entry.blob, class: "cookbook-wash", style: `--wash-light:${entry.wash.light};--wash-dark:${entry.wash.dark}` }),
+      ...entry.lines.map(d => svg("path", { d, class: "cookbook-ink" })))));
 }
 
 /** The lime swash under the book's title. */
@@ -255,6 +266,16 @@ export async function renderCookbook(app) {
       syncSlot.hidden = true;
     }
   }
+  /** The foot of the contents: dishes from the book, each drawing once, newest first. */
+  function table() {
+    const shown = [...new Set([...records].sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0)).map(drawingOf))].slice(0, 6);
+    return shown.length < 2 ? null : el("div", { class: "cookbook-table", "aria-hidden": "true" }, shown.map(id => drawingNode(id, 90, 60)));
+  }
+  /** The foot of the facing page: what the book's recipes are made of, each once. */
+  function shelf(recent) {
+    const shown = [...new Set(recent.slice(0, 12).flatMap(record => pantryFor(record.recipe, 6)))].slice(0, 10);
+    return smallDrawings(shown, 48, "cookbook-shelf");
+  }
   function drawContents() {
     const { chapters } = contents(records);
     left.replaceChildren(
@@ -263,6 +284,7 @@ export async function renderCookbook(app) {
       chapters.length ? el("nav", { class: "cookbook-chapters", "aria-label": "Chapters" }, chapters.map(chapterRow)) : null,
       el("div", { class: "cookbook-now-slot" }, cookingNote()),
       syncSlot,
+      table(),
       pageNumber(1));
     paintSync();
     if (!records.length) {
@@ -284,6 +306,7 @@ export async function renderCookbook(app) {
     right.replaceChildren(label("On the stove this week"),
       card(first, "large"),
       el("div", { class: "cookbook-recent" }, rest.slice(0, 3).map(record => card(record, "small"))),
+      shelf(recent),
       pageNumber(2));
   }
   function card(record, size) {
@@ -293,15 +316,21 @@ export async function renderCookbook(app) {
       el("span", { class: "cookbook-card-text" },
         el("span", { class: "cookbook-card-title", text: record.title }),
         el("span", { class: "cookbook-card-facts", text: factsLine(record) }),
+        big ? smallDrawings(pantryFor(record.recipe, 5), 34, "cookbook-card-pantry") : null,
         big && record.note ? el("span", { class: "cookbook-card-note", text: String(record.note).split("\n")[0].slice(0, 140) }) : null));
   }
 
   /* ---------- Chapter pages ---------- */
 
+  /** A chapter opens with drawings of its dishes. */
+  function chapterArt(name) {
+    const shown = [...new Set(records.filter(record => chapterOf(record) === name).map(drawingOf))].slice(0, 4);
+    return el("div", { class: "cookbook-chapter-art", "aria-hidden": "true" }, shown.map(id => drawingNode(id, 78, 52)));
+  }
   function chapterPage(page) {
     if (!page) return [el("div", { class: "cookbook-blank" })];
     return [
-      page.first ? el("header", { class: "cookbook-chapter-head" }, label("Chapter"), el("h2", { class: "cookbook-chapter-title", text: page.chapter })) : label(page.chapter),
+      page.first ? el("header", { class: "cookbook-chapter-head" }, label("Chapter"), el("h2", { class: "cookbook-chapter-title", text: page.chapter }), chapterArt(page.chapter)) : label(page.chapter),
       ...page.records.map(record => card(record, "large")),
       pageNumber(page.number)];
   }
@@ -436,6 +465,7 @@ export async function renderCookbook(app) {
       el("h1", { class: "cookbook-recipe-title", text: recipe.title }),
       el("p", { class: "cookbook-facts", text: factsLine(recipe) }),
       data.description ? el("p", { class: "cookbook-note", text: data.description }) : null,
+      smallDrawings(pantryFor(data, 6), 52, "cookbook-pantry"),
       el("div", { class: "cookbook-need-head" }, label("You'll need"), measures()),
       servings() !== written() ? el("p", { class: "cookbook-note small", text: `Scaled from ${written()}. Times and temperatures stay the same.` }) : null,
       ingredientList(),
@@ -465,7 +495,7 @@ export async function renderCookbook(app) {
     right.replaceChildren(
       el("div", { class: "cookbook-right-head" }, label("Method"),
         el("button", { type: "button", class: "cookbook-pill primary", onclick: () => startCooking({ ask: true }) }, timerSnapshot().runs.some(run => run.recipe === runKey(recipe.id)) ? "Back to cooking" : "Cook along")),
-      el("div", { class: "cookbook-scroll" }, method()),
+      el("div", { class: "cookbook-scroll" }, method(), smallDrawings(toolsFor(recipe.recipe, 4), 60, "cookbook-tools-drawn")),
       pageNumber(pageOfRecipe() ? pageOfRecipe() + 1 : ""));
   }
 

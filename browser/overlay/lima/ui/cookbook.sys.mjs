@@ -10,7 +10,7 @@
  *     one from a note), recipe (recipe.sys.mjs `recipeFrom`), state
  *     { servings, system: "grams" | "cups", checked, done, order, step },
  *     savedAt, updatedAt, cookedAt (ms), fromNote (the note it moved from) } */
-import { DRAWINGS, drawing } from "./cookbook-drawings.sys.mjs";
+import { DRAWINGS, KINDS, drawing } from "./cookbook-drawings.sys.mjs";
 import { durationText, partLabel, recipeParts } from "./recipe.sys.mjs";
 
 /** His chapters, in the book's order; recipes he files elsewhere add more. */
@@ -23,38 +23,56 @@ export const FIRST_PAGE = 3;
 const words = value => String(value ?? "");
 const list = value => [].concat(value ?? []).map(words);
 
-/** The drawing for a recipe, from its category, title, keywords and first
- * ingredients (each drawing's words; a match in the category or title
- * counts most). */
-export function pickDrawing(recipe) {
+/** The ingredients' names: the Cookbook's list has only those. */
+const ingredientsOf = recipe => recipe?.ingredients?.map(item => words(item.name ?? item.text)) ?? list(recipe?.ingredientNames);
+
+/** The drawing among `drawings` for a recipe, from its category, title,
+ * keywords and first ingredients (each drawing's words; a match in the
+ * category or title counts most, and a particular dish named in the title
+ * beats the kind of dish it is). */
+function pickFrom(drawings, recipe) {
   const appendix = recipe?.appendix ?? {};
+  const title = words(recipe?.title);
+  const ingredients = ingredientsOf(recipe);
   const sources = [
-    [list(appendix.course).join(" "), 3], [words(recipe?.title), 3], [list(appendix.keywords).join(" "), 2],
-    [list(appendix.cuisine).join(" "), 1], [(recipe?.ingredients ?? []).slice(0, 6).map(item => words(item.name ?? item.text)).join(" "), 1],
+    [list(appendix.course).join(" "), 3], [title, 3], [list(appendix.keywords).join(" "), 2],
+    [list(appendix.cuisine).join(" "), 1], [ingredients.slice(0, 6).join(" "), 1],
   ];
   let best = null, bestScore = 0;
-  for (const entry of DRAWINGS) {
+  for (const entry of drawings) {
     let score = 0;
-    for (const [text, weight] of sources) if (text && entry.words.test(text)) score += weight;
+    // A particular dish goes by its name: baguettes in the ingredients don't make one.
+    if (entry.like) score = entry.words.test(title) ? 10 : 0;
+    else for (const [text, weight] of sources) if (text && entry.words.test(text)) score += weight;
     if (!score) continue;
     score += entry.weight / 10;
     if (score > bestScore) { best = entry; bestScore = score; }
   }
   if (best) return best.id;
-  const flour = (recipe?.ingredients ?? []).some(item => /\bflour\b/i.test(words(item.name ?? item.text)));
-  const sugar = (recipe?.ingredients ?? []).some(item => /\bsugar\b/i.test(words(item.name ?? item.text)));
+  const flour = ingredients.some(name => /\bflour\b/i.test(name));
+  const sugar = ingredients.some(name => /\bsugar\b/i.test(name));
   return flour && sugar ? "cake" : flour ? "bread" : "stew";
 }
 
+/** The drawing Lima picks for a recipe. */
+export const pickDrawing = recipe => pickFrom(DRAWINGS, recipe);
+
 const SWEET = new Set(["pie", "tart", "cake", "cupcake", "cookies", "brownies", "icecream", "pancakes"]);
 
-/** The recipe's drawing: his choice, else the one picked for it. */
-export const drawingOf = record => drawing(record?.drawing || pickDrawing(record?.recipe ?? {})).id;
+/** The recipe's drawing: his choice, else the one picked for it. Recipes
+ * saved when there were thirty kept the one Lima picked then as if he had
+ * chosen it; those take today's pick. */
+export function drawingOf(record) {
+  const recipe = record?.recipe ?? {};
+  const kept = record?.drawing;
+  return drawing(kept && kept !== pickFrom(KINDS, recipe) ? kept : pickDrawing(recipe)).id;
+}
 
 /** The chapter a recipe is in: his choice, else from its kind and time. */
 export function chapterOf(record) {
   if (record?.chapter) return record.chapter;
-  const kind = drawingOf(record);
+  const shown = drawing(drawingOf(record));
+  const kind = shown.like || shown.id;
   if (kind === "bread" || kind === "focaccia") return "Breads";
   if (SWEET.has(kind) && kind !== "pancakes") return "Bakes and sweets";
   if (["soup", "stew", "curry"].includes(kind)) return "Soups and stews";
@@ -154,7 +172,7 @@ export function recipeId(title, random = Math.random) {
 /** A recipe read from a page, as the Cookbook keeps it. */
 export function recordFromRecipe(recipe, { id = recipeId(recipe?.title ?? "Recipe"), now = Date.now(), note = "" } = {}) {
   const { detectedFrom, ...clean } = recipe ?? {};
-  return { id, title: clean.title || "Recipe", chapter: "", drawing: pickDrawing(clean), note, recipe: clean, state: {}, savedAt: now };
+  return { id, title: clean.title || "Recipe", chapter: "", drawing: "", note, recipe: clean, state: {}, savedAt: now };
 }
 
 const RECIPE_BLOCK = /```recipe[^\n]*\n([\s\S]*?)\n```/;

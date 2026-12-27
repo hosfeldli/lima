@@ -178,6 +178,18 @@ main.cookbook {
 .cookbook-print::before { left: -10px; rotate: -32deg; }
 .cookbook-print::after { right: -10px; rotate: 28deg; }
 
+/* Ingredients and tools, a row of small ones; dishes along a page. */
+.cookbook-small { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 6px 14px; }
+.cookbook-pantry { flex-wrap: nowrap; }
+.cookbook-pantry .cookbook-drawing { flex: 0 1 auto; min-width: 0; }
+.cookbook-shelf { justify-content: space-evenly; margin-top: auto; padding: 18px 8px 0; gap: 10px 26px; }
+:is(.cookbook-table, .cookbook-shelf) + .cookbook-page-number { margin-top: 0; }
+.cookbook-card-pantry { gap: 4px 8px; margin-top: 4px; }
+.cookbook-tools-drawn { justify-content: center; gap: 8px 22px; margin: 26px 0 8px; }
+.cookbook-table, .cookbook-chapter-art { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: flex-end; }
+.cookbook-table { justify-content: space-evenly; margin-top: auto; padding-top: 18px; }
+.cookbook-chapter-art { margin-top: 10px; }
+
 /* ---------- Contents ---------- */
 .cookbook-chapters { display: flex; flex-direction: column; gap: 4px; }
 .cookbook-chapter, .cookbook-hit, .cookbook-card {
