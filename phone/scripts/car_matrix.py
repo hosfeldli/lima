@@ -59,6 +59,8 @@ class Phone:
 
     def js(self, script): return self.do("js", script)
     def seek_to_end(self):
+        # A live stream's recording can't be taken to its end: an ordinary video instead.
+        if ((self.do("state").get("page") or {}).get("duration") or 0) > 5400: self.do("choose", SINTEL); self.plays(SINTEL)
         # A long video's end can take a second try, as someone dragging the bar would.
         for _ in range(3):
             page = self.do("state").get("page") or {}
@@ -166,6 +168,33 @@ def _(p): play(p); p.do("repeat"); p.seek_to_end(); time.sleep(8); p.plays(BUNNY
 def _(p): play(p); p.do("repeat"); p.do("choose", SINTEL); s = p.plays(SINTEL); check(not s["repeating"], "still repeating"); p.seek_to_end(); p.plays(not_video=SINTEL, within=40)
 @scenario("speed holds for the next video")
 def _(p): play(p); p.do("rate"); p.do("choose", SINTEL); p.plays(SINTEL); time.sleep(2); s = p.do("state"); check(abs(s["page"]["rate"] - s["rate"]) < 0.01, f"plays at {s['page']['rate']}, the car says {s['rate']}")
+
+STOP_SHORT = "(()=>{const v=[...document.querySelectorAll('video')].find(v=>!v.paused);v.currentTime=v.duration-0.4;v.pause();return 1})()"
+@scenario("a video stops just short of its end in the background: another plays")
+def _(p): play(p); p.leave(); p.js(STOP_SHORT); p.plays(not_video=BUNNY, within=40)
+@scenario("a video stops just short of its end on the phone, one queued")
+def _(p): play(p); p.do("queue", SINTEL); p.js(STOP_SHORT); p.plays(SINTEL, within=40)
+@scenario("a call right at a video's end: silent during it, then another plays")
+def _(p): play(p); p.do("interrupt"); p.js("(()=>{const v=document.querySelector('video');v.currentTime=v.duration-0.2;return 1})()"); p.silent(6); p.do("interrupt-over"); p.plays(not_video=BUNNY, within=40)
+@scenario("paused by you at a video's end: nothing starts")
+def _(p): play(p); p.seek_to_end(); p.js("window.__limaYT.pause()"); p.silent(9)
+@scenario("YouTube's own places fill: Subscriptions, You, History, and Home again")
+def _(p):
+    p.launch(); time.sleep(6)
+    for path in ("/feed/subscriptions", "/feed/library", "/feed/history", "/", "/feed/history"):
+        p.js(f"window.__limaGo('{path}')"); time.sleep(8)
+        found = p.js("[location.pathname, (document.querySelector('.page-container')?.innerText || '').trim().length].join(' ')").get("result", "")
+        # Signed out, as here, YouTube's sign-in page stands in for yours.
+        check(found.startswith("/feed/library" if path != "/" else "/") and int(found.split()[1]) > 10, f"{path}: {found}")
+
+@scenario("YouTube's Autoplay is off: nothing follows")
+def _(p):
+    play(p); time.sleep(3)
+    p.js("document.querySelector('.ytwAutonavToggleButtonHost[aria-pressed=\"true\"]')?.click();1"); time.sleep(1)
+    try:
+        check(p.js("document.querySelector('.ytwAutonavToggleButtonHost')?.getAttribute('aria-pressed')").get("result") == "false", "the switch isn't there")
+        p.seek_to_end(); time.sleep(5); p.silent(16)
+    finally: p.js("document.querySelector('.ytwAutonavToggleButtonHost[aria-pressed=\"false\"]')?.click();1"); time.sleep(1)
 
 # --- Choosing
 @scenario("chosen in the background, from Home")

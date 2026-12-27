@@ -295,7 +295,7 @@ struct SendToMacTests {
         #expect(!browser.tabs.contains { $0.url?.absoluteString == "https://example.org/read-later" })
 
         // The Mac opens it and later closes it: it leaves the tree for good.
-        let mac: JSON = ["k": "containerTabs", "i": .string(channel), "t": .number((record["t"].number ?? 0) + 10), "d": "mac-1", "l": true, "v": [
+        let mac: JSON = ["k": "containerTabs", "i": .string(channel), "t": .number(max(record["t"].number ?? 0, LocalFiles.now()) + 10_000), "d": "mac-1", "l": true, "v": [
             "items": [["key": "https://example.org/keep", "url": "https://example.org/keep", "title": "Keep", "path": []]],
             "removed": ["https://example.org/read-later"]]]
         try await relay.append(credentials, channel: credentials.channel("records"), device: credentials.handle("mac-1"), generation: "g",

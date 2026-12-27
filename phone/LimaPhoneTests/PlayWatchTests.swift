@@ -27,7 +27,14 @@ struct PlayWatchTests {
 
     @Test func aThirdVideoYouWentToCounts() {
         var watch = PlayWatch(target: "b", before: "a")
-        #expect(steps(&watch, [Page(id: "c", position: 1, playing: true), Page(id: "c", position: 2, playing: true)]).last == .done)
+        #expect(steps(&watch, [Page(id: "c", position: 1, playing: true, chosen: true), Page(id: "c", position: 2, playing: true, chosen: true)]).last == .done)
+    }
+
+    @Test func aThirdVideoYouTubePutOnByItselfDoesNot() {
+        var watch = PlayWatch(target: "b", before: "a")
+        let seen = steps(&watch, (1...5).map { Page(id: "c", position: Double($0), playing: true) as Page? })
+        #expect(!seen.contains(.done))
+        #expect(seen.contains(.load), "the one asked for, within a few seconds")
     }
 
     @Test func nextCountsOnceItIsAnotherVideo() {

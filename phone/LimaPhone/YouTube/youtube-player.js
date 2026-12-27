@@ -56,9 +56,11 @@
   const atEnd = v => !!v && (v.ended || (Number.isFinite(v.duration) && v.duration > 0 && v.currentTime >= v.duration - 0.6));
   // A pause right after your finger was on the player is yours.
   let touched = { at: 0, player: false };
+  let tappedVideo = 0;
   for (const name of ["pointerdown", "touchstart", "click", "keydown"]) {
     document.addEventListener(name, event => {
       // A video you tap, or the player, is yours to start.
+      if (event.isTrusted && event.target?.closest?.("a[href*='/watch']")) tappedVideo = Date.now();
       if (event.isTrusted && event.target?.closest?.("a[href*='/watch'], #player, #movie_player, ytm-player")) pausedFlag.set(false);
       if (event.isTrusted) touched = { at: Date.now(), player: !!event.target?.closest?.("#player, #movie_player, ytm-custom-control, .player-controls-content, ytm-player") };
     }, true);
@@ -101,7 +103,8 @@
   const begin = () => { want(true); hold(false); pausedFlag.set(false); wantSound(); };
   document.addEventListener("pause", event => {
     const v = event.target;
-    if (!isMain(v) || atEnd(v) || isAd(v)) return;
+    if (!isMain(v) || isAd(v)) return;
+    if (atEnd(v)) { nearEnd(v); return; }
     if (tappedPause()) { pausedByYou(); return; }
     if (wanted && !held) resume();
   }, true);
@@ -212,16 +215,41 @@
 
   // A video that ends plays the first one you chose with Play Next, before
   // YouTube's own autoplay (the app answers null when nothing is queued).
-  document.addEventListener("ended", async event => {
-    const v = event.target;
-    if (!(v instanceof HTMLVideoElement) || isAd(v)) return;
+  // A video can also stop a moment short of its end (off the screen, mostly), and YouTube
+  // never says it ended: over all the same. Never asked to play on there: YouTube takes
+  // that as playing it again.
+  let finishedAt = 0, endTimer = 0;
+  const nearEnd = v => {
+    if (endTimer || !wanted || !isMain(v)) return;
+    const id = videoID();
+    endTimer = setTimeout(() => {
+      endTimer = 0;
+      if (wanted && !held && !repeating && videoID() === id && video() === v && atEnd(v) && !isAd(v)) finished(v);
+    }, 1500);
+  };
+  for (const name of ["timeupdate", "seeked", "waiting"]) {
+    document.addEventListener(name, event => { if (event.target instanceof HTMLVideoElement && atEnd(event.target)) nearEnd(event.target); }, true);
+  }
+  // Once for each ending: the address names the next video before the player has it.
+  const finished = async v => {
+    // During a call it waits (`hold`).
+    if (held || Date.now() - finishedAt < 4000) return;
+    finishedAt = Date.now();
     // YouTube's own next starts muted without a tap: it goes on with sound, as this one had it.
     if (isMain(v) && wanted && !v.muted) wantSound();
     const queued = await ask({ type: "queueNext" });
     if (typeof queued === "string" && queued) { window.__limaYT?.playVideo(queued); return; }
     // In the car, or with Lima off the screen, the next one starts at once: once the sound
     // stops, iOS may stop Lima before YouTube's own countdown is over.
-    if (wanted && await ask({ type: "goOn" }) === true && atEnd(v)) window.__limaYT?.next();
+    // With Lima in front, YouTube's countdown shows first, and a touch on the player stops
+    // it. With YouTube's Autoplay switch off, nothing follows.
+    if (document.querySelector(".ytwAutonavToggleButtonHost")?.getAttribute("aria-pressed") === "false") return;
+    const ended = Date.now(), id = videoID();
+    if (await ask({ type: "goOn" }) !== true) await new Promise(done => setTimeout(done, 9000));
+    if (wanted && !held && videoID() === id && atEnd(v) && !(touched.player && touched.at > ended)) window.__limaYT?.next();
+  };
+  document.addEventListener("ended", event => {
+    if (event.target instanceof HTMLVideoElement && !isAd(event.target)) finished(event.target);
   }, true);
 
   // ---- Sound for videos Lima started ------------------------------------------------
@@ -279,7 +307,7 @@
     willBackground() {},
     // A call or Siri has the audio (on), and gave it back (off).
     // Over for good (another app plays now): as a pause.
-    hold(on, forGood) { hold(on); if (forGood) { if (wanted) this.pause(); } else if (!held && wanted) resume(); },
+    hold(on, forGood) { hold(on); if (forGood) { if (wanted) this.pause(); } else if (!held && wanted) { const v = video(); if (isMain(v) && atEnd(v)) finished(v); else resume(); } },
     wanted: () => wanted,
     // Through YouTube's own player where it has one: it pauses a video started
     // behind its back again, so Now Playing's play didn't hold.
@@ -387,7 +415,11 @@
     // For the app's watch over a start: metadata, and whether it can and does go on.
     state() {
       const v = video(), b = v?.buffered;
-      return { ...metadata(), muted: !!v?.muted, problem: problem(), held, paused: pausedFlag.get(), buffered: b?.length ? b.end(b.length - 1) : 0 };
+      const now = metadata();
+      // The video the player has: the page's address can be ahead of it.
+      const has = player()?.getVideoData?.()?.video_id;
+      if (has && now.id && has !== now.id) now.playing = false;
+      return { ...now, chosen: tappedVideo && Date.now() - tappedVideo < 20000, muted: !!v?.muted, problem: problem(), held, paused: pausedFlag.get(), buffered: b?.length ? b.end(b.length - 1) : 0 };
     },
   };
 
@@ -438,7 +470,9 @@
         item.length ||= data.length;
       }
     }
-    return { type: "upNext", watching: !!current, items };
+    // Films YouTube sells ("Drama • 1956", no views) don't play here.
+    const plays = items.filter(item => item.views || !/ • (19|20)\d\d$/.test(item.channel || ""));
+    return { type: "upNext", watching: !!current, items: plays };
   }
   let lastUpNext = "";
   let upNextTimer = 0;

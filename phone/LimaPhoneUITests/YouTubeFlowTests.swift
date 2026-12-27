@@ -31,6 +31,9 @@ final class YouTubeFlowTests: XCTestCase {
         shot(app, "3-results")
 
         bar.tap()
+        // The list rises with the keyboard.
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        sleep(1)
         app.buttons["youtube-you"].tap()
         XCTAssertTrue(panel.waitForNonExistence(timeout: 5))
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier == 'youtube-bar' AND label BEGINSWITH 'You,'")).firstMatch.waitForExistence(timeout: 15))

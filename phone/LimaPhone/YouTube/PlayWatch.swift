@@ -13,6 +13,8 @@ struct PlayWatch {
         /// YouTube says it can't play here: gone, private, not in browsers.
         var problem = false
         var buffered = 0.0
+        /// You tapped a video in the page a moment ago.
+        var chosen = false
     }
 
     enum Step: Equatable {
@@ -35,6 +37,7 @@ struct PlayWatch {
     private var lastLoading = 0.0
     private var quiet = 0.0
     private var broken = 0.0
+    private var wrong = 0.0
     private var unmutes = 0
     private(set) var loads = 0
 
@@ -57,8 +60,10 @@ struct PlayWatch {
         guard let page else { return idle(seconds, moving: loading > lastLoading) }
         if page.ad { quiet = 0; return .wait }
         let there = target.map { page.id == $0 } ?? (page.id != nil && page.id != before)
-        // You went on to a third video meanwhile: that one counts.
-        let elsewhere = !there && page.id != nil && page.id != before
+        // You went on to a third video meanwhile: that one counts. One YouTube put on by
+        // itself doesn't: back to the one asked for, soon.
+        let third = !there && page.id != nil && page.id != before
+        let elsewhere = third && page.chosen
         let moves = page.playing && last?.id == page.id && page.position > (last?.position ?? .infinity) + 0.2
         if there, page.problem {
             broken += seconds
@@ -69,6 +74,11 @@ struct PlayWatch {
             guard page.muted, unmutes < 4 else { return .done }
             unmutes += 1
             return .nudge
+        }
+        if third, moves {
+            wrong += seconds
+            if wrong >= 3 { wrong = 0; return load() }
+            return .wait
         }
         // Data still coming in, and not enough yet to play: a slow connection.
         let filling = page.buffered > (last?.buffered ?? 0) && page.buffered < page.position + 5

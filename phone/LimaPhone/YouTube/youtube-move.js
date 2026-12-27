@@ -4,7 +4,10 @@
 (() => {
   if (window.__limaGo) return;
   window.__limaGo = path => {
-    const to = new URL(path, location.href);
+    let to = new URL(path, location.href);
+    // Signed out, YouTube sends these empty; its You page is the one that says to sign in.
+    const mine = /^\/feed\/(history|subscriptions)/.test(to.pathname) || to.searchParams.get("list") === "WL";
+    if (mine && window.ytcfg?.get?.("LOGGED_IN") === false) to = new URL("/feed/library", location.href);
     const shown = () => (document.querySelector(".page-container")?.innerText || "").slice(0, 600);
     const before = shown();
     if (to.pathname + to.search === location.pathname + location.search || !document.querySelector("ytm-app")) {
@@ -16,7 +19,9 @@
     window.scrollTo(0, 0);
     setTimeout(() => {
       // Gone somewhere else meanwhile: leave it.
-      if (shown() === before && location.pathname === to.pathname) location.replace(to.href);
+      if (location.pathname !== to.pathname) return;
+      // Not followed, or emptied and never filled.
+      if (shown() === before || !shown().trim()) location.replace(to.href);
     }, 3000);
     return "page";
   };

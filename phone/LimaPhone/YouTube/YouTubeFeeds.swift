@@ -84,7 +84,7 @@ final class YouTubeFeeds: NSObject {
             let answer = try? await view.evaluateJavaScript("window.__limaFeed ? JSON.stringify(window.__limaFeed.items()) : null")
             if let text = answer as? String, let data = text.data(using: .utf8),
                let items = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] {
-                let found = items.compactMap(YouTubePlayer.Video.init)
+                let found = items.compactMap(YouTubePlayer.Video.init).filter { !$0.isFilm }
                 if !found.isEmpty { return found }
             }
             try? await Task.sleep(for: .milliseconds(500))

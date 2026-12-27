@@ -41,6 +41,9 @@ final class YouTubePlayer: NSObject {
             self.thumbnail = thumbnail
         }
 
+        /// One YouTube sells or shows only in its own app ("Drama • 1956", without views).
+        var isFilm: Bool { views.isEmpty && channel.range(of: " • (19|20)[0-9]{2}$", options: .regularExpression) != nil }
+
         /// The line under the title in CarPlay: "Nintendo UK · 8:01 · 15M views".
         var detail: String { [channel, length, views].filter { !$0.isEmpty }.joined(separator: " · ") }
     }
@@ -325,7 +328,7 @@ final class YouTubePlayer: NSObject {
     @ObservationIgnored private(set) var inCar = false
     @ObservationIgnored private var recent: [String] = []
     @ObservationIgnored private var cannotPlay: Set<String> = []
-    /// The last list from a page that isn't one of a video that can't play.
+    /// The last list of ordinary videos, for after one that can't play.
     @ObservationIgnored private var listedBefore: [Video] = []
 
     func carConnected() { inCar = true }
@@ -388,10 +391,30 @@ final class YouTubePlayer: NSObject {
 
     private func another(than current: String?) -> Video? {
         func fits(_ video: Video) -> Bool { video.id != current && !cannotPlay.contains(video.id) }
+        // Videos people watch first (they have views), new ones before those just played.
+        let listed = (upNext + (YouTubeFeeds.shared.videos[.home] ?? [])).filter { fits($0) && !$0.isFilm }
         return queue.videos.first(where: fits)
-            ?? upNext.first { fits($0) && !recent.contains($0.id) }
-            ?? YouTubeFeeds.shared.videos[.home]?.first { fits($0) && !recent.contains($0.id) }
-            ?? upNext.first(where: fits)
+            ?? listed.first { !$0.views.isEmpty && !recent.contains($0.id) }
+            ?? listed.first { !recent.contains($0.id) }
+            ?? listed.first
+    }
+
+    /// After one that can't play: another, reading Home for one if the lists have none.
+    private func playAnotherSoon() {
+        if playAnother() { return }
+        YouTubeFeeds.shared.refresh(force: true)
+        watchTask = Task { [weak self] in
+            for _ in 0..<40 {
+                try? await Task.sleep(for: .seconds(1))
+                guard !Task.isCancelled, let self else { return }
+                if YouTubeFeeds.shared.videos[.home]?.isEmpty == false {
+                    self.watchTask = nil
+                    self.playAnother()
+                    return
+                }
+            }
+            self?.watchTask = nil
+        }
     }
 
     // MARK: Until it plays
@@ -410,6 +433,7 @@ final class YouTubePlayer: NSObject {
         if watchTask != nil, target != nil, watched == target { return }
         watchTask?.cancel()
         watched = target
+        stayAwake()
         watchTask = Task { [weak self] in
             var watch = PlayWatch(target: target, before: before)
             let step = 1.2
@@ -436,7 +460,7 @@ final class YouTubePlayer: NSObject {
                     // Beside a film that can't play, YouTube lists more of them.
                     if !self.listedBefore.isEmpty { self.upNext = self.listedBefore }
                     self.endWatch()
-                    if self.cannotPlay.count < 8 { self.playAnother() }
+                    if self.cannotPlay.count < 12 { self.playAnotherSoon() }
                     return
                 }
             }
@@ -444,7 +468,25 @@ final class YouTubePlayer: NSObject {
         }
     }
 
+    /// Off the screen, iOS stops an app soon after its sound does: between two videos, and
+    /// while one loads, Lima asks for the time (about half a minute) to get the next going.
+    @ObservationIgnored private var awake = UIBackgroundTaskIdentifier.invalid
+
+    private func stayAwake() {
+        guard awake == .invalid else { return }
+        awake = UIApplication.shared.beginBackgroundTask(withName: "The next video") { [weak self] in
+            MainActor.assumeIsolated { self?.letSleep() }
+        }
+    }
+
+    private func letSleep() {
+        guard awake != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(awake)
+        awake = .invalid
+    }
+
     private func endWatch() {
+        letSleep()
         watchTask?.cancel()
         watchTask = nil
         watched = nil
@@ -482,7 +524,8 @@ final class YouTubePlayer: NSObject {
         guard let answer, let body = try? JSONSerialization.jsonObject(with: Data(answer.utf8)) as? [String: Any] else { return nil }
         return PlayWatch.Page(id: body["id"] as? String, position: body["position"] as? Double ?? 0, playing: body["playing"] as? Bool ?? false,
                               ad: body["ad"] as? Bool ?? false, muted: body["muted"] as? Bool ?? false,
-                              problem: body["problem"] as? Bool ?? false, buffered: body["buffered"] as? Double ?? 0)
+                              problem: body["problem"] as? Bool ?? false, buffered: body["buffered"] as? Double ?? 0,
+                              chosen: body["chosen"] as? Bool ?? false)
     }
 
     /// Paused for good: by you, or because the car or the headphones went.
@@ -907,6 +950,11 @@ extension YouTubePlayer: WKScriptMessageHandlerWithReply {
         case "anyNext":
             return (another(than: body["from"] as? String)?.id, nil)
         case "queueNext":
+            stayAwake()
+            Task { [weak self] in
+                try? await Task.sleep(for: .seconds(10))
+                if self?.watchTask == nil { self?.letSleep() }
+            }
             // The video ended, or the page's next (Lock Screen, AirPods, a car): Play Next first.
             return (queue.next()?.id, nil)
         case "nowPlaying":
@@ -944,7 +992,8 @@ extension YouTubePlayer: WKScriptMessageHandlerWithReply {
             // A page that lists nothing yet (still loading) doesn't empty the car's list.
             guard !items.isEmpty || upNext.isEmpty else { break }
             upNext = items
-            if page?.isWatching != true || nowPlaying?.id == YouTubeLinks.videoID(page?.url) { listedBefore = items }
+            // A list worth going back to: not the films beside a film.
+            if items.filter({ !$0.views.isEmpty }).count >= 3 { listedBefore = items }
             upNextIsWatching = body["watching"] as? Bool ?? false
             Saved(items: items, watching: upNextIsWatching).write()
             Self.log.notice("up next: \(self.upNext.count) videos, first \(self.upNext.first.map { "\($0.title) | \($0.detail)" } ?? "-", privacy: .public)")
