@@ -101,6 +101,48 @@ final class YouTubeFlowTests: XCTestCase {
         shot(app, "9-mini-player")
     }
 
+    /// A swipe down on the video: small, playing on, over YouTube's Home.
+    @MainActor
+    func testASwipeDownOnTheVideoGoesHome() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["-LimaCarDriver", "YES", "-LimaYouTubeOpen", "https://m.youtube.com/watch?v=aqz-KE-bpKQ"]
+        app.launch()
+        app.tabBars.buttons["YouTube"].tap()
+        XCTAssertTrue(barSays(app, "Big Buck Bunny", within: 25))
+        XCTAssertTrue(app.buttons["Picture in Picture"].waitForExistence(timeout: 20), "it plays")
+        let video = app.descendants(matching: .any)["small-video"], toggle = app.buttons["small-video-toggle"]
+        let page = app.webViews.firstMatch
+        func swipe(from: CGFloat, to: CGFloat, _ speed: XCUIGestureVelocity) {
+            page.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: from))
+                .press(forDuration: 0.02, thenDragTo: page.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: to)), withVelocity: speed, thenHoldForDuration: 0.3)
+        }
+        // A little way, and held: it goes back.
+        swipe(from: 0.1, to: 0.2, .slow)
+        sleep(1)
+        XCTAssertFalse(video.exists, "a small pull falls back")
+        // Below the video the page scrolls.
+        swipe(from: 0.8, to: 0.5, .default)
+        swipe(from: 0.5, to: 0.7, .default)
+        sleep(1)
+        XCTAssertFalse(video.exists, "only the video goes small")
+        swipe(from: 0.1, to: 0.6, .default)
+        XCTAssertTrue(video.waitForExistence(timeout: 5), "the video goes small")
+        XCTAssertTrue(barSays(app, "Home", within: 15), "Home is behind it")
+        sleep(4)
+        XCTAssertEqual(toggle.label, "Pause", "it plays on")
+        shot(app, "8g-swiped-home")
+        // From a search, a swipe down goes Home too.
+        app.buttons["youtube-bar"].tap()
+        app.textFields["youtube-search"].typeText("blender open movie\n")
+        XCTAssertTrue(barSays(app, "blender open movie", within: 15))
+        video.tap()
+        XCTAssertTrue(video.waitForNonExistence(timeout: 5))
+        sleep(1)
+        swipe(from: 0.1, to: 0.6, .default)
+        XCTAssertTrue(video.waitForExistence(timeout: 5))
+        XCTAssertTrue(barSays(app, "Home", within: 15), "Home, not the search")
+    }
+
     /// A video chosen in the page behind the small window takes its place, full.
     @MainActor
     func testAVideoChosenBehindTheSmallWindowPlaysFull() throws {

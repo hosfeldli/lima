@@ -186,6 +186,8 @@ final class YouTubePlayer: NSObject {
         edge.edges = .left
         return edge
     }()
+    /// How far a swipe down on the video has carried it to the small window, 0 to 1.
+    private(set) var pull: CGFloat = 0
 
     /// Makes the page and loads YouTube (or `opening`, a video). Lima does this as soon
     /// as it opens, so YouTube is always ready to play, on the phone and in the car.
@@ -673,7 +675,7 @@ final class YouTubePlayer: NSObject {
     /// where you were.
     func shrink(to url: URL? = nil) {
         guard page?.isWatching == true else { return }
-        withAnimation(Motion.settle(UIAccessibility.isReduceMotionEnabled)) { videoPlace = .small }
+        withAnimation(Motion.settle(UIAccessibility.isReduceMotionEnabled)) { videoPlace = .small; pull = 0 }
         Task { await makeBrowser(at: url) }
     }
 
@@ -717,6 +719,24 @@ final class YouTubePlayer: NSObject {
 
     @objc private func edgeSwiped(_ swipe: UIScreenEdgePanGestureRecognizer) {
         if swipe.state == .recognized, swipe.translation(in: swipe.view).x > 60 { shrink() }
+    }
+
+    /// The video follows the finger down, and goes small over YouTube's Home.
+    func swipedDown(_ swipe: SwipeDown.Moment) {
+        guard watching else { pull = 0; return }
+        switch swipe {
+        case .moved(let share):
+            // YouTube shows behind the video as it shrinks.
+            if browser == nil, making == nil { Task { await makeBrowser() } }
+            pull = share
+        case .ended(let through):
+            guard through else {
+                withAnimation(Motion.follow(UIAccessibility.isReduceMotionEnabled)) { pull = 0 }
+                return
+            }
+            // Already Home: left as it is, where you'd scrolled to.
+            shrink(to: YouTubeLinks.Place.of(browser?.url ?? lastPlace) == .home ? nil : YouTubeLinks.Place.home.url)
+        }
     }
 
     // MARK: Moving about

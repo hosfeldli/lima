@@ -3,7 +3,8 @@ import SwiftUI
 /// The page that plays: the whole screen, or only its video, still playing, in a small
 /// window over the rest of YouTube. The page itself never changes size, so nothing
 /// loads or lays out again; the small window is that page scaled down and cut to the
-/// video, which YouTube keeps at the page's top.
+/// video, which YouTube keeps at the page's top. A swipe down on the video takes it from
+/// one to the other under your finger (`YouTubePlayer.pull`).
 struct VideoWindow: View {
     let player: YouTubePlayer
     let page: YouTubePage
@@ -16,22 +17,27 @@ struct VideoWindow: View {
     private static let margin: CGFloat = 10
 
     var body: some View {
-        let scale = small && space.width > 0 ? Self.width / space.width : 1
-        let size = small ? CGSize(width: Self.width, height: Self.width * 9 / 16) : space
+        // 0 fills the screen, 1 is the small window.
+        let along = small ? 1 : player.pull
+        let scale = space.width > 0 ? between(1, Self.width / space.width, along) : 1
+        let size = CGSize(width: between(space.width, Self.width, along), height: between(space.height, Self.width * 9 / 16, along))
         WebViewHost(view: page.view)
+            .gesture(SwipeDown(page: page.view, isEnabled: player.watching) { player.swipedDown($0) })
             .frame(width: space.width, height: space.height)
             .scaleEffect(scale, anchor: .topLeading)
             .frame(width: size.width, height: size.height, alignment: .topLeading)
             .allowsHitTesting(!small)
             .accessibilityHidden(small)
             .background(small ? .black : Theme.page)
-            .clipShape(.rect(cornerRadius: small ? Theme.Radius.card : 0))
+            .clipShape(.rect(cornerRadius: Theme.Radius.card * min(1, along * 4)))
             .overlay { if small { controls.transition(.opacity) } }
-            .shadow(color: .black.opacity(small ? 0.28 : 0), radius: 12, y: 4)
-            .offset(x: small ? space.width - size.width - Self.margin + drag.width : 0,
-                    y: small ? space.height - size.height - Self.margin + drag.height : 0)
+            .shadow(color: .black.opacity(0.28 * min(1, along * 4)), radius: 12, y: 4)
+            .offset(x: (space.width - size.width - Self.margin) * along + drag.width,
+                    y: (space.height - size.height - Self.margin) * along + drag.height)
             .opacity(1 - min(0.6, abs(drag.width) / 300))
     }
+
+    private func between(_ full: CGFloat, _ small: CGFloat, _ along: CGFloat) -> CGFloat { full + (small - full) * along }
 
     private var controls: some View {
         let playing = player.nowPlaying?.playing == true
