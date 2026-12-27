@@ -76,6 +76,9 @@ struct AppSettings: Codable, Equatable, Sendable {
     /// YouTube plays on, from where it was, when the iPhone connects to CarPlay.
     var playInCar = true
 
+    /// YouTube's videos show their numbers, for playing one by number with Siri.
+    var numberVideos = true
+
     init(startPage: StartPage = .search, lastPage: LimaPage? = nil) {
         self.startPage = startPage
         self.lastPage = lastPage
@@ -95,6 +98,7 @@ struct AppSettings: Codable, Equatable, Sendable {
         linksOpenIn = (try? values.decode(LinkOpening.self, forKey: .linksOpenIn)) ?? defaults.linksOpenIn
         skipSponsors = (try? values.decode(Bool.self, forKey: .skipSponsors)) ?? defaults.skipSponsors
         playInCar = (try? values.decode(Bool.self, forKey: .playInCar)) ?? defaults.playInCar
+        numberVideos = (try? values.decode(Bool.self, forKey: .numberVideos)) ?? defaults.numberVideos
     }
 
     /// The page a cold launch opens on. A link (a widget's, the control's) wins.

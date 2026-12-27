@@ -49,7 +49,7 @@ final class YouTubeFeeds: NSObject {
             for wait in [5.0, 10, 20, 40, 60, 60, 60, 60, 60, 0] {
                 var all = true
                 for feed in Feed.allCases {
-                    guard let found = await load(feed) else { all = false; continue }
+                    guard let found = await load(feed.url) else { all = false; continue }
                     videos[feed] = found
                     read.insert(feed)
                     if let data = try? JSONEncoder().encode(found) { try? data.write(to: Self.file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication]) }
@@ -63,7 +63,7 @@ final class YouTubeFeeds: NSObject {
         }
     }
 
-    private func load(_ feed: Feed) async -> [YouTubePlayer.Video]? {
+    private func load(_ url: URL) async -> [YouTubePlayer.Video]? {
         let view: WKWebView
         if let page { view = page } else {
             view = await WebViews.make(features: [YouTubeFeedFeature()],
@@ -74,7 +74,7 @@ final class YouTubeFeeds: NSObject {
         await withCheckedContinuation { done in
             finished = done
             loaded = false
-            view.load(URLRequest(url: feed.url))
+            view.load(URLRequest(url: url))
             // A connection that never answers.
             Task { try? await Task.sleep(for: .seconds(25)); self.done() }
         }
@@ -90,6 +90,16 @@ final class YouTubeFeeds: NSObject {
             try? await Task.sleep(for: .milliseconds(500))
         }
         return nil
+    }
+
+    /// YouTube's results for `words`, read in a page of their own like the feeds, so what
+    /// plays isn't touched. Nil when YouTube didn't answer.
+    static func search(_ words: String) async -> [YouTubePlayer.Video]? {
+        guard let url = YouTubeLinks.search(words) else { return [] }
+        let reader = YouTubeFeeds()
+        let found = await reader.load(url)
+        reader.page = nil
+        return found
     }
 
     private func done() {

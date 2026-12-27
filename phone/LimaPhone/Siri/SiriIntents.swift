@@ -41,10 +41,12 @@ struct NextStepIntent: AppIntent {
 }
 
 enum CookMove: String, AppEnum {
-    case again, back, stop
+    case next, again, back, stop
 
     static let typeDisplayRepresentation: TypeDisplayRepresentation = "Cook Along"
     static let caseDisplayRepresentations: [CookMove: DisplayRepresentation] = [
+        .next: DisplayRepresentation(title: "Next step", image: .init(systemName: "chevron.forward"),
+                                     synonyms: ["What's next", "Next", "The next step"]),
         .again: DisplayRepresentation(title: "Repeat the step", image: .init(systemName: "repeat"),
                                       synonyms: ["Read the step", "Repeat that step", "What step am I on"]),
         .back: DisplayRepresentation(title: "Go back a step", image: .init(systemName: "chevron.backward"),
@@ -54,10 +56,10 @@ enum CookMove: String, AppEnum {
     ]
 }
 
-/// Repeat, go back or stop.
+/// The next step, repeat, go back or stop.
 struct CookMoveIntent: AppIntent {
     static let title: LocalizedStringResource = "Cook Along"
-    static let description = IntentDescription("Repeats the step you're on, goes back one, or stops cooking.", categoryName: "Cooking")
+    static let description = IntentDescription("Reads the next step, repeats the one you're on, goes back one, or stops cooking.", categoryName: "Cooking")
     static let authenticationPolicy = IntentAuthenticationPolicy.requiresLocalDeviceAuthentication
 
     @Parameter(title: "Action", default: .again) var move: CookMove
@@ -71,6 +73,7 @@ struct CookMoveIntent: AppIntent {
     func perform() async throws -> some IntentResult & ReturnsValue<String> & ProvidesDialog {
         let voice = CookVoice.shared
         let said = switch move {
+        case .next: try await voice.next()
         case .again: try await voice.repeatStep()
         case .back: try await voice.back()
         case .stop: try await voice.stop()
@@ -98,7 +101,7 @@ struct HowMuchIntent: AppIntent {
 }
 
 enum TimerChoice: String, AppEnum {
-    case start, pause, resume, addFive, stop
+    case start, pause, resume, addFive, stop, left
 
     static let typeDisplayRepresentation: TypeDisplayRepresentation = "Recipe Timer"
     static let caseDisplayRepresentations: [TimerChoice: DisplayRepresentation] = [
@@ -107,15 +110,18 @@ enum TimerChoice: String, AppEnum {
         .resume: DisplayRepresentation(title: "Resume the timer", image: .init(systemName: "play"), synonyms: ["Resume timer", "Continue the timer"]),
         .addFive: DisplayRepresentation(title: "Add five minutes", image: .init(systemName: "plus"), synonyms: ["Five more minutes", "Add 5 minutes"]),
         .stop: DisplayRepresentation(title: "Stop the timer", image: .init(systemName: "stop"), synonyms: ["Stop timer", "Cancel the timer", "Turn off the timer"]),
+        .left: DisplayRepresentation(title: "How long is left", image: .init(systemName: "hourglass"), synonyms: ["How much time is left", "Check my timers"]),
     ]
 
-    var move: CookVoice.TimerMove {
+    /// Nil for how long is left, which changes nothing.
+    var move: CookVoice.TimerMove? {
         switch self {
         case .start: .start
         case .pause: .pause
         case .resume: .resume
         case .addFive: .addFive
         case .stop: .stop
+        case .left: nil
         }
     }
 }
@@ -135,7 +141,8 @@ struct RecipeTimerIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ReturnsValue<String> & ProvidesDialog {
-        let said = try await CookVoice.shared.timer(action.move)
+        let voice = CookVoice.shared
+        let said = if let move = action.move { try await voice.timer(move) } else { try voice.timeLeft() }
         CookVoice.finishInBackground()
         return .result(value: said, dialog: "\(said)")
     }

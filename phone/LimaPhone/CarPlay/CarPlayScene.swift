@@ -77,6 +77,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         watching = nil
         CPNowPlayingTemplate.shared.remove(self)
         YouTubePlayer.shared.carGone()
+        VideoVoice.shared.carShowsHome = false
         interface = nil
         rooted = false
         showWhenRooted = false
@@ -103,6 +104,9 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
                         _ = YouTubePlayer.shared.rate
                         _ = YouTubeFeeds.shared.videos
                         _ = YouTubeFeeds.shared.read
+                        _ = VideoVoice.shared.found
+                        _ = VideoVoice.shared.started
+                        _ = VideoVoice.shared.listShown
                     } onChange: { done.resume() }
                 }
                 guard !Task.isCancelled else { return }
@@ -118,7 +122,13 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     }
 
     /// Play Next above Up Next (or "From YouTube", the home feed), together at most `limit` videos.
-    static func shelves(queue: [YouTubePlayer.Video], upNext: [YouTubePlayer.Video], watching: Bool, limit: Int) -> [Shelf] {
+    /// What Siri just found goes first, so its numbers are the ones Siri read out.
+    static func shelves(found: VideoVoice.Found? = nil, queue: [YouTubePlayer.Video], upNext: [YouTubePlayer.Video], watching: Bool, limit: Int) -> [Shelf] {
+        if let found, !found.videos.isEmpty {
+            let first = Array(found.videos.prefix(limit)), ids = Set(first.map(\.id))
+            return [Shelf(header: "Found for \"\(found.words)\"", videos: first)]
+                + shelves(queue: queue.filter { !ids.contains($0.id) }, upNext: upNext.filter { !ids.contains($0.id) }, watching: watching, limit: limit - first.count)
+        }
         let chosen = Array(queue.prefix(limit))
         let ids = Set(chosen.map(\.id))
         let listed = Array(upNext.filter { !ids.contains($0.id) }.prefix(max(0, limit - chosen.count)))
@@ -128,23 +138,62 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         return out
     }
 
-    private func refresh() {
+    /// The rows of the Up Next tab now; a row's place is its number, for Siri too.
+    static func upNextRows() -> [Shelf] {
         let player = YouTubePlayer.shared
+        return shelves(found: VideoVoice.shared.found, queue: player.queue.videos, upNext: player.upNext, watching: player.upNextIsWatching,
+                       limit: CPListTemplate.maximumItemCount)
+    }
+
+    static func homeRows() -> [YouTubePlayer.Video] {
+        Array((YouTubeFeeds.shared.videos[.home] ?? []).prefix(CPListTemplate.maximumItemCount - 1))
+    }
+
+    private var started = VideoVoice.shared.started
+    private var listShown = VideoVoice.shared.listShown
+
+    /// The screen goes where Siri does: a list it reads, then the video it plays.
+    private func followSiri() {
+        let voice = VideoVoice.shared
+        if voice.listShown != listShown {
+            listShown = voice.listShown
+            if voice.found != nil { showUpNext() } else { showList() }
+        }
+        if voice.started != started {
+            started = voice.started
+            showNowPlaying()
+        }
+    }
+
+    private func showList() {
+        guard let interface, interface.templates.count > 1 else { return }
+        interface.popToRootTemplate(animated: true, completion: nil)
+    }
+
+    private func showUpNext() {
+        showList()
+        VideoVoice.shared.carShowsHome = false
+        if let list { tabs?.select(list) }
+    }
+
+    private func refresh() {
         updateButtons()
         for (feed, template) in feedLists { refresh(feed, in: template) }
-        let shelves = Self.shelves(queue: player.queue.videos, upNext: player.upNext, watching: player.upNextIsWatching,
-                                   limit: CPListTemplate.maximumItemCount)
-        guard shelves != shown else { return }
-        shown = shelves
-        list?.updateSections(shelves.map { shelf in
-            CPListSection(items: shelf.videos.map(item), header: shelf.header, sectionIndexTitle: nil)
-        })
+        let shelves = Self.upNextRows()
+        if shelves != shown {
+            shown = shelves
+            var number = 0
+            list?.updateSections(shelves.map { shelf in
+                CPListSection(items: shelf.videos.map { number += 1; return item($0, number: number) }, header: shelf.header, sectionIndexTitle: nil)
+            })
+        }
+        followSiri()
     }
 
     /// Home: a strip of the first videos' thumbnails, then every video as a row.
     private func refresh(_ feed: YouTubeFeeds.Feed, in template: CPListTemplate) {
         let feeds = YouTubeFeeds.shared
-        let videos = Array((feeds.videos[feed] ?? []).prefix(CPListTemplate.maximumItemCount - 1))
+        let videos = Self.homeRows()
         if videos.isEmpty, feeds.read.contains(feed) {
             template.emptyViewTitleVariants = ["Nothing on Home"]
             template.emptyViewSubtitleVariants = ["Open YouTube in Lima on your iPhone, then look again."]
@@ -155,7 +204,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         let strip = Self.strip(Array(videos.prefix(Self.stripCount)), title: "Top of Home")
         template.updateSections([
             CPListSection(items: [strip(self)]),
-            CPListSection(items: videos.map(item), header: "From YouTube", sectionIndexTitle: nil),
+            CPListSection(items: videos.enumerated().map { item($0.element, number: $0.offset + 1) }, header: "From YouTube", sectionIndexTitle: nil),
         ])
     }
 
@@ -228,13 +277,15 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
 
     private func choose(_ video: YouTubePlayer.Video) {
         Self.log.notice("carplay: play \(video.id, privacy: .public)")
+        VideoVoice.shared.clearFound()
         YouTubePlayer.shared.unqueue(video.id)
         YouTubePlayer.shared.play(video)
         showNowPlaying()
     }
 
-    private func item(_ video: YouTubePlayer.Video) -> CPListItem {
-        let item = CPListItem(text: video.title, detailText: video.detail,
+    /// A row, with the number Siri knows it by.
+    private func item(_ video: YouTubePlayer.Video, number: Int) -> CPListItem {
+        let item = CPListItem(text: "\(number). \(video.title)", detailText: video.detail,
                               image: video.thumbnail.flatMap { pictures[$0] } ?? UIImage(systemName: "play.rectangle"))
         item.accessoryType = .none
         item.handler = { [weak self] _, completion in
@@ -287,8 +338,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
 extension CarPlaySceneDelegate: CPNowPlayingTemplateObserver {
     nonisolated func nowPlayingTemplateUpNextButtonTapped(_ nowPlayingTemplate: CPNowPlayingTemplate) {
         MainActor.assumeIsolated {
-            interface?.popToRootTemplate(animated: true, completion: nil)
-            if let list { tabs?.select(list) }
+            showUpNext()
         }
     }
 }
@@ -296,6 +346,9 @@ extension CarPlaySceneDelegate: CPNowPlayingTemplateObserver {
 extension CarPlaySceneDelegate: CPTabBarTemplateDelegate {
     /// Home is read again when you open it after a while.
     nonisolated func tabBarTemplate(_ tabBarTemplate: CPTabBarTemplate, didSelect selectedTemplate: CPTemplate) {
-        MainActor.assumeIsolated { YouTubeFeeds.shared.refresh() }
+        MainActor.assumeIsolated {
+            VideoVoice.shared.carShowsHome = selectedTemplate === feedLists[.home]
+            YouTubeFeeds.shared.refresh()
+        }
     }
 }

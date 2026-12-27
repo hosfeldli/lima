@@ -449,7 +449,10 @@ final class YouTubePlayer: NSObject {
                 guard !Task.isCancelled else { return }
                 switch watch.see(page, loading: webView.isLoading ? webView.estimatedProgress : 0, failed: self.loadFailed, seconds: step) {
                 case .wait: break
-                case .nudge: self.call("window.__limaYT?.nudge()")
+                case .nudge:
+                    // Siri may still have had the sound when it was asked for.
+                    self.activateAudio()
+                    self.call("window.__limaYT?.nudge()")
                 case .done:
                     self.settled()
                     return
@@ -551,6 +554,41 @@ final class YouTubePlayer: NSObject {
         if let video = queue.next() { play(video) }
         else if page?.isWatching == true, !loadFailed { takeSound(); call("window.__limaYT?.next()") }
         else { playAnother() }
+    }
+
+    func previous() {
+        takeSound()
+        call("window.__limaYT?.previous()")
+    }
+
+    func pause() { pausePlayback() }
+
+    /// Plays on: what's here, else the video played last from where it was, else another.
+    /// False when there's nothing to play.
+    func playOn() -> Bool {
+        if let now = nowPlaying, page?.isWatching == true, !loadFailed {
+            takeSound()
+            call("window.__limaYT?.play()")
+            watchOver(now.id, before: nil)
+            return true
+        }
+        if let last = LastPlayed.read(), !last.finished, last.link != nil { resume(last); return true }
+        return playAnother()
+    }
+
+    /// The videos on the page you see, in the order of their numbers (youtube-numbers.js).
+    func numbered() async -> [Video] {
+        guard let view = front?.view else { return [] }
+        let text = try? await CookVoice.within(seconds: 2) {
+            try await view.evaluateJavaScript("JSON.stringify(window.__limaNumbers?.items() ?? [])") as? String
+        }
+        guard let text = text ?? nil, let items = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [[String: Any]] else { return [] }
+        return items.compactMap(Video.init)
+    }
+
+    /// Settings' Number Videos changed: the pages follow at once.
+    func showNumbers(_ on: Bool) {
+        for view in [webView, browser?.view] { view?.evaluateJavaScript("window.__limaNumbers?.show(\(on))", completionHandler: nil) }
     }
 
     func togglePlaying() {
@@ -947,6 +985,8 @@ extension YouTubePlayer: WKScriptMessageHandlerWithReply {
             guard AppRouter.shared.settings.skipSponsors, let id = body["id"] as? String, !id.isEmpty else { return ([], nil) }
             let segments = await SponsorBlock.fetch(id)
             return (segments.map { ["segment": $0.segment, "category": $0.category, "UUID": $0.UUID] }, nil)
+        case "numbers":
+            return (AppRouter.shared.settings.numberVideos, nil)
         case "skipped":
             show(note: "Skipped sponsor")
         case "adSkipped":

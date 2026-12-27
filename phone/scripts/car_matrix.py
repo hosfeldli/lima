@@ -205,6 +205,25 @@ def _(p):
         p.seek_to_end(); time.sleep(5); p.silent(16)
     finally: p.js("document.querySelector('.ytwAutonavToggleButtonHost[aria-pressed=\"false\"]')?.click();1"); time.sleep(1)
 
+# --- Siri
+@scenario("Siri plays number two of the car's list in the background")
+def _(p):
+    play(p); p.do("connect"); p.leave(); p.plays(BUNNY); second = p.do("state")["list"][1]
+    p.do("interrupt"); time.sleep(1); p.do("say", "number two"); p.do("interrupt-over"); p.plays(second, within=40)
+@scenario("Siri pauses: it stays paused once Siri is done")
+def _(p): play(p); p.do("interrupt"); p.do("say", "pause"); p.do("interrupt-over"); p.silent(); p.do("say", "resume"); p.plays(BUNNY)
+@scenario("Siri's next video plays once Siri is done")
+def _(p): play(p); p.do("interrupt"); time.sleep(1); p.do("say", "next"); p.do("interrupt-over"); p.plays(not_video=BUNNY, within=40)
+@scenario("closed app, Siri resumes: the last video from its place")
+def _(p): p.last(BUNNY, 120, 634); p.launch(); p.do("say", "resume"); p.plays(BUNNY, after=115)
+@scenario("Siri finds a video that isn't listed, numbered in the car, and plays number two")
+def _(p):
+    play(p); p.do("connect"); s = p.do("say", "sintel blender open movie", wait=30)
+    p.plays(BUNNY if s["found"] else None)
+    if s["found"]:
+        check(s["list"][:len(s["found"])] == s["found"], "the car's numbers aren't Siri's")
+        p.do("say", "2"); p.plays(s["found"][1], within=40); check(not p.do("state")["found"], "still shown as found")
+
 # --- Choosing
 @scenario("chosen in the background, from Home")
 def _(p): p.launch(); time.sleep(8); p.leave(); p.do("choose", SINTEL, wait=20); p.plays(SINTEL, within=30)

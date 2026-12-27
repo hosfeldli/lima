@@ -88,6 +88,48 @@ final class SiriFlowTests: XCTestCase {
         } catch { print("SIRI refused: \(error)") }
     }
 
+    /// YouTube by number and by name, on the real youtube.com: on screen, off it and closed.
+    @MainActor
+    func testVideosByNumberAndByName() async throws {
+        let number = { (name: String) in self.lima.intents["PlayVideoIntent"].makeIntent(number: self.lima.enums["VideoNumber"].makeCase(name)) }
+        let video = { (name: String) in self.lima.intents["VideoMoveIntent"].makeIntent(move: self.lima.enums["VideoMove"].makeCase(name)) }
+        let app = XCUIApplication()
+        app.launchArguments = ["-LimaCarDriver", "YES", "-LimaYouTubeOpen", "https://m.youtube.com/results?search_query=blender+open+movie"]
+        app.launch()
+        app.tabBars.buttons["YouTube"].tap()
+        XCTAssertTrue(app.buttons["youtube-bar"].waitForExistence(timeout: 10))
+        sleep(10)
+        shot(app, "4-numbers")
+
+        // What's read is what plays: number two of the page.
+        let read = try await say(video("list"))
+        XCTAssertTrue(read.hasPrefix("1, ") && read.contains(" 2, "), read)
+        let played = try await say(number("two"))
+        let title = String(played.dropFirst("Playing ".count).dropLast())
+        XCTAssertTrue(played.hasPrefix("Playing ") && read.contains("2, \(title)."), "\(played) of \(read)")
+        let bar = { (words: String) in app.buttons.matching(NSPredicate(format: "identifier == 'youtube-bar' AND label CONTAINS[c] %@", words)).firstMatch }
+        XCTAssertTrue(bar(String(title.prefix(12))).waitForExistence(timeout: 30), app.buttons["youtube-bar"].label)
+        shot(app, "5-playing")
+
+        // Off the screen.
+        XCUIDevice.shared.press(.home)
+        let paused = try await say(video("pause"))
+        XCTAssertEqual(paused, "Paused.")
+        let resumed = try await say(video("resume"))
+        XCTAssertEqual(resumed, "Playing.")
+
+        // Closed: it plays on from the last video.
+        app.terminate()
+        let again = try await say(video("resume"))
+        XCTAssertEqual(again, "Playing.")
+        // By name, with the number to choose given.
+        let named = try await say(lima.intents["PlayVideoIntent"].makeIntent(number: lima.enums["VideoNumber"].makeCase("one"), query: "big buck bunny"))
+        XCTAssertTrue(named.localizedCaseInsensitiveContains("bunny"), named)
+        do {
+            _ = try await lima.intents["PlayVideoIntent"].makeIntent(number: lima.enums["VideoNumber"].makeCase("one"), query: "number ninety").run()
+        } catch { print("SIRI refused: \(error)") }
+    }
+
     @MainActor
     func testNotesShoppingAndSettings() async throws {
         let app = XCUIApplication()

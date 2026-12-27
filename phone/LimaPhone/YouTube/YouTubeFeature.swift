@@ -2,12 +2,12 @@ import WebKit
 
 /// The scripts that bottle YouTube, each in its own file so it's easy to update
 /// when YouTube changes: youtube-move.js, youtube-browse.js, youtube-shorts.js, youtube-ads.js, youtube-feed.js,
-/// youtube-look.js and youtube-player.js.
+/// youtube-look.js, youtube-numbers.js and youtube-player.js.
 /// Installed only in the YouTube web view, on top of `PageFeatures.all`.
 struct YouTubeFeature: PageFeature {
-    static let scripts = ["youtube-shorts", "youtube-ads", "youtube-feed", "youtube-player", "youtube-move", "youtube-look"]
+    static let scripts = ["youtube-shorts", "youtube-ads", "youtube-feed", "youtube-player", "youtube-move", "youtube-look", "youtube-numbers"]
     /// The page beside the video: it finds things and plays nothing.
-    static let browsingScripts = ["youtube-shorts", "youtube-ads", "youtube-browse", "youtube-move", "youtube-look"]
+    static let browsingScripts = ["youtube-shorts", "youtube-ads", "youtube-browse", "youtube-move", "youtube-look", "youtube-numbers"]
     static let handlerName = "limaYouTube"
 
     /// Hears from the page (Now Playing, sponsor segments, skips).

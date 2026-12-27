@@ -35,6 +35,19 @@ enum CarDriver {
             player.unqueue(text)
             player.play(.init(id: text, title: "Chosen"))
         case "queue": player.playLast(.init(id: text, title: "Queued"))
+        case "say":
+            // As Siri's actions do: "next", "pause", "resume", "previous", "list", else a number or a title.
+            let voice = VideoVoice.shared
+            let moves: [String: VideoVoice.Move] = ["next": .next, "previous": .previous, "pause": .pause, "resume": .resume, "list": .list]
+            do {
+                if let move = moves[text] { result = try await voice.move(move) }
+                else {
+                    switch try await voice.find(text) {
+                    case .one(let video): result = voice.play(video)
+                    case .several(let videos): result = VideoVoice.read(videos)
+                    }
+                }
+            } catch { result = "\((error as? SiriFailure)?.text ?? "\(error)")" }
         case "swift-next": player.next()
         case "rate": player.nextRate()
         case "repeat": player.toggleRepeat()
@@ -91,6 +104,7 @@ enum CarDriver {
             "active": UIApplication.shared.applicationState.rawValue, "inWindow": player.webView?.window != nil,
             "queue": player.queue.videos.map(\.id), "upNext": player.upNext.prefix(3).map(\.id),
             "feed": YouTubeFeeds.shared.videos[.home]?.count ?? 0, "feedLoading": YouTubeFeeds.shared.loading,
+            "list": await VideoVoice.shared.list().map(\.id), "found": VideoVoice.shared.found?.videos.map(\.id) ?? [],
             "rate": player.rate, "repeating": player.repeating,
         ]
         if let result { out["result"] = "\(result)" }

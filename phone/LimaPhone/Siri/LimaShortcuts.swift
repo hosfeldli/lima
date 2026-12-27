@@ -17,12 +17,6 @@ struct LimaShortcuts: AppShortcutsProvider {
             "Cook a recipe in \(.applicationName)",
             "Cook with \(.applicationName)",
         ], shortTitle: "Cook a Recipe", systemImageName: "frying.pan")
-        AppShortcut(intent: NextStepIntent(), phrases: [
-            "Next step in \(.applicationName)",
-            "\(.applicationName) next step",
-            "What's next in \(.applicationName)",
-            "Next in \(.applicationName)",
-        ], shortTitle: "Next Step", systemImageName: "chevron.forward")
         AppShortcut(intent: CookMoveIntent(), phrases: [
             "\(\.$move) in \(.applicationName)",
             "\(.applicationName) \(\.$move)",
@@ -38,11 +32,6 @@ struct LimaShortcuts: AppShortcutsProvider {
             "\(\.$action) in \(.applicationName)",
             "\(.applicationName) \(\.$action)",
         ], shortTitle: "Recipe Timer", systemImageName: "timer")
-        AppShortcut(intent: TimeLeftIntent(), phrases: [
-            "How long is left in \(.applicationName)",
-            "How much time is left in \(.applicationName)",
-            "Check my \(.applicationName) timers",
-        ], shortTitle: "Time Left", systemImageName: "hourglass")
         AppShortcut(intent: AddToShoppingListIntent(), phrases: [
             "Add \(\.$recipe) to my \(.applicationName) shopping list",
             "Shop for \(\.$recipe) in \(.applicationName)",
@@ -57,6 +46,17 @@ struct LimaShortcuts: AppShortcutsProvider {
             "Make a note in \(.applicationName)",
             "Take a note in \(.applicationName)",
         ], shortTitle: "New Note", systemImageName: "square.and.pencil")
+        AppShortcut(intent: PlayVideoIntent(), phrases: [
+            "Play number \(\.$number) in \(.applicationName)",
+            "Play video \(\.$number) in \(.applicationName)",
+            "Play the \(\.$number) video in \(.applicationName)",
+            "Play a video in \(.applicationName)",
+            "Find a video in \(.applicationName)",
+        ], shortTitle: "Play a Video", systemImageName: "play.rectangle")
+        AppShortcut(intent: VideoMoveIntent(), phrases: [
+            "\(\.$move) in \(.applicationName)",
+            "\(.applicationName) \(\.$move)",
+        ], shortTitle: "Control the Video", systemImageName: "forward.end")
         AppShortcut(intent: SearchInLimaIntent(), phrases: [
             "Search in \(.applicationName)",
             "Search the web in \(.applicationName)",

@@ -1,0 +1,107 @@
+import AppIntents
+import UIKit
+
+// YouTube by voice (VideoVoice). Audio actions: iOS lets them start sound with Lima
+// off the screen, and they work on a locked phone, as the car's own buttons do.
+
+/// A place on the list. Siri's phrases take names, not numbers, so each one is named.
+enum VideoNumber: Int, AppEnum {
+    case one = 1, two, three, four, five, six, seven, eight, nine, ten, eleven, twelve, thirteen, fourteen, fifteen, sixteen, seventeen, eighteen, nineteen, twenty
+
+    static let typeDisplayRepresentation: TypeDisplayRepresentation = "Number"
+    static let caseDisplayRepresentations: [VideoNumber: DisplayRepresentation] = [
+        .one: DisplayRepresentation(title: "1", synonyms: ["one", "first"]),
+        .two: DisplayRepresentation(title: "2", synonyms: ["two", "second"]),
+        .three: DisplayRepresentation(title: "3", synonyms: ["three", "third"]),
+        .four: DisplayRepresentation(title: "4", synonyms: ["four", "fourth"]),
+        .five: DisplayRepresentation(title: "5", synonyms: ["five", "fifth"]),
+        .six: DisplayRepresentation(title: "6", synonyms: ["six", "sixth"]),
+        .seven: DisplayRepresentation(title: "7", synonyms: ["seven", "seventh"]),
+        .eight: DisplayRepresentation(title: "8", synonyms: ["eight", "eighth"]),
+        .nine: DisplayRepresentation(title: "9", synonyms: ["nine", "ninth"]),
+        .ten: DisplayRepresentation(title: "10", synonyms: ["ten", "tenth"]),
+        .eleven: DisplayRepresentation(title: "11", synonyms: ["eleven", "eleventh"]),
+        .twelve: DisplayRepresentation(title: "12", synonyms: ["twelve", "twelfth"]),
+        .thirteen: DisplayRepresentation(title: "13", synonyms: ["thirteen", "thirteenth"]),
+        .fourteen: DisplayRepresentation(title: "14", synonyms: ["fourteen", "fourteenth"]),
+        .fifteen: DisplayRepresentation(title: "15", synonyms: ["fifteen", "fifteenth"]),
+        .sixteen: DisplayRepresentation(title: "16", synonyms: ["sixteen", "sixteenth"]),
+        .seventeen: DisplayRepresentation(title: "17", synonyms: ["seventeen", "seventeenth"]),
+        .eighteen: DisplayRepresentation(title: "18", synonyms: ["eighteen", "eighteenth"]),
+        .nineteen: DisplayRepresentation(title: "19", synonyms: ["nineteen", "nineteenth"]),
+        .twenty: DisplayRepresentation(title: "20", synonyms: ["twenty", "twentieth"]),
+    ]
+}
+
+/// Plays a video by its number on the list, or by what it's called.
+struct PlayVideoIntent: AudioPlaybackIntent {
+    static let title: LocalizedStringResource = "Play a Video"
+    static let description = IntentDescription("Plays a YouTube video by its number on the list you see, or by what it's called.", categoryName: "YouTube")
+
+    @Parameter(title: "Number") var number: VideoNumber?
+    @Parameter(title: "Title") var query: String?
+
+    static var parameterSummary: some ParameterSummary { Summary("Play number \(\.$number) or \(\.$query)") }
+
+    @MainActor
+    func perform() async throws -> some IntentResult & ReturnsValue<String> & ProvidesDialog {
+        let voice = VideoVoice.shared
+        let video: YouTubePlayer.Video
+        if query == nil, let number {
+            video = try voice.video(number.rawValue, in: await voice.list())
+        } else {
+            let words = if let query { query } else { try await $query.requestValue("Say its number, or what it's called.") }
+            switch try await voice.find(words) {
+            case .one(let only): video = only
+            case .several(let videos):
+                let chosen = if let number { number } else {
+                    try await $number.requestValue("I found \(videos.count). \(VideoVoice.read(videos)) Which number?")
+                }
+                video = try voice.video(chosen.rawValue, in: videos)
+            }
+        }
+        let said = voice.play(video)
+        CookVoice.finishInBackground()
+        return .result(value: said, dialog: "\(said)")
+    }
+}
+
+enum VideoMove: String, AppEnum {
+    case next, previous, pause, resume, list
+
+    static let typeDisplayRepresentation: TypeDisplayRepresentation = "Video"
+    static let caseDisplayRepresentations: [VideoMove: DisplayRepresentation] = [
+        .next: DisplayRepresentation(title: "Next video", image: .init(systemName: "forward.end"), synonyms: ["Skip this video", "Play the next video"]),
+        .previous: DisplayRepresentation(title: "Previous video", image: .init(systemName: "backward.end"), synonyms: ["Go back a video", "Last video"]),
+        .pause: DisplayRepresentation(title: "Pause the video", image: .init(systemName: "pause"), synonyms: ["Pause video", "Stop the video"]),
+        .resume: DisplayRepresentation(title: "Resume the video", image: .init(systemName: "play"), synonyms: ["Resume video", "Continue the video", "Play the video"]),
+        .list: DisplayRepresentation(title: "Read the videos", image: .init(systemName: "list.number"), synonyms: ["Read the list", "What's on the list", "What videos are there"]),
+    ]
+
+    var move: VideoVoice.Move {
+        switch self {
+        case .next: .next
+        case .previous: .previous
+        case .pause: .pause
+        case .resume: .resume
+        case .list: .list
+        }
+    }
+}
+
+/// Next, previous, pause, resume, or the first five on the list.
+struct VideoMoveIntent: AudioPlaybackIntent {
+    static let title: LocalizedStringResource = "Control the Video"
+    static let description = IntentDescription("Plays the next or previous YouTube video, pauses or resumes, or reads the first five on the list with their numbers.", categoryName: "YouTube")
+
+    @Parameter(title: "Action", default: .next) var move: VideoMove
+
+    static var parameterSummary: some ParameterSummary { Summary("\(\.$move)") }
+
+    @MainActor
+    func perform() async throws -> some IntentResult & ReturnsValue<String> & ProvidesDialog {
+        let said = try await VideoVoice.shared.move(move.move)
+        CookVoice.finishInBackground()
+        return .result(value: said, dialog: "\(said)")
+    }
+}

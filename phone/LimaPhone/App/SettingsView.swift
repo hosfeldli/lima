@@ -176,6 +176,12 @@ private struct YouTubeSettings: View {
                 Text("YouTube carries on in the car from where you were.")
             }
             SwiftUI.Section {
+                Toggle("Number Videos", isOn: router.binding(\.numberVideos)).accessibilityIdentifier("settings-number-videos")
+                    .onChange(of: router.settings.numberVideos) { _, on in YouTubePlayer.shared.showNumbers(on) }
+            } footer: {
+                Text("Say \"Play number three in Lima\" to Siri to play the video with that number.")
+            }
+            SwiftUI.Section {
                 Button(done ? "Signed Out of YouTube" : "Sign Out and Clear YouTube Data", role: .destructive) { confirming = true }
                     .disabled(done)
                     .accessibilityIdentifier("settings-clear-youtube")
