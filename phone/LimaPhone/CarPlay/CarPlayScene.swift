@@ -45,7 +45,6 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         let tabs = CPTabBarTemplate(templates: [list, home])
         tabs.delegate = self
         self.tabs = tabs
-        interfaceController.setRootTemplate(tabs, animated: false, completion: nil)
 
         let nowPlaying = CPNowPlayingTemplate.shared
         nowPlaying.isUpNextButtonEnabled = true
@@ -54,6 +53,14 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
 
         // Plays on as you get in, as a car's radio does, and shows what's playing
         // (unless Settings' Play When CarPlay Connects is off).
+        player.carConnected()
+        interfaceController.setRootTemplate(tabs, animated: false) { [weak self] _, _ in
+            MainActor.assumeIsolated {
+                // Now Playing goes on top of the tabs, so only once they're there.
+                self?.rooted = true
+                if self?.showWhenRooted == true { self?.showNowPlaying() }
+            }
+        }
         if AppRouter.shared.settings.playInCar {
             Task { [weak self] in
                 if await player.playForCar() { self?.showNowPlaying() }
@@ -69,7 +76,12 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         watching?.cancel()
         watching = nil
         CPNowPlayingTemplate.shared.remove(self)
+        YouTubePlayer.shared.carGone()
         interface = nil
+        rooted = false
+        showWhenRooted = false
+        pushing = false
+        shownButtons = nil
         tabs = nil
         list = nil
         feedLists = [:]
@@ -177,9 +189,14 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         }
     }
 
+    private var shownButtons: String?
+
     /// Now Playing's own buttons: the speed, and repeating this video.
     private func updateButtons() {
         let player = YouTubePlayer.shared
+        let state = "\(player.rate) \(player.repeating)"
+        guard state != shownButtons else { return }
+        shownButtons = state
         // An image of the speed itself: CarPlay's own speed button reads the rate from
         // Now Playing, which WebKit doesn't fill in, so it showed "0×".
         let speed = CPNowPlayingImageButton(image: Self.speedImage(YouTubePlayer.rateText(player.rate))) { _ in
@@ -234,9 +251,19 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         return item
     }
 
+    /// The tabs are on the car's screen.
+    private var rooted = false
+    private var showWhenRooted = false
+    private var pushing = false
+
+    /// Once, however fast you choose: CarPlay ends an app that shows the same screen twice.
     private func showNowPlaying() {
-        guard let interface, interface.topTemplate !== CPNowPlayingTemplate.shared else { return }
-        interface.pushTemplate(CPNowPlayingTemplate.shared, animated: true, completion: nil)
+        guard rooted else { showWhenRooted = true; return }
+        guard let interface, !pushing, !interface.templates.contains(where: { $0 === CPNowPlayingTemplate.shared }) else { return }
+        pushing = true
+        interface.pushTemplate(CPNowPlayingTemplate.shared, animated: true) { [weak self] _, _ in
+            MainActor.assumeIsolated { self?.pushing = false }
+        }
     }
 
     /// A video's thumbnail from YouTube's image server, cropped to `side` (a list row's

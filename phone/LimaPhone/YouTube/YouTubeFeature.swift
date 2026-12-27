@@ -16,6 +16,18 @@ struct YouTubeFeature: PageFeature {
 
     func install(into config: WKWebViewConfiguration) async {
         let controller = config.userContentController
+        #if DEBUG
+        // The Simulator says it plays AV1 and VP9 and then decodes neither: H.264 for the car's checks.
+        if UserDefaults.standard.bool(forKey: "LimaCarDriver") {
+            controller.addUserScript(WKUserScript(source: """
+            for (const media of [window.ManagedMediaSource, window.MediaSource]) {
+              if (!media) continue;
+              const can = media.isTypeSupported.bind(media);
+              media.isTypeSupported = type => !/av01|vp0?[89]/.test(type) && can(type);
+            }
+            """, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .page))
+        }
+        #endif
         for name in browsing ? Self.browsingScripts : Self.scripts {
             #if DEBUG
             // -LimaSkip <names>: leaves scripts or the content rules out, for finding what breaks a page.

@@ -53,7 +53,7 @@ final class YouTubeFlowTests: XCTestCase {
     @MainActor
     func testTheBarNamesTheVideoAndTheMiniPlayerFollows() throws {
         let app = XCUIApplication()
-        app.launchArguments = ["-LimaYouTubeOpen", "https://m.youtube.com/watch?v=aqz-KE-bpKQ"]
+        app.launchArguments = ["-LimaCarDriver", "YES", "-LimaYouTubeOpen", "https://m.youtube.com/watch?v=aqz-KE-bpKQ"]
         app.launch()
         app.tabBars.buttons["YouTube"].tap()
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier == 'youtube-bar' AND label CONTAINS 'Big Buck Bunny'")).firstMatch
@@ -102,7 +102,7 @@ final class YouTubeFlowTests: XCTestCase {
     @MainActor
     func testAVideoChosenBehindTheSmallWindowPlaysFull() throws {
         let app = XCUIApplication()
-        app.launchArguments = ["-LimaYouTubeOpen", "https://m.youtube.com/watch?v=aqz-KE-bpKQ"]
+        app.launchArguments = ["-LimaCarDriver", "YES", "-LimaYouTubeOpen", "https://m.youtube.com/watch?v=aqz-KE-bpKQ"]
         app.launch()
         app.tabBars.buttons["YouTube"].tap()
         XCTAssertTrue(barSays(app, "Big Buck Bunny", within: 25))

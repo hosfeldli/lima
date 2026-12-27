@@ -9,6 +9,9 @@ struct LimaApp: App {
     init() {
         Speed.watchMainThread()
         Speed.mark("app init")
+        #if DEBUG
+        CarDriver.start()
+        #endif
         // The widgets' snapshot follows the Notebook and the timers.
         NotebookStore.shared.onWrite = { WidgetPublisher.shared.update() }
         CookTimers.shared.onSettle = { WidgetPublisher.shared.update() }

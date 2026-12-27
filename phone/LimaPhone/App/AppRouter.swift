@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import UIKit
 
 /// Lima's settings on the phone: which page Lima opens on (Search, as it always
 /// has, another page or the page you were on), the search engine, blocking, links
@@ -113,7 +114,15 @@ struct AppSettings: Codable, Equatable, Sendable {
     func save(to url: URL) {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
-        if let data = try? encoder.encode(self) { try? LocalFiles.write(data, to: url) }
+        guard let data = try? encoder.encode(self) else { return }
+        try? LocalFiles.write(data, to: url)
+        Self.readableInCar(url)
+    }
+
+    /// Readable once the phone was unlocked after starting: CarPlay starts Lima on a
+    /// locked phone, and needs Play When CarPlay Connects. Nothing private is in it.
+    static func readableInCar(_ url: URL) {
+        try? FileManager.default.setAttributes([.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication], ofItemAtPath: url.path())
     }
 }
 
@@ -153,6 +162,23 @@ final class AppRouter {
         let settings = AppSettings.load(from: file)
         self.settings = settings
         self.page = settings.launchPage()
+        AppSettings.readableInCar(file)
+        // There, but locked: read once it can be, before anything is saved over it.
+        if FileManager.default.fileExists(atPath: file.path()), (try? Data(contentsOf: file)) == nil {
+            unread = true
+            NotificationCenter.default.addObserver(forName: UIApplication.protectedDataDidBecomeAvailableNotification, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.readAgain() }
+            }
+        }
+    }
+
+    @ObservationIgnored private var unread = false
+
+    private func readAgain() {
+        guard unread, (try? Data(contentsOf: file)) != nil else { return }
+        unread = false
+        settings = AppSettings.load(from: file)
+        AppSettings.readableInCar(file)
     }
 
     /// A tap in the tab bar. On the tab you're on it does that screen's own thing: Search
@@ -170,6 +196,7 @@ final class AppRouter {
     var startPage: AppSettings.StartPage {
         get { settings.startPage }
         set {
+            readAgain()
             settings.startPage = newValue
             settings.lastPage = page
             settings.save(to: file)
@@ -178,6 +205,7 @@ final class AppRouter {
 
     /// Changes the other settings (search engine, blocking, links, YouTube's), saved at once.
     func update(_ change: (inout AppSettings) -> Void) {
+        readAgain()
         var next = settings
         change(&next)
         guard next != settings else { return }
@@ -200,7 +228,7 @@ final class AppRouter {
         guard settings.lastPage != page else { return }
         settings.lastPage = page
         // Only "Where I Left Off" needs it, so only then is it written each time.
-        if settings.startPage == .lastUsed { settings.save(to: file) }
+        if settings.startPage == .lastUsed, !unread { settings.save(to: file) }
     }
 
     /// Opens a link; false if it isn't one of Lima's.
