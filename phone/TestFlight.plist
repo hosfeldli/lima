@@ -14,8 +14,9 @@
 	<string>automatic</string>
 	<key>manageAppVersionAndBuildNumber</key>
 	<false/>
+	<!-- Outside testers may have it too, once Beta App Review has passed the build. -->
 	<key>testFlightInternalTestingOnly</key>
-	<true/>
+	<false/>
 	<key>uploadSymbols</key>
 	<true/>
 </dict>
