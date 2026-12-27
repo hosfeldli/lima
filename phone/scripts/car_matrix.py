@@ -303,7 +303,7 @@ def _(p): play(p); p.do("offline", "on"); time.sleep(30); p.do("offline", "off")
 @scenario("iOS ends the page three times while playing in the background")
 def _(p):
     play(p); p.leave()
-    for _ in range(3): p.do("kill-page"); time.sleep(1); p.plays(BUNNY, within=40)
+    for _ in range(3): p.leave_again(); p.do("kill-page"); time.sleep(1); p.plays(BUNNY, within=40)
 @scenario("paused in the background, play again a while later")
 def _(p): play(p); p.leave(); p.js("window.__limaYT.pause()"); time.sleep(4); p.launch(); p.js("window.__limaYT.play()"); p.plays(BUNNY)
 

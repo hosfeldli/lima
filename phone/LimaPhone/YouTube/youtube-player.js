@@ -173,7 +173,7 @@
     const about = answer?.videoDetails?.videoId;
     return !!status && status !== "OK" && (!about || about === videoID());
   };
-  let lastReport = "", reportedAt = 0;
+  let lastReport = "", reportedAt = 0, reportedPlaying = false;
   const report = () => {
     const now = metadata();
     if (!now.id) { if (lastReport) post({ type: "stopped" }); lastReport = ""; return; }
@@ -181,6 +181,7 @@
     if (key === lastReport) return;
     lastReport = key;
     reportedAt = now.position;
+    reportedPlaying = now.playing;
     post(now);
   };
   for (const name of ["playing", "pause", "ended", "loadedmetadata", "durationchange", "seeked", "ratechange"]) {
@@ -192,10 +193,12 @@
     }, true);
   }
 
-  // Where it is, every ten seconds of it, so its place is kept however Lima ends.
+  // Where it is, every ten seconds of it, so its place is kept however Lima ends; and at
+  // once when it plays though the last word was that it didn't (WebKit can play on without
+  // saying so when Lima comes and goes).
   document.addEventListener("timeupdate", event => {
     const v = event.target;
-    if (isMain(v) && !isAd(v) && Math.abs(v.currentTime - reportedAt) >= 10) { lastReport = ""; report(); }
+    if (isMain(v) && !isAd(v) && (Math.abs(v.currentTime - reportedAt) >= 10 || (!reportedPlaying && !v.paused && !v.ended))) { lastReport = ""; report(); }
   }, true);
   // A speed you set in YouTube's own menu is the car's too.
   document.addEventListener("ratechange", event => {
