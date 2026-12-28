@@ -50,8 +50,10 @@ final class WeakReplyHandler: NSObject, WKScriptMessageHandlerWithReply {
     init(_ target: any WKScriptMessageHandlerWithReply) { self.target = target }
 
     @MainActor
-    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) async -> (Any?, String?) {
-        guard let target else { return (nil, nil) }
-        return await target.userContentController(controller, didReceive: message)
+    /// Straight on, so messages stay in the order the page sent them.
+    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage,
+                               replyHandler: @escaping @MainActor @Sendable (Any?, String?) -> Void) {
+        guard let target else { return replyHandler(nil, nil) }
+        target.userContentController(controller, didReceive: message, replyHandler: replyHandler)
     }
 }

@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import WebKit
 @testable import Lima
 
 @Suite("YouTube's bar")
@@ -51,5 +52,27 @@ struct YouTubeBarTests {
         #expect(router.page == .youtube && router.tapsAgain == 1)
         router.open(.page(.pages))
         #expect(router.page == .search && router.showingPages)
+    }
+}
+
+/// Hears messages as YouTubePlayer does.
+@MainActor private final class Heard: NSObject, WKScriptMessageHandlerWithReply {
+    var numbers: [Int] = []
+    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage,
+                               replyHandler: @escaping @MainActor @Sendable (Any?, String?) -> Void) {
+        if let number = message.body as? Int { numbers.append(number) }
+        replyHandler(nil, nil)
+    }
+}
+
+@Suite("YouTube's messages")
+@MainActor struct YouTubeMessageTests {
+    @Test func messagesAreHeardInTheOrderThePageSentThem() async throws {
+        let heard = Heard(), config = WKWebViewConfiguration()
+        config.userContentController.addScriptMessageHandler(WeakReplyHandler(heard), contentWorld: .page, name: "heard")
+        let view = WKWebView(frame: .zero, configuration: config)
+        _ = try await view.callAsyncJavaScript("await Promise.all([...Array(500).keys()].map(n => window.webkit.messageHandlers.heard.postMessage(n))); return 1",
+                                               contentWorld: .page)
+        #expect(heard.numbers == Array(0..<500))
     }
 }

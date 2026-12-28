@@ -166,8 +166,10 @@ def _(p): play(p, SHORT); p.plays(not_video=SHORT, within=60)
 def _(p): play(p); p.js("window.__limaYT.next()"); p.plays(not_video=BUNNY)
 @scenario("next from the car in the background, three times")
 def _(p):
-    s = play(p); p.leave()
-    for _ in range(3): was = s["page"]["id"]; p.js("window.__limaYT.next()"); s = p.plays(not_video=was, within=30)
+    # In and out between them: the Simulator freezes an app after about 30 s of loading in
+    # the background even while it plays, which an iPhone doesn't.
+    s = play(p)
+    for _ in range(3): p.launch(); p.leave(); was = s["page"]["id"]; p.js("window.__limaYT.next()"); s = p.plays(not_video=was, within=30)
 @scenario("next pressed quickly three times: ends on one playing")
 def _(p):
     play(p)
@@ -214,6 +216,13 @@ def _(p):
     finally: p.js("document.querySelector('.ytwAutonavToggleButtonHost[aria-pressed=\"false\"]')?.click();1"); time.sleep(1)
 
 # --- Siri
+@scenario("left as the car connects, five times: the app knows it plays")
+def _(p):
+    for _ in range(5):
+        p.close(); play(p); p.do("connect"); p.leave(); time.sleep(1); wrong = 0
+        for _ in range(6):
+            s = p.do("state"); wrong += bool(s["page"]["playing"]) != bool((s.get("now") or {}).get("playing")); time.sleep(0.3)
+        check(wrong < 3, f"the app and the page disagree, {wrong} of 6 times")
 @scenario("Siri plays number two of the car's list in the background")
 def _(p):
     play(p); p.do("connect"); p.leave(); p.plays(BUNNY); second = p.do("state")["list"][1]

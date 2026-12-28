@@ -1084,17 +1084,26 @@ final class YouTubePlayer: NSObject {
 }
 
 extension YouTubePlayer: WKScriptMessageHandlerWithReply {
-    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) async -> (Any?, String?) {
-        guard let body = message.body as? [String: Any], let type = body["type"] as? String else { return (nil, nil) }
+    /// Not the `async` form: that one can take two messages sent close together in the wrong
+    /// order, and a "paused" taken after its "playing" left the car and the Lock Screen wrong.
+    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage,
+                               replyHandler: @escaping @MainActor @Sendable (Any?, String?) -> Void) {
+        guard let body = message.body as? [String: Any], let type = body["type"] as? String else { return replyHandler(nil, nil) }
+        guard type == "segments" else { return replyHandler(heard(type, body), nil) }
+        // Settings' Skip Sponsors off: no segments, and SponsorBlock isn't asked.
+        guard AppRouter.shared.settings.skipSponsors, let id = body["id"] as? String, !id.isEmpty else { return replyHandler([Any](), nil) }
+        Task {
+            let segments = await SponsorBlock.fetch(id)
+            replyHandler(segments.map { ["segment": $0.segment, "category": $0.category, "UUID": $0.UUID] as [String: Any] }, nil)
+        }
+    }
+
+    /// What the page said, and the answer it waits for, if any.
+    private func heard(_ type: String, _ body: [String: Any]) -> Any? {
         Self.log.notice("page: \(type, privacy: .public) \(String(describing: body["id"] ?? body["category"] ?? ""), privacy: .public)")
         switch type {
-        case "segments":
-            // Settings' Skip Sponsors off: no segments, and SponsorBlock isn't asked.
-            guard AppRouter.shared.settings.skipSponsors, let id = body["id"] as? String, !id.isEmpty else { return ([], nil) }
-            let segments = await SponsorBlock.fetch(id)
-            return (segments.map { ["segment": $0.segment, "category": $0.category, "UUID": $0.UUID] }, nil)
         case "numbers":
-            return (AppRouter.shared.settings.numberVideos, nil)
+            return AppRouter.shared.settings.numberVideos
         case "skipped":
             show(note: "Skipped sponsor")
         case "adSkipped":
@@ -1114,9 +1123,9 @@ extension YouTubePlayer: WKScriptMessageHandlerWithReply {
         case "stuck":
             if watchTask == nil, !held, let id = body["id"] as? String { watchOver(id, before: nil) }
         case "goOn":
-            return (inCar || UIApplication.shared.applicationState != .active, nil)
+            return inCar || UIApplication.shared.applicationState != .active
         case "anyNext":
-            return (another(than: body["from"] as? String)?.id, nil)
+            return another(than: body["from"] as? String)?.id
         case "queueNext":
             stayAwake()
             Task { [weak self] in
@@ -1124,7 +1133,7 @@ extension YouTubePlayer: WKScriptMessageHandlerWithReply {
                 if self?.watchTask == nil { self?.letSleep() }
             }
             // The video ended, or the page's next (Lock Screen, AirPods, a car): Play Next first.
-            return (queue.next()?.id, nil)
+            return queue.next()?.id
         case "nowPlaying":
             guard let id = body["id"] as? String else { break }
             if nowPlaying?.id != id {
@@ -1176,7 +1185,7 @@ extension YouTubePlayer: WKScriptMessageHandlerWithReply {
         default:
             break
         }
-        return (nil, nil)
+        return nil
     }
 }
 
