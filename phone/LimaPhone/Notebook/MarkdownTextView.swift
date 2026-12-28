@@ -50,7 +50,7 @@ struct MarkdownTextView: UIViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator(text: $text) }
 
     func makeUIView(context: Context) -> UITextView {
-        let view = NoteTextView()
+        let view = NoteTextView.make()
         view.delegate = context.coordinator
         view.font = MarkdownStyle.body
         view.textColor = Theme.inkText
@@ -363,6 +363,16 @@ struct MarkdownTextView: UIViewRepresentable {
 /// cursor or bringing up the keyboard, so the text view's own taps wait for
 /// the box's to fail (it fails at once anywhere else).
 final class NoteTextView: UITextView {
+    /// With the layout that draws a checklist's boxes.
+    static func make() -> NoteTextView {
+        let storage = NSTextStorage(), layout = NoteLayoutManager()
+        let container = NSTextContainer(size: CGSize(width: 0, height: CGFloat.greatestFiniteMagnitude))
+        container.widthTracksTextView = true
+        storage.addLayoutManager(layout)
+        layout.addTextContainer(container)
+        return NoteTextView(frame: .zero, textContainer: container)
+    }
+
     weak var boxTap: UITapGestureRecognizer? {
         didSet { gestureRecognizers?.forEach(wait) }
     }
@@ -378,9 +388,35 @@ final class NoteTextView: UITextView {
     }
 }
 
+/// Draws a box where a checklist item's "- [ ]" is. The characters stay in the text,
+/// clear, so what's stored, copied and synced is the note's Markdown as before.
+final class NoteLayoutManager: NSLayoutManager {
+    override func drawGlyphs(forGlyphRange glyphs: NSRange, at origin: CGPoint) {
+        super.drawGlyphs(forGlyphRange: glyphs, at: origin)
+        guard let storage = textStorage, let container = textContainers.first else { return }
+        let characters = characterRange(forGlyphRange: glyphs, actualGlyphRange: nil)
+        storage.enumerateAttribute(MarkdownStyle.box, in: characters) { value, range, _ in
+            guard let ticked = value as? Bool else { return }
+            let marker = glyphRange(forCharacterRange: range, actualCharacterRange: nil)
+            let place = boundingRect(forGlyphRange: marker, in: container)
+            let size = MarkdownStyle.body.pointSize
+            let color = ticked ? UIColor(Theme.accent) : UIColor.secondaryLabel
+            guard let image = UIImage(systemName: ticked ? "checkmark.square.fill" : "square",
+                                      withConfiguration: UIImage.SymbolConfiguration(pointSize: size, weight: .regular))?
+                .withTintColor(color.resolvedColor(with: .current), renderingMode: .alwaysOriginal) else { return }
+            // Level with the words: the middle of the line's capitals.
+            let line = lineFragmentRect(forGlyphAt: marker.location, effectiveRange: nil)
+            let baseline = line.minY + location(forGlyphAt: marker.location).y
+            image.draw(at: CGPoint(x: origin.x + place.minX, y: origin.y + baseline - MarkdownStyle.body.capHeight / 2 - image.size.height / 2))
+        }
+    }
+}
+
 /// How the editor shows Lima's Markdown. Only attributes change; the text never does.
 @MainActor
 enum MarkdownStyle {
+    /// A checklist item's marker: true when it's ticked.
+    nonisolated static let box = NSAttributedString.Key("LimaChecklistBox")
     static var body: UIFont { UIFont.preferredFont(forTextStyle: .body) }
     /// A note's first line is its title (Note.title(from:)), so it looks like one.
     static var titleFont: UIFont { font(.title2, .traitBold) }
@@ -411,10 +447,12 @@ enum MarkdownStyle {
             // List markers.
             (re(#"^\s*([-*+]|\d+\.) "#), { match, text in text.addAttributes([.foregroundColor: UIColor.secondaryLabel], range: match.range(at: 1)) }),
             // Checklists; a ticked item is crossed out.
-            (re(#"^\s*[-*+] (\[[ xX]\]) (.*)$"#), { match, text in
-                text.addAttributes([.foregroundColor: UIColor.secondaryLabel, .font: mono], range: match.range(at: 1))
-                if (text.string as NSString).substring(with: match.range(at: 1)).lowercased() == "[x]" {
-                    text.addAttributes([.strikethroughStyle: NSUnderlineStyle.single.rawValue, .foregroundColor: UIColor.secondaryLabel], range: match.range(at: 2))
+            // Its marker is there but clear, and drawn as a box (NoteLayoutManager).
+            (re(#"^\s*([-*+] \[([ xX])\]) (.*)$"#), { match, text in
+                let ticked = (text.string as NSString).substring(with: match.range(at: 2)) != " "
+                text.addAttributes([.foregroundColor: UIColor.clear, .font: mono, .kern: -3, box: ticked], range: match.range(at: 1))
+                if ticked {
+                    text.addAttributes([.strikethroughStyle: NSUnderlineStyle.single.rawValue, .foregroundColor: UIColor.secondaryLabel], range: match.range(at: 3))
                 }
             }),
             // Quotes.
@@ -513,7 +551,7 @@ enum MarkdownStyle {
         setTyping(view)
     }
 
-    private static let keys: [NSAttributedString.Key] = [.font, .foregroundColor, .backgroundColor, .paragraphStyle, .strikethroughStyle, .underlineStyle]
+    private static let keys: [NSAttributedString.Key] = [.font, .foregroundColor, .backgroundColor, .paragraphStyle, .strikethroughStyle, .underlineStyle, .kern, box]
 
     private static func copy(_ styled: NSAttributedString, to storage: NSTextStorage, in range: NSRange) {
         var changes: [(NSRange, [NSAttributedString.Key: Any])] = []

@@ -30,11 +30,14 @@ protocol NoteKeys: Sendable {
 
 enum NoteLockError: LocalizedError, Equatable {
     case cancelled
+    /// Face ID and the passcode didn't say it was you.
+    case refused
     case unavailable(String)
 
     var errorDescription: String? {
         switch self {
         case .cancelled: "The note stayed locked."
+        case .refused: "That didn't match. The note is still locked."
         case .unavailable(let why): "Notes can't be locked on this iPhone: \(why)"
         }
     }
@@ -132,6 +135,8 @@ final class DeviceNoteKeys: NoteKeys, @unchecked Sendable {
             try await context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason)
         } catch let error as LAError where [.userCancel, .appCancel, .systemCancel, .userFallback].contains(error.code) {
             throw NoteLockError.cancelled
+        } catch let error as LAError where error.code == .authenticationFailed {
+            throw NoteLockError.refused
         } catch {
             throw NoteLockError.unavailable(error.localizedDescription)
         }

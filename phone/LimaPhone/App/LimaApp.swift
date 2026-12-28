@@ -127,6 +127,8 @@ struct RootView: View {
             guard let scene = scene as? UIWindowScene else { continue }
             for window in scene.windows { window.overrideUserInterfaceStyle = style }
         }
+        // A keyboard that came up a moment before (a new private page's) keeps its old look.
+        DispatchQueue.main.async { UIApplication.shared.sendAction(#selector(UIResponder.refreshKeyboard), to: nil, from: nil, for: nil) }
     }
 
     @ViewBuilder
@@ -138,4 +140,9 @@ struct RootView: View {
         case .cookbook: CookbookView()
         }
     }
+}
+
+extension UIResponder {
+    /// Sent to whatever is being typed in, so its keyboard follows a change of light or dark.
+    @objc fileprivate func refreshKeyboard() { if isFirstResponder { reloadInputViews() } }
 }

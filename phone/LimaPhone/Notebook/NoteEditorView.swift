@@ -129,7 +129,7 @@ struct NoteEditorView: View {
             .buttonStyle(.borderedProminent).foregroundStyle(Theme.onAccent)
             .controlSize(.large)
             .disabled(opening)
-            if let lockError { Text(lockError).font(.footnote).foregroundStyle(.secondary) }
+            if let lockError { Text(lockError).font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center) }
         }
         .padding(32)
         .frame(maxWidth: .infinity, maxHeight: .infinity)

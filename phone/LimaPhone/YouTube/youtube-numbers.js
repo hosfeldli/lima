@@ -47,8 +47,9 @@
   const add = () => { if (!style.isConnected) (document.head || document.documentElement)?.appendChild(style); };
 
   let timer = 0;
-  const soon = () => { if (on && !timer) timer = setTimeout(() => { timer = 0; draw(); }, 400); };
-  new MutationObserver(soon).observe(document, { childList: true, subtree: true });
+  const soon = () => { if (on && !timer) timer = setTimeout(() => { timer = 0; draw(); }, 200); };
+  // The links' addresses too: YouTube gives a tile it already has to another video.
+  new MutationObserver(soon).observe(document, { childList: true, subtree: true, attributes: true, attributeFilter: ["href"] });
 
   window.__limaNumbers = {
     show(value) { on = !!value; add(); draw(); return on; },

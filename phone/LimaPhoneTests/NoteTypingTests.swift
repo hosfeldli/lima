@@ -13,7 +13,8 @@ struct NoteTypingTests {
         let box = Box()
         box.text = text
         let coordinator = MarkdownTextView.Coordinator(text: Binding(get: { box.text }, set: { box.text = $0 }))
-        let view = NoteTextView(frame: CGRect(x: 0, y: 0, width: 390, height: 600))
+        let view = NoteTextView.make()
+        view.frame = CGRect(x: 0, y: 0, width: 390, height: 600)
         view.delegate = coordinator
         view.text = text
         MarkdownStyle.apply(to: view)
@@ -56,6 +57,17 @@ struct NoteTypingTests {
         #expect(view.typingAttributes[.font] as? UIFont == MarkdownStyle.titleFont)
         view.insertText("\n"); coordinator.textViewDidChange(view)
         #expect(view.typingAttributes[.font] as? UIFont == MarkdownStyle.body)
+    }
+
+    @Test func aChecklistItemShowsABoxAndKeepsItsMarkdown() {
+        let source = "Title\n- [ ] milk\n- [x] eggs\n- plain"
+        let (view, _) = editor(source)
+        let boxAt = { (at: Int) in view.textStorage.attribute(MarkdownStyle.box, at: at, effectiveRange: nil) as? Bool }
+        #expect(view.text == source)
+        #expect(boxAt(6) == false && boxAt(10) == false)
+        #expect(boxAt(17) == true)
+        #expect(boxAt(11) == nil && boxAt(12) == nil && boxAt(28) == nil, "only the marker is a box")
+        #expect(view.layoutManager is NoteLayoutManager)
     }
 
     @Test func finishingBoldStillStylesIt() {
