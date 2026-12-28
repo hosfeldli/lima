@@ -47,12 +47,12 @@ enum CookMove: String, AppEnum {
     static let caseDisplayRepresentations: [CookMove: DisplayRepresentation] = [
         .next: DisplayRepresentation(title: "Next step", image: .init(systemName: "chevron.forward"),
                                      synonyms: ["What's next", "Next", "The next step"]),
-        .again: DisplayRepresentation(title: "Repeat the step", image: .init(systemName: "repeat"),
-                                      synonyms: ["Read the step", "Repeat that step", "What step am I on"]),
-        .back: DisplayRepresentation(title: "Go back a step", image: .init(systemName: "chevron.backward"),
-                                     synonyms: ["Previous step", "Last step again", "Step back"]),
-        .stop: DisplayRepresentation(title: "Stop cooking", image: .init(systemName: "xmark"),
-                                     synonyms: ["Finish cooking", "Leave Cook along"]),
+        .again: DisplayRepresentation(title: "Say that again", image: .init(systemName: "repeat"),
+                                      synonyms: ["Repeat the step", "Read the step", "What step am I on"]),
+        .back: DisplayRepresentation(title: "Last step", image: .init(systemName: "chevron.backward"),
+                                     synonyms: ["Go back a step", "Previous step", "Step back"]),
+        .stop: DisplayRepresentation(title: "Done cooking", image: .init(systemName: "xmark"),
+                                     synonyms: ["Stop cooking", "Finish cooking", "Leave Cook along"]),
     ]
 }
 
@@ -62,8 +62,8 @@ struct CookMoveIntent: AppIntent {
     static let description = IntentDescription("Reads the next step, repeats the one you're on, goes back one, or stops cooking.", categoryName: "Cooking")
     static let authenticationPolicy = IntentAuthenticationPolicy.requiresLocalDeviceAuthentication
 
-    /// Next, as LimaShortcuts' phrases without an action mean that.
-    @Parameter(title: "Action", default: .next) var move: CookMove
+    /// No default: when Siri can't tell which, it asks, and never does another one instead.
+    @Parameter(title: "Action", requestValueDialog: "Which one?") var move: CookMove
 
     init() {}
     init(_ move: CookMove) { self.move = move }
@@ -106,11 +106,11 @@ enum TimerChoice: String, AppEnum {
 
     static let typeDisplayRepresentation: TypeDisplayRepresentation = "Recipe Timer"
     static let caseDisplayRepresentations: [TimerChoice: DisplayRepresentation] = [
-        .start: DisplayRepresentation(title: "Start the timer", image: .init(systemName: "timer"), synonyms: ["Start timer", "Start the step's timer"]),
-        .pause: DisplayRepresentation(title: "Pause the timer", image: .init(systemName: "pause"), synonyms: ["Pause timer"]),
-        .resume: DisplayRepresentation(title: "Resume the timer", image: .init(systemName: "play"), synonyms: ["Resume timer", "Continue the timer"]),
-        .addFive: DisplayRepresentation(title: "Add five minutes", image: .init(systemName: "plus"), synonyms: ["Five more minutes", "Add 5 minutes"]),
-        .stop: DisplayRepresentation(title: "Stop the timer", image: .init(systemName: "stop"), synonyms: ["Stop timer", "Cancel the timer", "Turn off the timer"]),
+        .start: DisplayRepresentation(title: "Time this step", image: .init(systemName: "timer"), synonyms: ["Start timing", "Start the timer", "Start the step's timer"]),
+        .pause: DisplayRepresentation(title: "Pause timing", image: .init(systemName: "pause"), synonyms: ["Pause the timer", "Pause timer"]),
+        .resume: DisplayRepresentation(title: "Resume timing", image: .init(systemName: "play"), synonyms: ["Resume the timer", "Resume timer", "Continue the timer"]),
+        .addFive: DisplayRepresentation(title: "More time", image: .init(systemName: "plus"), synonyms: ["Add five minutes", "Five more minutes", "Add 5 minutes"]),
+        .stop: DisplayRepresentation(title: "Stop timing", image: .init(systemName: "stop"), synonyms: ["Stop the timer", "Stop timer", "Cancel the timer", "Turn off the timer"]),
         .left: DisplayRepresentation(title: "How long is left", image: .init(systemName: "hourglass"), synonyms: ["How much time is left", "Check my timers"]),
     ]
 
@@ -133,8 +133,8 @@ struct RecipeTimerIntent: AppIntent {
     static let description = IntentDescription("Starts the timer for the step you're on, or pauses, resumes, extends or stops a recipe timer.", categoryName: "Cooking")
     static let authenticationPolicy = IntentAuthenticationPolicy.requiresLocalDeviceAuthentication
 
-    /// How long is left, as LimaShortcuts' phrases without an action mean that.
-    @Parameter(title: "Action", default: .left) var action: TimerChoice
+    /// No default: when Siri can't tell which, it asks, and never does another one instead.
+    @Parameter(title: "Action", requestValueDialog: "Which one?") var action: TimerChoice
 
     init() {}
     init(_ action: TimerChoice) { self.action = action }

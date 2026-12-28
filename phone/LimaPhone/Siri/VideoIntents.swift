@@ -56,7 +56,8 @@ struct PlayVideoIntent: AudioPlaybackIntent {
             case .one(let only): video = only
             case .several(let videos):
                 let chosen = if let number { number } else {
-                    try await $number.requestValue("I found \(videos.count). \(VideoVoice.read(videos)) Which number?")
+                    try await $number.requestDisambiguation(among: Array(VideoNumber.allCases.prefix(videos.count)),
+                                                                    dialog: "I found \(videos.count). \(VideoVoice.read(videos)) Which number?")
                 }
                 video = try voice.video(chosen.rawValue, in: videos)
             }
@@ -72,10 +73,10 @@ enum VideoMove: String, AppEnum {
 
     static let typeDisplayRepresentation: TypeDisplayRepresentation = "Video"
     static let caseDisplayRepresentations: [VideoMove: DisplayRepresentation] = [
-        .next: DisplayRepresentation(title: "Next video", image: .init(systemName: "forward.end"), synonyms: ["Skip this video", "Play the next video"]),
-        .previous: DisplayRepresentation(title: "Previous video", image: .init(systemName: "backward.end"), synonyms: ["Go back a video", "Last video"]),
-        .pause: DisplayRepresentation(title: "Pause the video", image: .init(systemName: "pause"), synonyms: ["Pause video", "Stop the video"]),
-        .resume: DisplayRepresentation(title: "Resume the video", image: .init(systemName: "play"), synonyms: ["Resume video", "Continue the video", "Play the video"]),
+        .next: DisplayRepresentation(title: "Next", image: .init(systemName: "forward.end"), synonyms: ["Next video", "Skip this video", "Play the next video"]),
+        .previous: DisplayRepresentation(title: "Previous", image: .init(systemName: "backward.end"), synonyms: ["Previous video", "Go back a video", "Last video"]),
+        .pause: DisplayRepresentation(title: "Pause", image: .init(systemName: "pause"), synonyms: ["Pause the video", "Pause video", "Stop the video"]),
+        .resume: DisplayRepresentation(title: "Resume", image: .init(systemName: "play"), synonyms: ["Resume the video", "Resume video", "Continue the video", "Play the video"]),
         .list: DisplayRepresentation(title: "Read the videos", image: .init(systemName: "list.number"), synonyms: ["Read the list", "What's on the list", "What videos are there"]),
     ]
 
@@ -95,6 +96,7 @@ struct VideoMoveIntent: AudioPlaybackIntent {
     static let title: LocalizedStringResource = "Control the Video"
     static let description = IntentDescription("Plays the next or previous YouTube video, pauses or resumes, or reads the first five on the list with their numbers.", categoryName: "YouTube")
 
+    /// Next, as "Skip this video" and "Next video" are phrases of their own (LimaShortcuts).
     @Parameter(title: "Action", default: .next) var move: VideoMove
 
     static var parameterSummary: some ParameterSummary { Summary("\(\.$move)") }

@@ -2,10 +2,17 @@ import AppIntents
 import Foundation
 import Observation
 
-/// What works by saying it to Siri, with nothing to set up: ten at most, and every
+/// What works by saying it to Siri, once iOS's "Turn on Lima shortcuts with Siri?" is
+/// answered with Turn On (it asks the first time): ten at most, and every
 /// phrase has the app's name in it, both Apple's rules. Siri learns an action by its
 /// title, not its synonyms, so another way to say one is a phrase of its own here. The other actions
 /// (SiriIntents.swift) are in the Shortcuts app.
+///
+/// The words were chosen by giving them to Siri on an iPhone (iOS 27.2.1), so try any
+/// change there. "Timer", "note" and "shopping list" make Siri offer Clock, Notes or
+/// Reminders; "Pause the video" as an action's whole title isn't told from the others,
+/// while "Pause" in a phrase about the video is; and an action's default is what runs when
+/// Siri can't tell, so only the video's has one.
 struct LimaShortcuts: AppShortcutsProvider {
     static let shortcutTileColor = ShortcutTileColor.lime
 
@@ -21,8 +28,6 @@ struct LimaShortcuts: AppShortcutsProvider {
         AppShortcut(intent: CookMoveIntent(), phrases: [
             "\(\.$move) in \(.applicationName)",
             "\(.applicationName) \(\.$move)",
-            "What's next in \(.applicationName)",
-            "Next in \(.applicationName)",
         ], shortTitle: "Cook Along", systemImageName: "repeat")
         AppShortcut(intent: HowMuchIntent(), phrases: [
             "How much \(\.$ingredient) in \(.applicationName)",
@@ -34,22 +39,19 @@ struct LimaShortcuts: AppShortcutsProvider {
         AppShortcut(intent: RecipeTimerIntent(), phrases: [
             "\(\.$action) in \(.applicationName)",
             "\(.applicationName) \(\.$action)",
-            "How much time is left in \(.applicationName)",
-            "Check my \(.applicationName) timers",
         ], shortTitle: "Recipe Timer", systemImageName: "timer")
         AppShortcut(intent: AddToShoppingListIntent(), phrases: [
-            "Add \(\.$recipe) to my \(.applicationName) shopping list",
             "Shop for \(\.$recipe) in \(.applicationName)",
-            "Add a recipe to my \(.applicationName) shopping list",
+            "Buy what I need for \(\.$recipe) in \(.applicationName)",
+            "Get the ingredients for \(\.$recipe) in \(.applicationName)",
         ], shortTitle: "Add to Shopping List", systemImageName: "cart.badge.plus")
         AppShortcut(intent: ReadShoppingListIntent(), phrases: [
-            "Read my \(.applicationName) shopping list",
-            "What's on my \(.applicationName) shopping list",
+            "What do I need to buy in \(.applicationName)",
+            "What's left to buy in \(.applicationName)",
         ], shortTitle: "Shopping List", systemImageName: "cart")
         AppShortcut(intent: NewNoteIntent(), phrases: [
-            "New \(.applicationName) note",
-            "Make a note in \(.applicationName)",
-            "Take a note in \(.applicationName)",
+            "Quick note in \(.applicationName)",
+            "Write something down in \(.applicationName)",
         ], shortTitle: "New Note", systemImageName: "square.and.pencil")
         AppShortcut(intent: PlayVideoIntent(), phrases: [
             "Play number \(\.$number) in \(.applicationName)",
@@ -60,12 +62,14 @@ struct LimaShortcuts: AppShortcutsProvider {
             "\(.applicationName) number \(\.$number)",
             "Pick a video in \(.applicationName)",
             "Choose a video in \(.applicationName)",
-            "Play a video in \(.applicationName)",
             "Find a video in \(.applicationName)",
         ], shortTitle: "Play a Video", systemImageName: "play.rectangle")
         AppShortcut(intent: VideoMoveIntent(), phrases: [
+            "\(\.$move) the video in \(.applicationName)",
+            "\(\.$move) video in \(.applicationName)",
             "\(\.$move) in \(.applicationName)",
-            "\(.applicationName) \(\.$move)",
+            "Next video in \(.applicationName)",
+            "Play the next video in \(.applicationName)",
             "Skip this video in \(.applicationName)",
         ], shortTitle: "Control the Video", systemImageName: "forward.end")
         AppShortcut(intent: SearchInLimaIntent(), phrases: [
