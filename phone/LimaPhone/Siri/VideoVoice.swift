@@ -66,7 +66,7 @@ final class VideoVoice {
         let known = Self.unique(await list() + player.queue.videos + player.upNext + (YouTubeFeeds.shared.videos[.home] ?? []))
         let here = Self.matches(query, in: known)
         if let answer = Self.answer(query, here) { return keep(answer, for: query) }
-        let results = try await CookVoice.within(seconds: 18) { await search(query) }
+        let results = try await CookVoice.within(seconds: 18) { await self.search(query) }
         guard let results else { throw SiriFailure.other("YouTube didn't answer. Check your connection and try again.") }
         guard let answer = Self.answer(query, results) else { throw SiriFailure.other("I couldn't find \(query) on YouTube.") }
         return keep(answer, for: query)
