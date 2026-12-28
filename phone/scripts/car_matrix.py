@@ -233,13 +233,24 @@ def _(p): play(p); p.do("interrupt"); p.do("say", "pause"); p.do("interrupt-over
 def _(p): play(p); p.do("interrupt"); time.sleep(1); p.do("say", "next"); p.do("interrupt-over"); p.plays(not_video=BUNNY, within=40)
 @scenario("closed app, Siri resumes: the last video from its place")
 def _(p): p.last(BUNNY, 120, 634); p.launch(); p.do("say", "resume"); p.plays(BUNNY, after=115)
+def playable(video):
+    """What YouTube says of a video to an iPhone's browser."""
+    agent = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1"
+    page = subprocess.run(["curl", "-sL", "-A", agent, f"https://m.youtube.com/watch?v={video}"], capture_output=True, text=True).stdout
+    return '"playabilityStatus":{"status":"UNPLAYABLE"' not in page
 @scenario("Siri finds a video that isn't listed, numbered in the car, and plays number two")
 def _(p):
     play(p); p.do("connect"); s = p.do("say", "sintel blender open movie", wait=30)
     p.plays(BUNNY if s["found"] else None)
     if s["found"]:
         check(s["list"][:len(s["found"])] == s["found"], "the car's numbers aren't Siri's")
-        p.do("say", "2"); p.plays(s["found"][1], within=40); check(not p.do("state")["found"], "still shown as found")
+        p.do("say", "2")
+        try: p.plays(s["found"][1], within=40)
+        except Failed:
+            # One YouTube keeps for its own app: another must play instead.
+            if playable(s["found"][1]): raise
+            p.plays(not_video=BUNNY)
+        check(not p.do("state")["found"], "still shown as found")
 
 NUMBERS = "JSON.stringify([...document.querySelectorAll('[data-lima-number]')].map(a => [a.dataset.limaNumber, new URL(a.href).searchParams.get('v')]))"
 def numbered(p, where):
@@ -386,7 +397,8 @@ def _(p): play(p); p.do("route-gone-interrupt"); time.sleep(1); p.silent(5); p.d
 def _(p):
     play(p)
     for v in (SINTEL, TEARS): p.do("choose", v); p.plays(v)
-    p.js("window.__limaYT.previous()"); time.sleep(1); p.js("window.__limaYT.seek(0)"); p.js("window.__limaYT.previous()"); p.plays(BUNNY)
+    p.js("window.__limaYT.previous()"); p.plays(SINTEL)  # A press while the page loads is lost.
+    p.js("window.__limaYT.seek(0)"); p.js("window.__limaYT.previous()"); p.plays(BUNNY)
 @scenario("connects, goes and connects again quickly")
 def _(p):
     p.last(BUNNY, 60, 634); p.launch(); time.sleep(5)

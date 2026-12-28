@@ -98,8 +98,9 @@ struct PhoneTabsTests {
         #expect(record["v"]["items"].items.map(\.["url"].textValue) == ["https://example.org/one", "https://example.org/two"])
         #expect(relay.everything.range(of: Data("example.org".utf8)) == nil, "the relay sees sealed bytes only")
 
-        // A Mac opens a page in its iPhone container and closes "two".
-        let mac: JSON = ["k": "containerTabs", "i": .string(channel), "t": .number((record["t"].number ?? 0) + 10), "d": "mac-1", "l": true, "v": [
+        // A Mac opens a page in its iPhone container and closes "two", now: the phone may
+        // have sent its pages again since `record` (a title that came in).
+        let mac: JSON = ["k": "containerTabs", "i": .string(channel), "t": .number(max(LocalFiles.now(), record["t"].number ?? 0) + 10), "d": "mac-1", "l": true, "v": [
             "items": [["key": "https://example.org/one", "url": "https://example.org/one", "title": "One", "path": []],
                       ["key": "https://example.org/from-mac", "url": "https://example.org/from-mac", "title": "From the Mac", "path": []]],
             "removed": ["https://example.org/two"]]]
