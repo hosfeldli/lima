@@ -73,6 +73,41 @@ struct SettingsAndDefaultBrowserTests {
         #expect(browser.tabs.map(\.url) == [link, other] && browser.selected.url == other)
     }
 
+    @Test func aYouTubeLinkOpensInYouTubeAndTheRestInSearch() {
+        let router = AppRouter(file: routerFile())
+        let browser = Browser(defaults: freshDefaults())
+        var shown: [String] = []
+        router.showYouTube = { shown.append($0.absoluteString) }
+        #expect(router.openWeb(URL(string: "https://youtu.be/aqz-KE-bpKQ?si=abc&t=60")!, in: browser))
+        #expect(router.page == .youtube && !browser.selected.hasPage)
+        #expect(shown == ["https://m.youtube.com/watch?v=aqz-KE-bpKQ&t=60"])
+
+        router.openWeb(URL(string: "https://music.youtube.com/watch?v=aqz-KE-bpKQ")!, in: browser)
+        #expect(router.page == .search && shown.count == 1, "YouTube Music is a site of its own")
+
+        // Turned off, or with links opening in private pages: an ordinary page.
+        router.update { $0.youTubeLinksInYouTube = false }
+        router.openWeb(URL(string: "https://youtu.be/aqz-KE-bpKQ")!, in: browser)
+        router.update { $0.youTubeLinksInYouTube = true; $0.linksOpenIn = .privatePage }
+        router.openWeb(URL(string: "https://youtu.be/eRsGyueVLvQ")!, in: browser)
+        #expect(shown.count == 1 && router.page == .search && browser.selected.isPrivate)
+    }
+
+    @Test(arguments: [
+        ("https://www.youtube.com/watch?v=aqz-KE-bpKQ&feature=share&list=PL1", "https://m.youtube.com/watch?v=aqz-KE-bpKQ&list=PL1"),
+        ("https://youtube.com/shorts/aqz-KE-bpKQ?feature=share", "https://m.youtube.com/watch?v=aqz-KE-bpKQ"),
+        ("https://www.youtube.com/live/aqz-KE-bpKQ?si=x", "https://m.youtube.com/watch?v=aqz-KE-bpKQ"),
+        ("http://www.youtube.com/@BlenderOfficial/videos", "https://m.youtube.com/@BlenderOfficial/videos"),
+        ("https://www.youtube.com/playlist?list=PL1", "https://m.youtube.com/playlist?list=PL1"),
+        ("https://www.youtube.com/", "https://m.youtube.com/"),
+        ("https://www.youtube.com/redirect?q=https%3A%2F%2Fexample.org&v=x", nil), ("https://www.youtube.com/embed/aqz-KE-bpKQ", nil),
+        ("https://studio.youtube.com/", nil), ("https://accounts.youtube.com/x", nil), ("https://youtu.be/", nil),
+        ("https://notyoutube.com/watch?v=aqz-KE-bpKQ", nil), ("https://example.org/watch?v=aqz-KE-bpKQ", nil),
+    ] as [(String, String?)])
+    func youTubesLinksAreKnown(link: String, opens: String?) {
+        #expect(YouTubeLinks.inYouTube(URL(string: link))?.absoluteString == opens)
+    }
+
     @Test func linksCanOpenInPrivatePages() {
         let router = AppRouter(file: routerFile())
         router.update { $0.linksOpenIn = .privatePage }

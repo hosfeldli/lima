@@ -97,6 +97,27 @@ enum YouTubeLinks {
         return watch(id)
     }
 
+    /// A link as Lima's YouTube opens it: a video (youtu.be, Shorts and live links too, with
+    /// its time and list), a channel, a playlist, results. Nil for what isn't the YouTube
+    /// you watch: Music, Studio, sign-in, a link YouTube sends on, a player in a page.
+    static func inYouTube(_ url: URL?) -> URL? {
+        guard let url, let scheme = url.scheme?.lowercased(), scheme == "https" || scheme == "http", let host = url.host()?.lowercased(),
+              ["youtube.com", "www.youtube.com", "m.youtube.com", "youtu.be"].contains(host) else { return nil }
+        let path = url.path().split(separator: "/").map(String.init)
+        let id = path.first?.lowercased() == "live" && path.count == 2 && path[1].count == 11 ? path[1] : videoID(url)
+        if let id, host == "youtu.be" || ["watch", "shorts", "live"].contains(path.first?.lowercased() ?? "") {
+            guard let watch = watch(id), var parts = URLComponents(url: watch, resolvingAgainstBaseURL: false) else { return nil }
+            parts.queryItems? += ["list", "t"].compactMap { name in query(name, in: url).map { URLQueryItem(name: name, value: $0) } }
+            return parts.url
+        }
+        let known = ["feed", "playlist", "results", "channel", "c", "user", "hashtag", "post", "gaming"]
+        guard host != "youtu.be", path.isEmpty || path[0].hasPrefix("@") || known.contains(path[0].lowercased()),
+              var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return nil }
+        parts.scheme = "https"
+        parts.host = "m.youtube.com"
+        return parts.url
+    }
+
     /// A video's watch page: m.youtube.com/watch?v=ID.
     static func watch(_ id: String) -> URL? {
         var parts = URLComponents()

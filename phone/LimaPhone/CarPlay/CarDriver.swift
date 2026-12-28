@@ -78,6 +78,10 @@ enum CarDriver {
             let dead = ProxyConfiguration(httpCONNECTProxy: .hostPort(host: "127.0.0.1", port: 9))
             YouTubePlayer.dataStore.proxyConfigurations = text == "on" ? [dead] : []
         case "search": player.search(text)
+        // From another app, as when Lima is the default browser.
+        case "link": if let url = URL(string: text) { AppRouter.shared.openWeb(url) }
+        case "small": player.shrink()
+        case "web-js": result = try? await Browser.shared.selected.webView?.evaluateJavaScript(text)
         // The page you see: beside the video once there is one.
         case "front-js": result = try? await player.front?.view.evaluateJavaScript(text)
         case "js":
@@ -109,6 +113,7 @@ enum CarDriver {
             "feed": YouTubeFeeds.shared.videos[.home]?.count ?? 0, "feedLoading": YouTubeFeeds.shared.loading,
             "list": await VideoVoice.shared.list().map(\.id), "found": VideoVoice.shared.found?.videos.map(\.id) ?? [],
             "rate": player.rate, "repeating": player.repeating,
+            "tab": AppRouter.shared.page.rawValue, "watching": player.watching, "front": player.front?.url?.absoluteString ?? "",
         ]
         if let result { out["result"] = "\(result)" }
         if let now = player.nowPlaying { out["now"] = ["id": now.id, "title": now.title, "playing": now.playing, "position": now.position] }

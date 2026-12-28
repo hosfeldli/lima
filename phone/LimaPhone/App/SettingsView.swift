@@ -166,6 +166,11 @@ private struct YouTubeSettings: View {
     var body: some View {
         LimaList {
             SwiftUI.Section {
+                Toggle("Open YouTube Links Here", isOn: router.binding(\.youTubeLinksInYouTube)).accessibilityIdentifier("settings-youtube-links")
+            } footer: {
+                Text("YouTube links from other apps and from websites open in Lima's YouTube.")
+            }
+            SwiftUI.Section {
                 Toggle("Skip Sponsors", isOn: router.binding(\.skipSponsors)).accessibilityIdentifier("settings-skip-sponsors")
             } footer: {
                 Text("Sponsor segments come from SponsorBlock, asked without telling it which video you watch.")

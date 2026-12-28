@@ -182,6 +182,9 @@ final class BrowserTab: NSObject, Identifiable {
 extension BrowserTab: WKNavigationDelegate {
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
         guard let url = action.request.url, let scheme = url.scheme?.lowercased() else { return .allow }
+        // A YouTube link tapped on another site opens in Lima's YouTube, and this page stays.
+        if !isPrivate, action.navigationType == .linkActivated, action.targetFrame?.isMainFrame != false,
+           !YouTubeLinks.isYouTube(webView.url), AppRouter.shared.openYouTube(url) { return .cancel }
         if ["http", "https", "about", "blob", "data", "file"].contains(scheme) { return .allow }
         // mailto:, tel:, maps and other apps' links leave Lima, as in Safari.
         if action.targetFrame?.isMainFrame != false || action.navigationType == .linkActivated {

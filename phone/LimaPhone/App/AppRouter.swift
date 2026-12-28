@@ -71,6 +71,8 @@ struct AppSettings: Codable, Equatable, Sendable {
     var blockAds = true
     /// Links from other apps: in a new page, or a private one.
     var linksOpenIn: LinkOpening = .newPage
+    /// YouTube's links, from other apps and from web pages, open in Lima's YouTube.
+    var youTubeLinksInYouTube = true
     /// YouTube skips sponsor segments (SponsorBlock).
     var skipSponsors = true
     /// YouTube plays on, from where it was, when the iPhone connects to CarPlay.
@@ -96,6 +98,7 @@ struct AppSettings: Codable, Equatable, Sendable {
         searchEngine = (try? values.decode(SearchEngine.self, forKey: .searchEngine)) ?? defaults.searchEngine
         blockAds = (try? values.decode(Bool.self, forKey: .blockAds)) ?? defaults.blockAds
         linksOpenIn = (try? values.decode(LinkOpening.self, forKey: .linksOpenIn)) ?? defaults.linksOpenIn
+        youTubeLinksInYouTube = (try? values.decode(Bool.self, forKey: .youTubeLinksInYouTube)) ?? defaults.youTubeLinksInYouTube
         skipSponsors = (try? values.decode(Bool.self, forKey: .skipSponsors)) ?? defaults.skipSponsors
         playInCar = (try? values.decode(Bool.self, forKey: .playInCar)) ?? defaults.playInCar
         numberVideos = (try? values.decode(Bool.self, forKey: .numberVideos)) ?? defaults.numberVideos
@@ -223,14 +226,30 @@ final class AppRouter {
 
     /// A link from another app (Lima as your default browser), or a web link
     /// another way: opened in Search and browse, in a new page or a private one
-    /// as Settings says. False if it isn't a web address.
+    /// as Settings says. YouTube's open in YouTube (`openYouTube`), unless your links
+    /// open in private pages. False if it isn't a web address.
     @discardableResult
     func openWeb(_ url: URL, in browser: Browser = .shared) -> Bool {
         guard let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https", url.host?.isEmpty == false else { return false }
+        if settings.linksOpenIn != .privatePage, openYouTube(url) { return true }
         page = .search
         browser.openFromAnotherApp(url, privately: settings.linksOpenIn == .privatePage)
         return true
     }
+
+    /// Opens one of YouTube's links in Lima's YouTube, as YouTube's own app would; false
+    /// if it isn't one, or Settings leaves them to Search and browse.
+    @discardableResult
+    func openYouTube(_ url: URL) -> Bool {
+        guard settings.youTubeLinksInYouTube, let link = YouTubeLinks.inYouTube(url) else { return false }
+        // First, so the page opens on it when YouTube wasn't open yet.
+        showYouTube(link)
+        page = .youtube
+        return true
+    }
+
+    /// Replaced in unit tests, which open no YouTube.
+    @ObservationIgnored var showYouTube: (URL) -> Void = { YouTubePlayer.shared.open($0) }
 
     private func remember(_ page: LimaPage) {
         guard settings.lastPage != page else { return }

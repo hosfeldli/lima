@@ -3,6 +3,9 @@
 // pages: the one that plays and the one beside it (YouTubePlayer).
 (() => {
   if (window.__limaGo) return;
+  let moves = 0;
+  // You went on by yourself since: a tap on the page, or back.
+  for (const name of ["click", "popstate"]) window.addEventListener(name, event => { if (event.isTrusted) moves++; }, true);
   window.__limaGo = path => {
     let to = new URL(path, location.href);
     // Signed out, YouTube sends these empty; its You page is the one that says to sign in.
@@ -14,15 +17,23 @@
       location.assign(to.href);
       return "load";
     }
+    const mineToo = ++moves;
+    const there = () => location.pathname === to.pathname
+      && [...to.searchParams].every(([name, value]) => new URLSearchParams(location.search).get(name) === value);
     history.pushState(null, "", to.href);
     window.dispatchEvent(new PopStateEvent("popstate", { state: null }));
     window.scrollTo(0, 0);
-    setTimeout(() => {
+    let looks = 0;
+    const look = setInterval(() => {
       // Gone somewhere else meanwhile: leave it.
-      if (location.pathname !== to.pathname) return;
+      if (moves !== mineToo) { clearInterval(look); return; }
+      // YouTube, still starting, put its own first address back over this one.
+      if (!there()) { clearInterval(look); location.replace(to.href); return; }
+      if (++looks < 12) return;
+      clearInterval(look);
       // Not followed, or emptied and never filled.
       if (shown() === before || !shown().trim()) location.replace(to.href);
-    }, 3000);
+    }, 250);
     return "page";
   };
 })();

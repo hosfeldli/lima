@@ -232,6 +232,8 @@ final class YouTubePlayer: NSObject {
     @ObservationIgnored private var starting: Task<Void, Never>?
     /// What was asked for before the page was there: it opens on it.
     @ObservationIgnored private var firstLink: URL?
+    /// The same for a link that isn't a video: a channel, a playlist, results.
+    @ObservationIgnored private var firstPlace: URL?
 
     private func makePage() async {
         let view = await WebViews.make(features: [YouTubeFeature(handler: self)],
@@ -245,7 +247,9 @@ final class YouTubePlayer: NSObject {
         let playing = firstLink != nil
         // iOS closes apps you've left: the video you were on is there again, paused where
         // it was, with where you were in YouTube behind it.
-        let left = playing ? nil : LeftOff.read()
+        let left = playing || firstPlace != nil ? nil : LeftOff.read()
+        if let firstPlace { lastPlace = firstPlace }
+        firstPlace = nil
         if let place = left?.place, YouTubeLinks.isYouTube(place), YouTubeLinks.videoID(place) == nil { lastPlace = place }
         let leftOn = left?.video == nil ? nil : LastPlayed.read().flatMap { $0.video.id == left?.video && !$0.finished ? $0.link : nil }
         var first = firstLink ?? leftOn ?? lastPlace
@@ -789,6 +793,32 @@ final class YouTubePlayer: NSObject {
         } else {
             play(Video(id: id, title: ""))
         }
+    }
+
+    /// A YouTube link from another app or a web page, as YouTube's own app opens it
+    /// (`link` from `YouTubeLinks.inYouTube`): a video plays, full; the rest opens here.
+    func open(_ link: URL) {
+        if let id = YouTubeLinks.videoID(link) {
+            guard id == YouTubeLinks.videoID(page?.url), YouTubeLinks.query("t", in: link) == nil else { return openVideo(link) }
+            // The one that's here already plays on from where it is.
+            videoPlace = .full
+            takeSound()
+            call("window.__limaYT?.play()")
+            watchOver(id, before: nil)
+        } else if webView == nil {
+            firstPlace = link
+        } else {
+            move(to: link)
+        }
+    }
+
+    private func openVideo(_ link: URL) {
+        guard let id = YouTubeLinks.videoID(link), id == YouTubeLinks.videoID(page?.url) else { return watch(link) }
+        // The same video from another time.
+        videoPlace = .full
+        takeSound()
+        load(link)
+        watchOver(id, before: nil)
     }
 
     @objc private func edgeSwiped(_ swipe: UIScreenEdgePanGestureRecognizer) {

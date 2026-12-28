@@ -106,10 +106,18 @@ def check(ok, words):
 # --- Getting in
 @scenario("closed app, car connects: last video plays on from its place")
 def _(p): p.last(BUNNY, 120, 634); p.launch(); p.do("connect"); p.plays(BUNNY, after=115, before=170)
+def something(p, within):
+    """Something plays. On a phone that never watched anything YouTube lists nothing at
+    all, so there's nothing to play: then a video chosen after that must."""
+    try: p.plays(within=within)
+    except Failed:
+        state = p.do("state"); text = p.do("js", "document.body.innerText").get("result") or ""
+        if state["feed"] or state["upNext"] or "Try searching to get started" not in text: raise
+        p.do("choose", SINTEL); p.plays(SINTEL)
 @scenario("closed app, car connects, nothing watched before: something plays")
-def _(p): p.launch(); time.sleep(9); p.do("connect"); p.plays()
+def _(p): p.launch(); time.sleep(9); p.do("connect"); something(p, 25)
 @scenario("closed app, car connects at once, nothing watched before: something plays")
-def _(p): p.launch(); p.do("connect"); p.plays(within=30)
+def _(p): p.launch(); p.do("connect"); something(p, 30)
 @scenario("closed app, car connects as Lima opens on the phone: one player")
 def _(p): p.last(BUNNY, 60, 634); p.launch(); time.sleep(0.4); p.do("connect"); p.plays(BUNNY); time.sleep(4); s = p.plays(BUNNY); check(s["webViews"] <= 2, f"{s['webViews']} web views")
 @scenario("closed app, car connects, a video is chosen at once")
@@ -242,6 +250,41 @@ def _(p):
     while "/results" not in where and time.time() < until: time.sleep(0.5); where = str(p.do("front-js", "location.href").get("result"))
     check("/results" in where, f"the search isn't in front: {where} {p.do('state')}"); shown = numbered(p, "results")
     p.do("say", "the third one"); p.plays(shown[2][1], within=40)
+def front(p, what, within=20):
+    until = time.time() + within
+    while time.time() < until:
+        state = p.do("state")
+        if what in state["front"] and state["tab"] == "youtube": return state
+        time.sleep(0.5)
+    raise Failed(f"{what} isn't in front: {state['tab']} {state['front']}")
+@scenario("a search while YouTube's Home is still starting: its results show")
+def _(p):
+    play(p); p.do("tab", "youtube")
+    for wait in (0.2, 0.8, 1.6):
+        p.do("small"); time.sleep(wait); p.do("search", "blender open movie"); front(p, "/results"); time.sleep(4); front(p, "/results", 1)
+        p.close(); play(p); p.do("tab", "youtube")
+@scenario("YouTube puts its first address back over a search: the results show")
+def _(p):
+    play(p); p.do("tab", "youtube"); p.do("small"); time.sleep(8); p.do("search", "blender open movie")
+    p.do("front-js", "history.replaceState(null, '', '/?ra=m')"); time.sleep(1); front(p, "/results"); time.sleep(4); front(p, "/results", 1)
+@scenario("a YouTube link from another app, Lima closed: it plays, full")
+def _(p): p.launch(); p.do("link", "https://youtu.be/" + BUNNY + "?si=x&t=60"); s = p.plays(BUNNY, after=55); check(s["tab"] == "youtube" and s["watching"], f"{s['tab']} {s['front']}")
+@scenario("a YouTube link from another app over another video: the new one plays, full")
+def _(p): play(p); p.do("tab", "search"); p.do("link", "https://www.youtube.com/watch?v=" + SINTEL); s = p.plays(SINTEL); check(s["tab"] == "youtube" and s["watching"], f"{s['tab']} {s['front']}")
+@scenario("a YouTube link tapped on a website: it plays in YouTube, and the website stays")
+def _(p):
+    p.launch(); p.do("link", "https://example.org/"); time.sleep(5)
+    for target in ("", "_blank"):
+        p.do("tab", "search"); video = SINTEL if target else BUNNY
+        p.do("web-js", f"(() => {{ const a = document.createElement('a'); a.href = 'https://www.youtube.com/watch?v={video}'; a.target = '{target}'; document.body.append(a); a.click(); return 1 }})()")
+        s = p.plays(video); check(s["tab"] == "youtube" and s["watching"], f"{s['tab']} {s['front']}")
+        where = p.do("web-js", "location.href").get("result"); check(where == "https://example.org/", f"the website went to {where}")
+@scenario("a link to the paused video on screen: it plays on")
+def _(p): play(p); p.js("window.__limaYT.seek(100)"); time.sleep(2); p.js("window.__limaYT.pause()"); time.sleep(2); p.do("link", "https://youtu.be/" + BUNNY); p.plays(BUNNY, after=95)
+@scenario("links to a channel and a playlist open in YouTube, and the video plays on")
+def _(p):
+    p.launch(); p.do("link", "https://www.youtube.com/@BlenderOfficial"); front(p, "/@BlenderOfficial")
+    p.do("choose", BUNNY); p.plays(BUNNY); p.do("link", "https://www.youtube.com/@BlenderOfficial"); front(p, "/@BlenderOfficial"); p.plays(BUNNY)
 @scenario("Siri is told a number past the list, and nothing changes")
 def _(p): play(p); said = p.do("say", "number 90").get("result") or ""; check("only goes up to" in said, said); p.plays(BUNNY)
 @scenario("Siri goes back to the video before")
