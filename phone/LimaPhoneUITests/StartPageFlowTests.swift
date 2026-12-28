@@ -4,7 +4,7 @@ import XCTest
 final class StartPageFlowTests: XCTestCase {
     @MainActor
     func testTheChosenPageOpensOnAColdLaunchAndALinkWinsOverIt() throws {
-        let app = XCUIApplication()
+        let app = XCUIApplication.fresh()
         app.launch()
         XCTAssertFalse(app.tabBars.buttons["Pages"].exists, "pages are in Search")
         app.openSettings()

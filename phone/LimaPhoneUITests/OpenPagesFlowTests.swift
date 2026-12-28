@@ -5,12 +5,13 @@ import XCTest
 final class OpenPagesFlowTests: XCTestCase {
     @MainActor
     func testPagesCloseComeBackAndSlide() throws {
-        let app = XCUIApplication()
+        let app = XCUIApplication.fresh()
         app.launchArguments += ["-browse.pages", "(\"https://example.com/\", \"https://example.org/\", \"https://example.net/\")",
                                 "-browse.titles", "(\"First\", \"Second\", \"Third\")", "-browse.selected", "0",
                                 "-browse.groups", "(\"11111111-1111-1111-1111-111111111111\", \"11111111-1111-1111-1111-111111111111\", \"22222222-2222-2222-2222-222222222222\")"]
         let tabs = ["Flights to Rome", "Hotel", "Museum hours", "Train times"].enumerated().map { index, title in
-            "{\"key\":\"m\(index)\",\"url\":\"https://example.com/mac\(index)\",\"title\":\"\(title)\",\"used\":\(100 - index)}"
+            // The hotel's never loads: its page's own title would take the Mac's place.
+            "{\"key\":\"m\(index)\",\"url\":\"https://\(title == "Hotel" ? "hotel.invalid" : "example.com")/mac\(index)\",\"title\":\"\(title)\",\"used\":\(100 - index)}"
         }
         app.launchEnvironment["LIMA_MACS"] = "[{\"device\":\"mac1\",\"name\":\"Test MacBook\",\"tabs\":[\(tabs.joined(separator: ","))]}]"
         app.launch()

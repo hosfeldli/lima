@@ -5,7 +5,7 @@ import XCTest
 final class YouTubeFlowTests: XCTestCase {
     @MainActor
     func testTheBarGoesEverywhereInYouTubeAndSearchesIt() throws {
-        let app = XCUIApplication()
+        let app = XCUIApplication.fresh()
         app.launch()
         app.tabBars.buttons["YouTube"].tap()
         let bar = app.buttons["youtube-bar"]
@@ -55,7 +55,7 @@ final class YouTubeFlowTests: XCTestCase {
     /// A video: the bar names it, and it goes on in the mini player elsewhere.
     @MainActor
     func testTheBarNamesTheVideoAndTheMiniPlayerFollows() throws {
-        let app = XCUIApplication()
+        let app = XCUIApplication.fresh()
         app.launchArguments = ["-LimaCarDriver", "YES", "-LimaYouTubeOpen", "https://m.youtube.com/watch?v=aqz-KE-bpKQ"]
         app.launch()
         app.tabBars.buttons["YouTube"].tap()
@@ -104,7 +104,7 @@ final class YouTubeFlowTests: XCTestCase {
     /// A swipe down on the video: small, playing on, over YouTube's Home.
     @MainActor
     func testASwipeDownOnTheVideoGoesHome() throws {
-        let app = XCUIApplication()
+        let app = XCUIApplication.fresh()
         app.launchArguments = ["-LimaCarDriver", "YES", "-LimaYouTubeOpen", "https://m.youtube.com/watch?v=aqz-KE-bpKQ"]
         app.launch()
         app.tabBars.buttons["YouTube"].tap()
@@ -146,7 +146,7 @@ final class YouTubeFlowTests: XCTestCase {
     /// A video chosen in the page behind the small window takes its place, full.
     @MainActor
     func testAVideoChosenBehindTheSmallWindowPlaysFull() throws {
-        let app = XCUIApplication()
+        let app = XCUIApplication.fresh()
         app.launchArguments = ["-LimaCarDriver", "YES", "-LimaYouTubeOpen", "https://m.youtube.com/watch?v=aqz-KE-bpKQ"]
         app.launch()
         app.tabBars.buttons["YouTube"].tap()

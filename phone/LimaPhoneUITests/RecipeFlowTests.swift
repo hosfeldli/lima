@@ -12,7 +12,7 @@ final class RecipeFlowTests: XCTestCase {
 
     @MainActor
     func testARecipePageOffersItsRecipeAndSavesItToTheCookbook() throws {
-        let app = XCUIApplication()
+        let app = XCUIApplication.fresh()
         app.launch()
 
         let search = app.textFields["address"]
@@ -153,13 +153,13 @@ extension XCUIElement {
     /// is under the ingredients, and a tap under the tab bar lands on a tab). In
     /// the Cookbook's book the method is the recipe's next page: a swipe turns to it.
     func reveal(_ element: XCUIElement, tries: Int = 8) {
-        let bar = XCUIApplication().tabBars.firstMatch
+        let bar = XCUIApplication.fresh().tabBars.firstMatch
         func clear() -> Bool {
             guard element.isHittable else { return false }
             guard bar.exists else { return true }
             return element.frame.maxY < bar.frame.minY
         }
-        if !element.waitForExistence(timeout: 2) || !element.isHittable, XCUIApplication().navigationBars.buttons["Contents"].exists {
+        if !element.waitForExistence(timeout: 2) || !element.isHittable, XCUIApplication.fresh().navigationBars.buttons["Contents"].exists {
             swipeLeft()
             _ = element.waitForExistence(timeout: 3)
         }

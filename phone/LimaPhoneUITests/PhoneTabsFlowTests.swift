@@ -16,7 +16,7 @@ final class PhoneTabsFlowTests: XCTestCase {
               let plan = environment["LIMA_TABS_PLAN"], let macTitle = environment["LIMA_TABS_MAC_TITLE"] else {
             throw XCTSkip("Run by browser/tests/phone_tabs.py against a local relay and Lima")
         }
-        let app = XCUIApplication()
+        let app = XCUIApplication.fresh()
         app.launchEnvironment["LIMA_RELAY_URL"] = relay
         // No pages left from an earlier run.
         app.launchArguments += ["-browse.pages", "()", "-browse.titles", "()"]

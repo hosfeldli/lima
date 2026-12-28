@@ -6,7 +6,7 @@ import XCTest
 final class PrivatePagesFlowTests: XCTestCase {
     @MainActor
     func testAPrivatePageIsMarkedListedApartAndClosed() throws {
-        let app = XCUIApplication()
+        let app = XCUIApplication.fresh()
         app.launchArguments += ["-browse.pages", "()", "-browse.titles", "()"]
         app.launch()
 

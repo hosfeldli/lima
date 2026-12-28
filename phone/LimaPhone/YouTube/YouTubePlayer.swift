@@ -128,6 +128,34 @@ final class YouTubePlayer: NSObject {
         }
     }
 
+    /// Where you were in YouTube as you left Lima, in Caches on the phone only.
+    struct LeftOff: Codable, Equatable {
+        /// The video on the whole screen; nil if you were elsewhere, or it was small.
+        var video: String?
+        /// The page of YouTube you were on, or that's behind the video.
+        var place: URL?
+        var onYouTube: Bool
+        var at: Date
+
+        static var file: URL {
+            FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("left-off.json")
+        }
+        /// Nil after half a day: by then you're starting afresh.
+        static func read(now: Date = .now, from file: URL = file) -> LeftOff? {
+            #if DEBUG
+            // The UI tests each start afresh.
+            if ProcessInfo.processInfo.environment["LIMA_FRESH"] != nil, file == Self.file { return nil }
+            #endif
+            guard let left = (try? Data(contentsOf: file)).flatMap({ try? JSONDecoder().decode(LeftOff.self, from: $0) }),
+                  now.timeIntervalSince(left.at) < 43_200 else { return nil }
+            return left
+        }
+        func write(to file: URL = file) {
+            guard let data = try? JSONEncoder().encode(self) else { return }
+            try? data.write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        }
+    }
+
     private(set) var webView: WKWebView?
     private(set) var nowPlaying: NowPlaying?
     /// A short note when Lima acted ("Skipped sponsor"); clears itself.
@@ -214,9 +242,15 @@ final class YouTubePlayer: NSObject {
         view.addGestureRecognizer(edge)
         page = YouTubePage(view) { [weak self] page in self?.playerMoved(page) }
         webView = view
-        var first = firstLink ?? YouTubeLinks.home
         let playing = firstLink != nil
+        // iOS closes apps you've left: the video you were on is there again, paused where
+        // it was, with where you were in YouTube behind it.
+        let left = playing ? nil : LeftOff.read()
+        if let place = left?.place, YouTubeLinks.isYouTube(place), YouTubeLinks.videoID(place) == nil { lastPlace = place }
+        let leftOn = left?.video == nil ? nil : LastPlayed.read().flatMap { $0.video.id == left?.video && !$0.finished ? $0.link : nil }
+        var first = firstLink ?? leftOn ?? lastPlace
         firstLink = nil
+        if leftOn != nil { pauseOnLoad = true }
         #if DEBUG
         if let text = UserDefaults.standard.string(forKey: "LimaYouTubeOpen"), let url = URL(string: text) { first = url }
         #endif
@@ -535,6 +569,7 @@ final class YouTubePlayer: NSObject {
 
     /// Paused for good: by you, or because the car or the headphones went.
     private func pausePlayback() {
+        mark("pausePlayback")
         endWatch()
         firstLink = nil
         if playOnLoad || webView?.isLoading == true { pauseOnLoad = true }
@@ -853,10 +888,11 @@ final class YouTubePlayer: NSObject {
     // MARK: Playing with the screen off
 
     private func watchAppState() {
+        mark("Lima started")
         let center = NotificationCenter.default
         observers = [
             center.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.call("window.__limaYT?.willBackground()") }
+                MainActor.assumeIsolated { self?.mark("resign") }
             },
             center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated { self?.enteredBackground() }
@@ -865,7 +901,7 @@ final class YouTubePlayer: NSObject {
                 MainActor.assumeIsolated { self?.call("window.__limaYT?.background()") }
             },
             center.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.call("window.__limaYT?.background()") }
+                MainActor.assumeIsolated { self?.call("window.__limaYT?.land(); window.__limaYT?.background()") }
             },
             // Short of memory: the page beside the video goes while it isn't on screen.
             center.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main) { [weak self] _ in
@@ -901,12 +937,27 @@ final class YouTubePlayer: NSObject {
         ]
     }
 
+    #if DEBUG
+    /// What iOS and Lima did, beside the page's own events in Caches/probe.log (LimaProbe).
+    private func mark(_ what: String) {
+        let log = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("probe.log")
+        guard let file = try? FileHandle(forWritingTo: log) else { return }
+        let state = UIApplication.shared.applicationState.rawValue
+        file.seekToEndOfFile()
+        file.write(Data("LIMA \(Int(Date().timeIntervalSince1970 * 1000) % 1_000_000) [\(ProcessInfo.processInfo.processIdentifier)] \(what) state \(state)\n".utf8))
+        try? file.close()
+    }
+    #else
+    private func mark(_ what: String) {}
+    #endif
+
     /// A call, Siri or another app has the sound.
     @ObservationIgnored private var held = false
 
     /// Another app's sound started (`began`), or ended: a call or Siri says to play on
     /// after it, a music app that took over for good doesn't.
     private func interrupted(_ began: Bool, resumes: Bool, routeGone: Bool) {
+        mark("interrupted began \(began) resumes \(resumes) routeGone \(routeGone)")
         // The session isn't Lima's any more, whatever comes next.
         audioReady = false
         if began {
@@ -914,6 +965,7 @@ final class YouTubePlayer: NSObject {
             if routeGone { pausePlayback(); return }
             held = true
             call("window.__limaYT?.hold(true)")
+            checkHold()
         } else {
             guard held else { return }
             held = false
@@ -927,6 +979,20 @@ final class YouTubePlayer: NSObject {
         }
     }
 
+    /// WebKit's own sound starting also comes as an interruption, with no end to it. A
+    /// call stops the video; if it plays on, nobody else has the sound.
+    private func checkHold() {
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(1))
+            guard let first = await self?.look(), first.playing else { return }
+            try? await Task.sleep(for: .seconds(0.6))
+            guard let self, self.held, let now = await self.look(), now.playing, now.id == first.id, now.position > first.position + 0.2 else { return }
+            self.mark("the interruption was Lima's own")
+            self.held = false
+            self.call("window.__limaYT?.hold(false)")
+        }
+    }
+
     /// You asked for something: the sound is Lima's again, whoever had it.
     private func takeSound() {
         held = false
@@ -937,8 +1003,12 @@ final class YouTubePlayer: NSObject {
     /// plays on unless you paused it (youtube-player.js), trying a few times, as the
     /// pause can come a moment later.
     private func enteredBackground() {
-        if nowPlaying?.playing == true { activateAudio() }
-        call("window.__limaYT?.background()")
+        mark("background")
+        LeftOff(video: videoPlace == .full ? YouTubeLinks.videoID(page?.url) : nil, place: browser?.url ?? lastPlace,
+                onYouTube: AppRouter.shared.page == .youtube, at: .now).write()
+        // The sound is WebKit's while it plays: making Lima's own session active now would
+        // interrupt it, and iOS would pause the video as if you had.
+        call("window.__limaYT?.away()")
     }
 
     /// Set once, before anything plays. Setting the category or activating the
@@ -1093,6 +1163,8 @@ extension YouTubePlayer: WKNavigationDelegate {
 
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
         BlockedCounter.shared.reset(webView)
+        // Shown again paused: YouTube starting it by itself doesn't count (youtube-player.js).
+        if webView === self.webView, pauseOnLoad { call("try { sessionStorage.setItem('__limaPaused', '1') } catch {}") }
     }
 
     /// A video Lima loaded by its link (the car, a cold start): played with its sound,
@@ -1100,9 +1172,10 @@ extension YouTubePlayer: WKNavigationDelegate {
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         guard webView === self.webView else { return }
         loadFailed = false
+        mark("page loaded")
         if pauseOnLoad {
             pauseOnLoad = false
-            call("window.__limaYT?.pause()")
+            call("window.__limaYT?.rest()")
         } else if playOnLoad {
             playOnLoad = false
             // During a call it only waits: `hold` plays it after.
@@ -1136,8 +1209,15 @@ extension YouTubePlayer: WKNavigationDelegate {
 
     /// iOS ended the page (short of memory): what played plays on from where it was.
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        mark("page ended by iOS")
         guard webView === self.webView, let id = watched ?? YouTubeLinks.videoID(webView.url),
-              watchTask != nil || nowPlaying?.wanted == true, let link = link(for: id) else { webView.reload(); return }
+              watchTask != nil || nowPlaying?.wanted == true, let link = link(for: id) else {
+            // Paused: the same video again, still paused, from where it was.
+            guard webView === self.webView, let link = link(for: YouTubeLinks.videoID(webView.url)) else { webView.reload(); return }
+            pauseOnLoad = true
+            webView.load(URLRequest(url: link))
+            return
+        }
         Self.log.notice("the page ended: loading \(id, privacy: .public) again")
         nowPlaying?.playing = false
         endWatch()

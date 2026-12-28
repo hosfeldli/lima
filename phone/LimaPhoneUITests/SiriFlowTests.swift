@@ -29,7 +29,7 @@ final class SiriFlowTests: XCTestCase {
 
     @MainActor
     func testCookingByVoiceWithLimaOnScreenInTheBackgroundAndClosed() async throws {
-        let app = XCUIApplication()
+        let app = XCUIApplication.fresh()
         app.launch()
         app.terminate()
 
@@ -93,7 +93,7 @@ final class SiriFlowTests: XCTestCase {
     func testVideosByNumberAndByName() async throws {
         let number = { (name: String) in self.lima.intents["PlayVideoIntent"].makeIntent(number: self.lima.enums["VideoNumber"].makeCase(name)) }
         let video = { (name: String) in self.lima.intents["VideoMoveIntent"].makeIntent(move: self.lima.enums["VideoMove"].makeCase(name)) }
-        let app = XCUIApplication()
+        let app = XCUIApplication.fresh()
         app.launchArguments = ["-LimaCarDriver", "YES", "-LimaYouTubeOpen", "https://m.youtube.com/results?search_query=blender+open+movie"]
         app.launch()
         app.tabBars.buttons["YouTube"].tap()
@@ -136,7 +136,7 @@ final class SiriFlowTests: XCTestCase {
     @MainActor
     func testPhrasesAreUnderstoodBySiri() async throws {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["LIMA_PHRASES"] != nil, "by hand, with LIMA_PHRASES")
-        let app = XCUIApplication()
+        let app = XCUIApplication.fresh()
         app.launchArguments = ["-LimaCarDriver", "YES", "-LimaYouTubeOpen", "https://m.youtube.com/results?search_query=blender+open+movie"]
         app.launch()
         app.tabBars.buttons["YouTube"].tap()
@@ -162,7 +162,7 @@ final class SiriFlowTests: XCTestCase {
 
     @MainActor
     func testNotesShoppingAndSettings() async throws {
-        let app = XCUIApplication()
+        let app = XCUIApplication.fresh()
         app.launch()
         app.terminate()
 

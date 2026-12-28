@@ -56,13 +56,19 @@
   const atEnd = v => !!v && (v.ended || (Number.isFinite(v.duration) && v.duration > 0 && v.currentTime >= v.duration - 0.6));
   // A pause right after your finger was on the player is yours.
   let touched = { at: 0, player: false };
+  // YouTube draws its buttons over the video, not always inside its player.
+  const onVideo = event => {
+    const point = event.touches?.[0] || event, box = video()?.getBoundingClientRect();
+    return !!videoID() && !!box && box.width > 0 && event.type !== "keydown" && !event.target?.closest?.("a[href*='/watch']")
+      && point.clientX >= box.left && point.clientX <= box.right && point.clientY >= box.top && point.clientY <= box.bottom;
+  };
   let tappedVideo = 0;
   for (const name of ["pointerdown", "touchstart", "click", "keydown"]) {
     document.addEventListener(name, event => {
       // A video you tap, or the player, is yours to start.
       if (event.isTrusted && event.target?.closest?.("a[href*='/watch']")) tappedVideo = Date.now();
-      if (event.isTrusted && event.target?.closest?.("a[href*='/watch'], #player, #movie_player, ytm-player")) pausedFlag.set(false);
-      if (event.isTrusted) touched = { at: Date.now(), player: !!event.target?.closest?.("#player, #movie_player, ytm-custom-control, .player-controls-content, ytm-player") };
+      if (event.isTrusted && (event.target?.closest?.("a[href*='/watch'], #player, #movie_player, ytm-player") || onVideo(event))) pausedFlag.set(false);
+      if (event.isTrusted) touched = { at: Date.now(), player: !!event.target?.closest?.("#player, #movie_player, ytm-custom-control, .player-controls-content, ytm-player") || onVideo(event) };
     }, true);
   }
   // A link out of the video's page (its channel, a hashtag): Lima opens it beside the
@@ -78,6 +84,44 @@
     post({ type: "leave", href: to.href });
   }, true);
   const tappedPause = () => touched.player && Date.now() - touched.at < 1500;
+  // The floating window (Picture in Picture) and iOS's own full screen have buttons of
+  // their own, which no touch in the page tells of: there, a pause or a play is yours,
+  // unless the video is just moving in or out, or a call took the sound (`held`, told a
+  // moment later, so the pause waits for it).
+  const outside = v => !!v?.webkitPresentationMode && v.webkitPresentationMode !== "inline";
+  let movedAt = 0, outsideTimer = 0, closedAt = 0, pausedAt = 0;
+  const playOn = () => { want(true); pausedFlag.set(false); if (!held) resume(); };
+  // WebKit pauses a floating video too, about a second after Lima leaves the screen.
+  const moving = () => Date.now() - movedAt < 2000;
+  document.addEventListener("webkitpresentationmodechanged", event => {
+    if (!isMain(event.target)) return;
+    movedAt = Date.now();
+    // Out of full screen as you left: iOS floated it, and it's back in its page when you return.
+    if (lastMode === "fullscreen" && event.target.webkitPresentationMode === "picture-in-picture") floated = true;
+    lastMode = event.target.webkitPresentationMode;
+    if (!outside(event.target)) {
+      floated = false;
+      // Closing the floating window only puts it away: the video plays on, heard from
+      // the background. iOS pauses it as it closes, a moment before or after; one you had
+      // paused already stays paused.
+      closedAt = Date.now();
+      clearTimeout(outsideTimer);
+      if (wanted || closedAt - pausedAt < 700) playOn();
+    }
+  }, true);
+  // Whether it floated as you left, so it goes back into its page when you return.
+  let floated = false, landing = 0, lastMode = "inline";
+  // iOS floats a video by itself when you leave Lima from full screen. YouTube takes that
+  // for the end of full screen and leaves it once more, which closes the floating window
+  // a moment after it opened: not while it floats.
+  for (const name of ["webkitExitFullscreen", "webkitExitFullScreen"]) {
+    const real = HTMLVideoElement.prototype[name];
+    if (!real) continue;
+    HTMLVideoElement.prototype[name] = looksNative(function () {
+      if (this.webkitPresentationMode === "picture-in-picture") return;
+      return real.call(this);
+    }, real);
+  }
   let resumeTimers = [];
   const resume = () => {
     resumeTimers.forEach(clearTimeout);
@@ -92,7 +136,19 @@
     resumeTimers.push(setTimeout(() => { const v = video(); if (wanted && !held && isMain(v) && v.paused && !atEnd(v) && !isAd(v)) post({ type: "stuck", id: videoID() }); }, 12000));
   };
   // You paused it, or got out of the car: it stays paused, whatever loads or retries.
+  const stop = v => { const p = player(); if (p?.pauseVideo) p.pauseVideo(); else v?.pause(); };
+  // Paused without your seeing or hearing it start, but on its picture, not black.
+  const rest = v => {
+    if (!v.requestVideoFrameCallback) { stop(v); return; }
+    const muted = v.muted;
+    let done = false;
+    const now = () => { if (done) return; done = true; if (pausedFlag.get()) stop(v); v.muted = muted; };
+    v.muted = true;
+    v.requestVideoFrameCallback(now);
+    setTimeout(now, 1500);
+  };
   const pausedByYou = () => {
+    if (wanted) pausedAt = Date.now();
     want(false);
     pausedFlag.set(true);
     resumeTimers.forEach(clearTimeout);
@@ -106,13 +162,25 @@
     if (!isMain(v) || isAd(v)) return;
     if (atEnd(v)) { nearEnd(v); return; }
     if (tappedPause()) { pausedByYou(); return; }
+    if (outside(v) && moving()) { if (wanted && !held) resume(); return; }
+    if (outside(v) && !held) {
+      clearTimeout(outsideTimer);
+      // No earlier try to play on may answer your pause.
+      resumeTimers.forEach(clearTimeout);
+      outsideTimer = setTimeout(() => {
+        if (!v.paused || held || !wanted) return;
+        if (outside(v)) pausedByYou(); else resume();
+      }, 600);
+      return;
+    }
     if (wanted && !held) resume();
   }, true);
   document.addEventListener("playing", event => {
     const v = event.target;
     if (!isMain(v) || isAd(v)) return;
     // YouTube starting a page's video by itself, after you paused.
-    if (pausedFlag.get() && !touched.player) { const p = player(); if (p?.pauseVideo) p.pauseVideo(); else v.pause(); return; }
+    if (pausedFlag.get() && outside(v) && !moving()) begin();
+    if (pausedFlag.get() && !touched.player) { rest(v); return; }
     want(true);
     remember();
     if (repeating && repeating !== videoID()) { repeating = null; v.loop = false; post({ type: "repeat", on: false }); }
@@ -306,8 +374,25 @@
   // ---- What the app can ask -------------------------------------------------------
   window.__limaYT = {
     // Lima left the screen, came back, or moved the page: plays on if it was playing.
-    background() { if (wanted && !held) resume(); },
-    willBackground() {},
+    background() { if (outside(video())) movedAt = Date.now(); if (wanted && !held) resume(); },
+    // You're back: a video iOS floated as you left goes back into its page.
+    land() {
+      const v = video();
+      if (!floated || !outside(v)) return false;
+      // Asked again until it's there: iOS ignores it while the window is still opening.
+      const back = () => {
+        if (!floated || !outside(v) || --tries < 0) { clearInterval(landing); return; }
+        movedAt = Date.now();
+        v.webkitSetPresentationMode("inline");
+      };
+      let tries = 8;
+      clearInterval(landing);
+      landing = setInterval(back, 400);
+      back();
+      return true;
+    },
+    // Lima is off the screen: a video that floats stays there.
+    away() { clearInterval(landing); this.background(); },
     // A call or Siri has the audio (on), and gave it back (off).
     // Over for good (another app plays now): as a pause.
     hold(on, forGood) { hold(on); if (forGood) { if (wanted) this.pause(); } else if (!held && wanted) { const v = video(); if (isMain(v) && atEnd(v)) finished(v); else resume(); } },
@@ -323,7 +408,18 @@
     },
     // The app's, while a start isn't playing yet: never against your pause or a call.
     nudge() { if (!pausedFlag.get() && !held) this.play(); },
-    pause() { pausedByYou(); const p = player(); if (p?.pauseVideo) p.pauseVideo(); else video()?.pause(); },
+    pause() { pausedByYou(); stop(video()); },
+    // A video shown again, paused: YouTube starting it by itself is stopped at its first
+    // picture (`playing`, above).
+    rest() {
+      pausedByYou();
+      const v = video(), id = videoID();
+      if (!v || !id) return;
+      // Its thumbnail until there's a picture of its own.
+      v.style.background = `center / cover no-repeat url("https://i.ytimg.com/vi/${id}/hqdefault.jpg")`;
+      v.addEventListener("loadstart", () => { v.style.background = ""; }, { once: true });
+      if (!v.paused) rest(v);
+    },
     toggle() { const v = video(); if (!v || v.paused) this.play(); else this.pause(); },
     seek(seconds) {
       const p = player(), to = Math.max(0, seconds);
@@ -513,7 +609,8 @@
     const offset = details => Number(details?.seekOffset) > 0 ? Number(details.seekOffset) : 10;
     const ours = {
       play: () => api.play(),
-      pause: () => api.pause(),
+      // iOS's own, as the floating window closes, isn't yours.
+      pause: () => { if (wanted && Date.now() - closedAt < 1000) playOn(); else api.pause(); },
       stop: () => api.pause(),
       seekforward: details => api.skip(offset(details)),
       seekbackward: details => api.skip(-offset(details)),

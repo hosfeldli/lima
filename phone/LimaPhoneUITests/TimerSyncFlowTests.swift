@@ -13,7 +13,7 @@ final class TimerSyncFlowTests: XCTestCase {
               let title = environment["LIMA_SYNC_RECIPE_TITLE"] else {
             throw XCTSkip("Run by phone/scripts/timer_sync_e2e.py against a local relay")
         }
-        let app = XCUIApplication()
+        let app = XCUIApplication.fresh()
         app.launchEnvironment["LIMA_RELAY_URL"] = relay
         app.launch()
 

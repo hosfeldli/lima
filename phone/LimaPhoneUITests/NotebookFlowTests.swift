@@ -6,7 +6,7 @@ import XCTest
 final class NotebookFlowTests: XCTestCase {
     @MainActor
     func testWriteANoteLockItOpenItWithFaceIDAndFindItInSearch() throws {
-        let app = XCUIApplication()
+        let app = XCUIApplication.fresh()
         app.launch()
         app.tabBars.buttons["Notebook"].tap()
         app.buttons["New Note"].firstMatch.tap()
@@ -62,7 +62,7 @@ final class NotebookFlowTests: XCTestCase {
     func testQuickNoteFromThePlusAndTheTabsLongPress() throws {
         // Its own words, so a note an earlier run left never counts.
         let note = "Call the plumber \(Int.random(in: 100...999))"
-        let app = XCUIApplication()
+        let app = XCUIApplication.fresh()
         app.launch()
         app.tabBars.buttons["Notebook"].tap()
         app.buttons["quick-note"].tap()
@@ -93,7 +93,7 @@ final class NotebookFlowTests: XCTestCase {
     /// task it suggests added, its box ticked by a tap, and the alarm it suggests set.
     @MainActor
     func testDictateIntoANoteThenAddTheSuggestedTaskAndAlarm() throws {
-        let app = XCUIApplication()
+        let app = XCUIApplication.fresh()
         // A new sink each run: a suggestion used once doesn't come back for the same words.
         let sink = String((0..<6).map { _ in "abcdefghijklmnopqrstuvwxyz".randomElement()! })
         app.launchEnvironment["LIMA_DICTATION_SCRIPT"] = "um remind me to call the the plumber about the \(sink) sink at 5, no, 6 pm"

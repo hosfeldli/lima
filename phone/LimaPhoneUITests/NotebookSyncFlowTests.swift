@@ -17,7 +17,7 @@ final class NotebookSyncFlowTests: XCTestCase {
             throw XCTSkip("Run by phone/scripts/notebook_sync_e2e.py against a local relay and a packaged Lima")
         }
         steps = URL(fileURLWithPath: folder)
-        let app = XCUIApplication()
+        let app = XCUIApplication.fresh()
         app.launchEnvironment["LIMA_RELAY_URL"] = relay
         app.launch()
 

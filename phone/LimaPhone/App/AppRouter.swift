@@ -140,7 +140,8 @@ struct AppSettings: Codable, Equatable, Sendable {
 @Observable
 @MainActor
 final class AppRouter {
-    static let shared = AppRouter(file: LocalFiles.root.appendingPathComponent("settings.json"))
+    static let shared = AppRouter(file: LocalFiles.root.appendingPathComponent("settings.json"),
+                                  leftOnYouTube: YouTubePlayer.LeftOff.read()?.onYouTube == true)
 
     struct QuickNote: Identifiable, Equatable { let id = UUID() }
 
@@ -163,11 +164,12 @@ final class AppRouter {
     private(set) var tapsAgain = 0
     @ObservationIgnored private let file: URL
 
-    init(file: URL) {
+    init(file: URL, leftOnYouTube: Bool = false) {
         self.file = file
         let settings = AppSettings.load(from: file)
         self.settings = settings
-        self.page = settings.launchPage()
+        // You left while in YouTube, and iOS closed Lima since: back to it.
+        self.page = leftOnYouTube ? .youtube : settings.launchPage()
         AppSettings.readableInCar(file)
         // There, but locked: read once it can be, before anything is saved over it.
         if FileManager.default.fileExists(atPath: file.path()), (try? Data(contentsOf: file)) == nil {
