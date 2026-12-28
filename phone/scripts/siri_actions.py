@@ -54,7 +54,7 @@ def main():
         environment["TEST_RUNNER_LIMA_SHOTS"] = os.environ["LIMA_SHOTS"]
     try:
         return subprocess.run(["xcodebuild", "test-without-building", "-xctestrun", testrun, "-destination", where,
-                               "-only-testing:LimaPhoneUITests/SiriFlowTests"], env=environment).returncode
+                               "-only-testing:LimaPhoneUITests/SiriFlowTests" + os.environ.get("LIMA_SIRI_TEST", "")], env=environment).returncode
     finally:
         clear(sim, recipe.parent)
 

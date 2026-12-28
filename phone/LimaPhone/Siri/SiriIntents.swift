@@ -62,7 +62,8 @@ struct CookMoveIntent: AppIntent {
     static let description = IntentDescription("Reads the next step, repeats the one you're on, goes back one, or stops cooking.", categoryName: "Cooking")
     static let authenticationPolicy = IntentAuthenticationPolicy.requiresLocalDeviceAuthentication
 
-    @Parameter(title: "Action", default: .again) var move: CookMove
+    /// Next, as LimaShortcuts' phrases without an action mean that.
+    @Parameter(title: "Action", default: .next) var move: CookMove
 
     init() {}
     init(_ move: CookMove) { self.move = move }
@@ -132,7 +133,8 @@ struct RecipeTimerIntent: AppIntent {
     static let description = IntentDescription("Starts the timer for the step you're on, or pauses, resumes, extends or stops a recipe timer.", categoryName: "Cooking")
     static let authenticationPolicy = IntentAuthenticationPolicy.requiresLocalDeviceAuthentication
 
-    @Parameter(title: "Action", default: .start) var action: TimerChoice
+    /// How long is left, as LimaShortcuts' phrases without an action mean that.
+    @Parameter(title: "Action", default: .left) var action: TimerChoice
 
     init() {}
     init(_ action: TimerChoice) { self.action = action }

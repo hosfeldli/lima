@@ -224,6 +224,27 @@ def _(p):
         check(s["list"][:len(s["found"])] == s["found"], "the car's numbers aren't Siri's")
         p.do("say", "2"); p.plays(s["found"][1], within=40); check(not p.do("state")["found"], "still shown as found")
 
+NUMBERS = "JSON.stringify([...document.querySelectorAll('[data-lima-number]')].map(a => [a.dataset.limaNumber, new URL(a.href).searchParams.get('v')]))"
+def numbered(p, where):
+    """The numbers drawn are 1, 2, 3 and so on, and the ones Siri goes by."""
+    for _ in range(20):
+        shown = json.loads(p.js(NUMBERS).get("result") or "[]"); listed = p.do("state")["list"]
+        if shown and [v for _, v in shown] == listed: break
+        time.sleep(1)
+    check(shown, f"no numbers on {where}")
+    check([n for n, _ in shown] == [str(i + 1) for i in range(len(shown))], f"numbers out of order on {where}: {shown}")
+    check([v for _, v in shown] == listed, f"Siri counts otherwise on {where}: {shown} {listed}")
+    return shown
+@scenario("Siri's numbers are the ones on the page: a video, then search results, and a number plays")
+def _(p):
+    play(p); p.do("tab", "youtube"); numbered(p, "a video's page")
+    p.js("location.assign('/results?search_query=blender+open+movie')"); time.sleep(5); shown = numbered(p, "results")
+    p.do("say", "the third one"); p.plays(shown[2][1], within=40)
+@scenario("Siri is told a number past the list, and nothing changes")
+def _(p): play(p); said = p.do("say", "number 90").get("result") or ""; check("only goes up to" in said, said); p.plays(BUNNY)
+@scenario("Siri goes back to the video before")
+def _(p): play(p); p.do("choose", SINTEL); p.plays(SINTEL); time.sleep(4); p.js("window.__limaYT.seek(1)"); p.do("say", "previous"); p.plays(BUNNY, within=40)
+
 # --- Choosing
 @scenario("chosen in the background, from Home")
 def _(p): p.launch(); time.sleep(8); p.leave(); p.do("choose", SINTEL, wait=20); p.plays(SINTEL, within=30)

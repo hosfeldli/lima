@@ -63,5 +63,12 @@
 	<string>Lima turns what you dictate into text on this iPhone. Nothing you say is sent anywhere.</string>
 	<key>NSSupportsLiveActivities</key>
 	<true/>
+	<key>INAlternativeAppNames</key>
+	<array>
+		<dict>
+			<key>INAlternativeAppName</key>
+			<string>Lima Browser</string>
+		</dict>
+	</array>
 </dict>
 </plist>

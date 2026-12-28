@@ -40,6 +40,18 @@ struct VideoVoiceTests {
         #expect(throws: SiriFailure.self) { try voice.video(1, in: []) }
     }
 
+    @Test func whatYouTubeAnswersIsOfferedOrSaidPlainly() async throws {
+        let many = VideoVoice { _ in [self.bunny, self.sintel, self.cats] }
+        #expect(try await many.find("zqx wvut") == .several([bunny, sintel, cats]))
+        #expect(many.found?.videos == [bunny, sintel, cats] && many.listShown == 1)
+        // The next number is counted in what Siri just read out.
+        #expect(try await many.find("the second one") == .one(sintel))
+        many.clearFound()
+        #expect(many.found == nil)
+        await #expect(throws: SiriFailure.other("YouTube didn't answer. Check your connection and try again.")) { try await VideoVoice { _ in nil }.find("zqx wvut") }
+        await #expect(throws: SiriFailure.other("I couldn't find zqx wvut on YouTube.")) { try await VideoVoice { _ in [] }.find("zqx wvut") }
+    }
+
     @Test func theCarNumbersWhatSiriFoundFirst() {
         let found = VideoVoice.Found(words: "cats", videos: [cats, sintel])
         let shelves = CarPlaySceneDelegate.shelves(found: found, queue: [sintel], upNext: [bunny, cats], watching: true, limit: 12)

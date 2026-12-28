@@ -3,7 +3,8 @@ import Foundation
 import Observation
 
 /// What works by saying it to Siri, with nothing to set up: ten at most, and every
-/// phrase has the app's name in it, both Apple's rules. The other actions
+/// phrase has the app's name in it, both Apple's rules. Siri learns an action by its
+/// title, not its synonyms, so another way to say one is a phrase of its own here. The other actions
 /// (SiriIntents.swift) are in the Shortcuts app.
 struct LimaShortcuts: AppShortcutsProvider {
     static let shortcutTileColor = ShortcutTileColor.lime
@@ -20,6 +21,8 @@ struct LimaShortcuts: AppShortcutsProvider {
         AppShortcut(intent: CookMoveIntent(), phrases: [
             "\(\.$move) in \(.applicationName)",
             "\(.applicationName) \(\.$move)",
+            "What's next in \(.applicationName)",
+            "Next in \(.applicationName)",
         ], shortTitle: "Cook Along", systemImageName: "repeat")
         AppShortcut(intent: HowMuchIntent(), phrases: [
             "How much \(\.$ingredient) in \(.applicationName)",
@@ -31,6 +34,8 @@ struct LimaShortcuts: AppShortcutsProvider {
         AppShortcut(intent: RecipeTimerIntent(), phrases: [
             "\(\.$action) in \(.applicationName)",
             "\(.applicationName) \(\.$action)",
+            "How much time is left in \(.applicationName)",
+            "Check my \(.applicationName) timers",
         ], shortTitle: "Recipe Timer", systemImageName: "timer")
         AppShortcut(intent: AddToShoppingListIntent(), phrases: [
             "Add \(\.$recipe) to my \(.applicationName) shopping list",
@@ -50,12 +55,18 @@ struct LimaShortcuts: AppShortcutsProvider {
             "Play number \(\.$number) in \(.applicationName)",
             "Play video \(\.$number) in \(.applicationName)",
             "Play the \(\.$number) video in \(.applicationName)",
+            "Pick number \(\.$number) in \(.applicationName)",
+            "Choose number \(\.$number) in \(.applicationName)",
+            "\(.applicationName) number \(\.$number)",
+            "Pick a video in \(.applicationName)",
+            "Choose a video in \(.applicationName)",
             "Play a video in \(.applicationName)",
             "Find a video in \(.applicationName)",
         ], shortTitle: "Play a Video", systemImageName: "play.rectangle")
         AppShortcut(intent: VideoMoveIntent(), phrases: [
             "\(\.$move) in \(.applicationName)",
             "\(.applicationName) \(\.$move)",
+            "Skip this video in \(.applicationName)",
         ], shortTitle: "Control the Video", systemImageName: "forward.end")
         AppShortcut(intent: SearchInLimaIntent(), phrases: [
             "Search in \(.applicationName)",

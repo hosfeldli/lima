@@ -10,26 +10,26 @@ enum VideoNumber: Int, AppEnum {
 
     static let typeDisplayRepresentation: TypeDisplayRepresentation = "Number"
     static let caseDisplayRepresentations: [VideoNumber: DisplayRepresentation] = [
-        .one: DisplayRepresentation(title: "1", synonyms: ["one", "first"]),
-        .two: DisplayRepresentation(title: "2", synonyms: ["two", "second"]),
-        .three: DisplayRepresentation(title: "3", synonyms: ["three", "third"]),
-        .four: DisplayRepresentation(title: "4", synonyms: ["four", "fourth"]),
-        .five: DisplayRepresentation(title: "5", synonyms: ["five", "fifth"]),
-        .six: DisplayRepresentation(title: "6", synonyms: ["six", "sixth"]),
-        .seven: DisplayRepresentation(title: "7", synonyms: ["seven", "seventh"]),
-        .eight: DisplayRepresentation(title: "8", synonyms: ["eight", "eighth"]),
-        .nine: DisplayRepresentation(title: "9", synonyms: ["nine", "ninth"]),
-        .ten: DisplayRepresentation(title: "10", synonyms: ["ten", "tenth"]),
-        .eleven: DisplayRepresentation(title: "11", synonyms: ["eleven", "eleventh"]),
-        .twelve: DisplayRepresentation(title: "12", synonyms: ["twelve", "twelfth"]),
-        .thirteen: DisplayRepresentation(title: "13", synonyms: ["thirteen", "thirteenth"]),
-        .fourteen: DisplayRepresentation(title: "14", synonyms: ["fourteen", "fourteenth"]),
-        .fifteen: DisplayRepresentation(title: "15", synonyms: ["fifteen", "fifteenth"]),
-        .sixteen: DisplayRepresentation(title: "16", synonyms: ["sixteen", "sixteenth"]),
-        .seventeen: DisplayRepresentation(title: "17", synonyms: ["seventeen", "seventeenth"]),
-        .eighteen: DisplayRepresentation(title: "18", synonyms: ["eighteen", "eighteenth"]),
-        .nineteen: DisplayRepresentation(title: "19", synonyms: ["nineteen", "nineteenth"]),
-        .twenty: DisplayRepresentation(title: "20", synonyms: ["twenty", "twentieth"]),
+        .one: DisplayRepresentation(title: "one", synonyms: ["1", "first"]),
+        .two: DisplayRepresentation(title: "two", synonyms: ["2", "second"]),
+        .three: DisplayRepresentation(title: "three", synonyms: ["3", "third"]),
+        .four: DisplayRepresentation(title: "four", synonyms: ["4", "fourth"]),
+        .five: DisplayRepresentation(title: "five", synonyms: ["5", "fifth"]),
+        .six: DisplayRepresentation(title: "six", synonyms: ["6", "sixth"]),
+        .seven: DisplayRepresentation(title: "seven", synonyms: ["7", "seventh"]),
+        .eight: DisplayRepresentation(title: "eight", synonyms: ["8", "eighth"]),
+        .nine: DisplayRepresentation(title: "nine", synonyms: ["9", "ninth"]),
+        .ten: DisplayRepresentation(title: "ten", synonyms: ["10", "tenth"]),
+        .eleven: DisplayRepresentation(title: "eleven", synonyms: ["11", "eleventh"]),
+        .twelve: DisplayRepresentation(title: "twelve", synonyms: ["12", "twelfth"]),
+        .thirteen: DisplayRepresentation(title: "thirteen", synonyms: ["13", "thirteenth"]),
+        .fourteen: DisplayRepresentation(title: "fourteen", synonyms: ["14", "fourteenth"]),
+        .fifteen: DisplayRepresentation(title: "fifteen", synonyms: ["15", "fifteenth"]),
+        .sixteen: DisplayRepresentation(title: "sixteen", synonyms: ["16", "sixteenth"]),
+        .seventeen: DisplayRepresentation(title: "seventeen", synonyms: ["17", "seventeenth"]),
+        .eighteen: DisplayRepresentation(title: "eighteen", synonyms: ["18", "eighteenth"]),
+        .nineteen: DisplayRepresentation(title: "nineteen", synonyms: ["19", "nineteenth"]),
+        .twenty: DisplayRepresentation(title: "twenty", synonyms: ["20", "twentieth"]),
     ]
 }
 
@@ -46,6 +46,7 @@ struct PlayVideoIntent: AudioPlaybackIntent {
     @MainActor
     func perform() async throws -> some IntentResult & ReturnsValue<String> & ProvidesDialog {
         let voice = VideoVoice.shared
+        voice.asked(number?.rawValue, query)
         let video: YouTubePlayer.Video
         if query == nil, let number {
             video = try voice.video(number.rawValue, in: await voice.list())

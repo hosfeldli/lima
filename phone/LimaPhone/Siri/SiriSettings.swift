@@ -20,7 +20,7 @@ struct SiriSettings: View {
         ]),
         Group(title: "Shopping", phrases: ["Add chocolate chip cookies to my Lima shopping list", "Read my Lima shopping list"]),
         Group(title: "YouTube", phrases: [
-            "Play number three in Lima", "Play a video in Lima", "Read the videos in Lima", "Next video in Lima", "Pause the video in Lima", "Resume the video in Lima",
+            "Play number three in Lima", "Pick a video in Lima", "Read the videos in Lima", "Next video in Lima", "Pause the video in Lima", "Resume the video in Lima",
         ]),
         Group(title: "Notes and the Web", phrases: ["Take a note in Lima", "Search in Lima"]),
     ]
@@ -37,7 +37,7 @@ struct SiriSettings: View {
                     .frame(maxWidth: .infinity)
                     .listRowBackground(Color.clear)
             } footer: {
-                Text("Say \"Lima\" each time, so Siri knows which app you mean. Your iPhone must be unlocked, except for YouTube: Cook along keeps the screen on while you cook. A video's number is on its picture, and on its row in CarPlay. Locked notes are never offered to Siri. The Shortcuts app has more: read, open or add to a note, and open a recipe.")
+                Text("Say \"Lima\" each time, so Siri knows which app you mean; \"Lima Browser\" works too, if it thinks of the city. Your iPhone must be unlocked, except for YouTube: Cook along keeps the screen on while you cook. A video's number is on its picture, and on its row in CarPlay. Locked notes are never offered to Siri. The Shortcuts app has more: read, open or add to a note, and open a recipe.")
             }
         }
         .navigationTitle("Siri")

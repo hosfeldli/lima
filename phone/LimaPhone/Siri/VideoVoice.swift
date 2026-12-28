@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import os
 import UIKit
 
 /// YouTube by voice: which video "number three" is, finding one by what it's called,
@@ -11,6 +12,7 @@ import UIKit
 final class VideoVoice {
     static let shared = VideoVoice()
     typealias Video = YouTubePlayer.Video
+    private static let log = Logger(subsystem: "dev.lima.phone", category: "siri")
 
     /// What a search by voice found: CarPlay's first section, and the numbers Siri reads.
     struct Found: Equatable {
@@ -28,6 +30,9 @@ final class VideoVoice {
     @ObservationIgnored var carShowsHome = false
 
     private var player: YouTubePlayer { .shared }
+    private let search: @MainActor (String) async -> [Video]?
+
+    init(search: @escaping @MainActor (String) async -> [Video]? = { await YouTubeFeeds.search($0) }) { self.search = search }
 
     // MARK: The numbers
 
@@ -61,7 +66,7 @@ final class VideoVoice {
         let known = Self.unique(await list() + player.queue.videos + player.upNext + (YouTubeFeeds.shared.videos[.home] ?? []))
         let here = Self.matches(query, in: known)
         if let answer = Self.answer(query, here) { return keep(answer, for: query) }
-        let results = try await CookVoice.within(seconds: 18) { await YouTubeFeeds.search(query) }
+        let results = try await CookVoice.within(seconds: 18) { await search(query) }
         guard let results else { throw SiriFailure.other("YouTube didn't answer. Check your connection and try again.") }
         guard let answer = Self.answer(query, results) else { throw SiriFailure.other("I couldn't find \(query) on YouTube.") }
         return keep(answer, for: query)
@@ -123,9 +128,13 @@ final class VideoVoice {
         return Int(digits).flatMap { (1...99).contains($0) ? $0 : nil }
     }
 
+    /// Which of Siri's phrases got here, for checking them (never the words themselves).
+    func asked(_ number: Int?, _ query: String?) { Self.log.notice("asked number \(number ?? 0), \(query == nil ? "no title" : "a title", privacy: .public)") }
+
     // MARK: Playing
 
     func play(_ video: Video) -> String {
+        Self.log.notice("play \(video.id, privacy: .public)")
         clearFound()
         player.unqueue(video.id)
         player.play(video)
@@ -136,6 +145,7 @@ final class VideoVoice {
     enum Move: Sendable { case next, previous, pause, resume, list }
 
     func move(_ move: Move) async throws -> String {
+        Self.log.notice("move \(String(describing: move), privacy: .public)")
         switch move {
         case .next:
             player.next()

@@ -130,6 +130,36 @@ final class SiriFlowTests: XCTestCase {
         } catch { print("SIRI refused: \(error)") }
     }
 
+    /// The phrases themselves, put to Siri as if it had heard them, with a picture of each
+    /// answer: LIMA_PHRASES="Next step in Lima|…". By hand only: the simulator's Siri (iOS
+    /// 27.2) answers from the web and never runs an app's phrases.
+    @MainActor
+    func testPhrasesAreUnderstoodBySiri() async throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["LIMA_PHRASES"] != nil, "by hand, with LIMA_PHRASES")
+        let app = XCUIApplication()
+        app.launchArguments = ["-LimaCarDriver", "YES", "-LimaYouTubeOpen", "https://m.youtube.com/results?search_query=blender+open+movie"]
+        app.launch()
+        app.tabBars.buttons["YouTube"].tap()
+        sleep(10)
+        // Siri's first answer after the simulator starts can take a minute.
+        XCUIDevice.shared.siriService.activate(voiceRecognitionText: "What time is it")
+        sleep(12)
+        XCUIDevice.shared.press(.home)
+        app.activate()
+        sleep(3)
+        let phrases = ProcessInfo.processInfo.environment["LIMA_PHRASES"]?.split(separator: "|").map(String.init) ?? []
+        for (index, words) in phrases.enumerated() {
+            XCUIDevice.shared.siriService.activate(voiceRecognitionText: words)
+            print("SIRI said at \(Date().formatted(date: .omitted, time: .standard)): \(words)")
+            sleep(13)
+            shot(app, "6-heard-\(index)", screen: true)
+            XCUIDevice.shared.press(.home)
+            app.activate()
+            sleep(3)
+            print("SIRI heard \"\(words)\": \(app.buttons["youtube-bar"].label)")
+        }
+    }
+
     @MainActor
     func testNotesShoppingAndSettings() async throws {
         let app = XCUIApplication()
@@ -165,8 +195,8 @@ final class SiriFlowTests: XCTestCase {
     }
 
     @MainActor
-    private func shot(_ app: XCUIApplication, _ name: String) {
+    private func shot(_ app: XCUIApplication, _ name: String, screen: Bool = false) {
         guard let folder = ProcessInfo.processInfo.environment["LIMA_SHOTS"] else { return }
-        try? app.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: folder).appendingPathComponent("siri-\(name).png"))
+        try? (screen ? XCUIScreen.main.screenshot() : app.screenshot()).pngRepresentation.write(to: URL(fileURLWithPath: folder).appendingPathComponent("siri-\(name).png"))
     }
 }
