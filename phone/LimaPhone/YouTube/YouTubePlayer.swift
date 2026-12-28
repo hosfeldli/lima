@@ -627,6 +627,7 @@ final class YouTubePlayer: NSObject {
     }
 
     func togglePlaying() {
+        if pauseOnLoad { takeSound() }
         call("window.__limaYT?.toggle()")
     }
 
@@ -892,7 +893,7 @@ final class YouTubePlayer: NSObject {
         let center = NotificationCenter.default
         observers = [
             center.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.mark("resign") }
+                MainActor.assumeIsolated { self?.keepPlace() }
             },
             center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated { self?.enteredBackground() }
@@ -996,7 +997,15 @@ final class YouTubePlayer: NSObject {
     /// You asked for something: the sound is Lima's again, whoever had it.
     private func takeSound() {
         held = false
+        // Shown again paused, and still loading: it plays once it's there instead.
+        if pauseOnLoad { pauseOnLoad = false; playOnLoad = true }
         activateAudio()
+    }
+
+    /// Where you are in YouTube, kept as you start to leave: iOS may close Lima soon after.
+    private func keepPlace() {
+        LeftOff(video: videoPlace == .full ? YouTubeLinks.videoID(page?.url) : nil, place: browser?.url ?? lastPlace,
+                onYouTube: AppRouter.shared.page == .youtube, at: .now).write()
     }
 
     /// WebKit and YouTube both pause a video when the app leaves the screen; the page
@@ -1004,8 +1013,7 @@ final class YouTubePlayer: NSObject {
     /// pause can come a moment later.
     private func enteredBackground() {
         mark("background")
-        LeftOff(video: videoPlace == .full ? YouTubeLinks.videoID(page?.url) : nil, place: browser?.url ?? lastPlace,
-                onYouTube: AppRouter.shared.page == .youtube, at: .now).write()
+        keepPlace()
         // The sound is WebKit's while it plays: making Lima's own session active now would
         // interrupt it, and iOS would pause the video as if you had.
         call("window.__limaYT?.away()")

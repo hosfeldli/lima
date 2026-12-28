@@ -24,6 +24,7 @@ final class ComeBackTests: XCTestCase {
         sleep(6)
         for time in 1...2 {
             XCUIDevice.shared.press(.home)
+            XCTAssertTrue(app.wait(for: .runningBackground, timeout: 20) || app.state == .runningBackgroundSuspended)
             sleep(3)
             app.terminate()
             app.launchEnvironment = [:]
