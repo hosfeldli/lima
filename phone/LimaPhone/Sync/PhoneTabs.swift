@@ -304,7 +304,7 @@ final class PhoneTabs {
                 saved["record"] = record
                 log.append("pulled \(record["v"]["items"].items.count) items")
                 save()
-                await apply(record["v"])
+                await apply(record["v"], before: before["v"])
             } else {
                 save()
             }
@@ -365,8 +365,11 @@ final class PhoneTabs {
     /// Makes the browser's pages match the synced tree: pages a Mac added open
     /// unloaded at the end, pages a Mac removed close (the one in front stays,
     /// and stops syncing), and the synced pages take the tree's order.
-    private func apply(_ synced: JSON) async {
+    /// What changed here and wasn't sent yet stands: a page opened here stays, and
+    /// one closed here doesn't come back (`before` is the tree the phone last knew).
+    private func apply(_ merged: JSON, before: JSON) async {
         guard let browser, let local = await tree() else { return }
+        let (synced, unsent) = Self.keepingUnsent(merged, before: before, local: local.items)
         applying = true
         defer { applying = false }
         guard let plan = try? await ModuleHost.shared.call("phone-tabs.js", "plan", [.array(local.items), synced]) else { return }
@@ -394,12 +397,29 @@ final class PhoneTabs {
         log.append("applied +\(plan["add"].items.count) -\(plan["remove"].items.count)")
         // Your Macs see the pages here change too (which of them are open).
         publishPresenceSoon(fast: true)
+        if unsent { Task { self.changed() } }
         // What the phone has now is what it took in, unless it has news of its own.
         if let now = await tree(), now.items == synced["items"].items { saved["sent"] = .array(now.items); save() }
     }
 
-    /// Sends the phone's tree when it changed since it was last sent or taken in.
+    /// `merged` with the pages opened and closed on the phone since `before`, and
+    /// whether there were any.
+    nonisolated static func keepingUnsent(_ merged: JSON, before: JSON, local: [JSON]) -> (tree: JSON, unsent: Bool) {
+        guard !before.isNull else { return (merged, false) }
+        func keys(_ items: [JSON]) -> Set<String> { Set(items.filter { $0["folder"].bool != true }.compactMap { $0["key"].string }) }
+        let known = keys(before["items"].items), here = keys(local), there = keys(merged["items"].items)
+        let closed = known.subtracting(here).intersection(there), opened = here.subtracting(known).subtracting(there)
+        guard !closed.isEmpty || !opened.isEmpty else { return (merged, false) }
+        var out = merged
+        out["items"] = .array(merged["items"].items.filter { !closed.contains($0["key"].textValue) } + local.filter { opened.contains($0["key"].textValue) })
+        return (out, true)
+    }
+
+    /// Sends the phone's tree when it changed since it was last sent or taken in. What
+    /// your Macs changed is read first: the later list wins, so one sent without knowing
+    /// that a Mac closed a page would bring the page back.
     func publishTree(force: Bool = false) async {
+        if !force, active { await pull() }
         guard active, !applying, let credentials = sync.credentials, let code = sync.code, let channel, let logHandle,
               let key = try? Self.recordsKey(code), let made = await tree(), active else { return }
         let items = made.items

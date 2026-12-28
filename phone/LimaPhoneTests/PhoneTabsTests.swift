@@ -48,6 +48,34 @@ struct PhoneTabsTests {
         #expect(PhoneTabs.syncable("https://example.org") && !PhoneTabs.syncable("https://me:pw@example.org") && !PhoneTabs.syncable("about:blank"))
     }
 
+    /// A Mac closes a page and opens one; before the phone has heard, a page here is
+    /// closed and another opened. All four stand, whoever wrote last.
+    @Test func aPageAMacClosedStaysClosedWhenThePhoneChangesBeforeHearing() async throws {
+        let (relay, folder) = try await SyncTests.macPaired()
+        let sync = PhoneSync(root: folder, transport: relay)
+        try await sync.pair(Self.code)
+        let browser = Browser(restore: false)
+        for name in ["one", "two", "three"] { browser.newTab(url: URL(string: "https://lima.invalid/\(name)")!, select: name == "one") }
+        let tabs = PhoneTabs(sync: sync, file: folder.appendingPathComponent("tabs.json"))
+        tabs.attach(browser, catchUp: false)
+        tabs.setVisible(true)
+        await tabs.publishTree(force: true)
+
+        let credentials = try RelayCredentials(code: Self.code)
+        let key = try PhoneTabs.recordsKey(Self.code)
+        let row = { (name: String) -> JSON in ["key": .string("https://lima.invalid/\(name)"), "url": .string("https://lima.invalid/\(name)"), "title": .string(name), "path": []] }
+        let mac: JSON = ["k": "containerTabs", "i": .string(try #require(tabs.channel)), "t": .number(LocalFiles.now() + 1), "d": "mac-1", "l": true,
+                         "v": ["items": [row("one"), row("three"), row("from-mac")], "removed": ["https://lima.invalid/two"]]]
+        try await relay.append(credentials, channel: credentials.channel("records"), device: credentials.handle("mac-1"), generation: "g",
+                               frames: PhoneTabs.frame(try ChaChaPoly.seal(mac.data, using: key).combined))
+        browser.close(try #require(browser.tabs.first { $0.url?.lastPathComponent == "three" }))
+        browser.newTab(url: URL(string: "https://lima.invalid/four")!, select: false)
+        try await Task.sleep(for: .milliseconds(5))
+        await tabs.publishTree()
+        await tabs.pull()
+        #expect(Set(browser.tabs.compactMap { $0.url?.lastPathComponent }) == ["one", "four", "from-mac"], "\(tabs.log)")
+    }
+
     @Test func thePhonesPagesReachTheRelayAndAMacsChangesComeBack() async throws {
         let (relay, folder) = try await SyncTests.macPaired()
         let sync = PhoneSync(root: folder, transport: relay)
@@ -80,7 +108,7 @@ struct PhoneTabsTests {
         await tabs.pull()
         let urls = browser.tabs.compactMap { $0.url?.absoluteString }
         #expect(urls.contains("https://example.org/from-mac"), "a page the Mac opened opens here: \(urls) \(tabs.log)")
-        #expect(!urls.contains("https://example.org/two"), "a page the Mac closed closes here: \(urls)")
+        #expect(!urls.contains("https://example.org/two"), "a page the Mac closed closes here: \(urls) \(tabs.log)")
         #expect(browser.tabs.first { $0.url?.absoluteString == "https://example.org/from-mac" }?.displayTitle == "From the Mac")
 
         // Which page is in front goes in the tabs state, named iPhone, as a phone.

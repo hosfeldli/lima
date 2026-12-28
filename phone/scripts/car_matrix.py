@@ -228,7 +228,7 @@ NUMBERS = "JSON.stringify([...document.querySelectorAll('[data-lima-number]')].m
 def numbered(p, where):
     """The numbers drawn are 1, 2, 3 and so on, and the ones Siri goes by."""
     for _ in range(20):
-        shown = json.loads(p.js(NUMBERS).get("result") or "[]"); listed = p.do("state")["list"]
+        shown = json.loads(p.do("front-js", NUMBERS).get("result") or "[]"); listed = p.do("state")["list"]
         if shown and [v for _, v in shown] == listed: break
         time.sleep(1)
     check(shown, f"no numbers on {where}")
@@ -238,7 +238,9 @@ def numbered(p, where):
 @scenario("Siri's numbers are the ones on the page: a video, then search results, and a number plays")
 def _(p):
     play(p); p.do("tab", "youtube"); numbered(p, "a video's page")
-    p.js("location.assign('/results?search_query=blender+open+movie')"); time.sleep(5); shown = numbered(p, "results")
+    p.do("search", "blender open movie"); until, where = time.time() + 20, ""
+    while "/results" not in where and time.time() < until: time.sleep(0.5); where = str(p.do("front-js", "location.href").get("result"))
+    check("/results" in where, f"the search isn't in front: {where} {p.do('state')}"); shown = numbered(p, "results")
     p.do("say", "the third one"); p.plays(shown[2][1], within=40)
 @scenario("Siri is told a number past the list, and nothing changes")
 def _(p): play(p); said = p.do("say", "number 90").get("result") or ""; check("only goes up to" in said, said); p.plays(BUNNY)

@@ -77,6 +77,9 @@ enum CarDriver {
             // Every new connection goes to a port nobody answers.
             let dead = ProxyConfiguration(httpCONNECTProxy: .hostPort(host: "127.0.0.1", port: 9))
             YouTubePlayer.dataStore.proxyConfigurations = text == "on" ? [dead] : []
+        case "search": player.search(text)
+        // The page you see: beside the video once there is one.
+        case "front-js": result = try? await player.front?.view.evaluateJavaScript(text)
         case "js":
             result = try? await player.webView?.evaluateJavaScript(text)
         default: break
