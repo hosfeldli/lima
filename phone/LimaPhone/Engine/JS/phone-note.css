@@ -1,0 +1,157 @@
+/* A note as it looks, on the phone: loaded after the Mac's theme.css, prism.css
+   and note-blocks.css. The colours, blocks and charts are the Mac's; this sets
+   their size and shape for a phone.
+   - Text follows the iPhone's text size: 1rem is iOS's body text, and the
+     Mac's type ramp hangs from it.
+   - The title and headings are the editor's (MarkdownStyle), so going between
+     the two moves little.
+   - Touch: controls at least 44 points; wide tables and code scroll sideways.
+   - The Mac's own tools (a block's menu, Edit, Side by Side) are for the Mac. */
+
+html { font: -apple-system-body; -webkit-text-size-adjust: 100%; background: transparent; }
+:root[data-lima-page] {
+  --lima-text-xs: .765rem;
+  --lima-text-sm: .88rem;
+  --lima-text-md: 1rem;
+  --lima-text-lg: 1rem;
+  --lima-text-xl: 1.3rem;
+  --lima-radius: 10px;
+}
+body {
+  margin: 0; min-height: 100dvh; background: transparent; color: var(--lima-fg); font: 1rem/1.45 var(--lima-font); overflow-wrap: break-word;
+  /* iOS sends a tap on plain text only where it looks tappable. */
+  cursor: pointer; -webkit-tap-highlight-color: transparent; -webkit-user-select: text; user-select: text;
+}
+#note { max-width: 44rem; margin: 0 auto; padding: 12px 20px 48px; font-size: 1rem; line-height: 1.45; min-height: 0; }
+#note > * { margin-block: 0; }
+#note > * + * { margin-block-start: .7rem; }
+/* A very long note draws only what's near the screen. */
+#note.long > * { content-visibility: auto; contain-intrinsic-size: auto 1.5rem; }
+
+/* ---------- Text ---------- */
+#note h1 { font: 700 1.65rem/1.2 var(--lima-font); letter-spacing: -.01em; }
+#note :is(h2, .phone-title) { font: 700 1.3rem/1.25 var(--lima-font); }
+#note h3 { font: 700 1.18rem/1.3 var(--lima-font); }
+#note :is(h4, h5, h6) { font: 650 1rem/1.35 var(--lima-font); }
+#note :is(h5, h6) { color: var(--lima-secondary); }
+#note > :is(h1, h2, h3):not(:first-child) { margin-block-start: 1.4rem; padding: 0; border: 0; }
+#note > :is(h4, h5, h6):not(:first-child) { margin-block-start: 1.1rem; }
+#note > :is(h1, h2, h3, h4, h5, h6) + * { margin-block-start: .4rem; }
+#note :is(p, h1, h2, h3, h4, h5, h6):first-child { margin-block-start: 0; }
+/* Cards stand a little clear of the text. */
+#note > :is(.rich-artifact, .phone-code, .tableWrapper, .note-transclusion, .embed-host, .phone-away, .note-columns):not(:first-child),
+#note > :is(.rich-artifact, .phone-code, .tableWrapper, .note-transclusion, .embed-host, .phone-away, .note-columns) + * { margin-block-start: 1rem; }
+#note p:has(.note-value) { line-height: 2.15; }
+.phone-first > p { margin: .35rem 0 0; }
+#note a:not(.note-mention, .phone-away) { color: var(--lima-fg); text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--lima-fg) 35%, transparent); text-underline-offset: .18em; }
+/* The arrow isn't one of the link's words. */
+#note a.note-link::before { content: "↗" / ""; }
+#note a.note-link { font-weight: 550; text-decoration-color: var(--lima-signal); }
+#note code { font: .88em var(--lima-font-mono); padding: .1em .35em; border-radius: 5px; background: var(--lima-elevated); }
+#note blockquote { margin-inline: 0; padding: .1rem 0 .1rem .9rem; border-inline-start: 3px solid var(--lima-border); color: var(--lima-secondary); font-style: normal; }
+#note hr { height: 1px; border: 0; margin-block: 1.4rem; background: var(--lima-border); }
+
+/* ---------- Lists ---------- */
+#note :is(ul, ol) { margin-block: 0; padding-inline-start: 1.5rem; }
+#note > * + :is(ul, ol) { margin-block-start: .7rem; }
+#note :is(p, h1, h2, h3, h4, h5, h6) + :is(ul, ol) { margin-block-start: .35rem; }
+#note li { margin-block: .3rem; }
+#note li::marker { color: var(--lima-muted); font-variant-numeric: tabular-nums; }
+#note li > p { margin: 0; }
+#note li.task { display: flex; align-items: flex-start; gap: .65rem; margin-inline-start: -1.5rem; margin-block: 0; }
+#note li.task .task-text { flex: 1; min-width: 0; padding-block: .28rem; }
+/* The box is a circle's width of text and 44 points of finger. */
+#note input[type=checkbox] { appearance: none; -webkit-appearance: none; position: relative; flex: none; width: 1.35rem; height: 1.35rem; margin: .3rem 0 0; min-height: 0;
+  border: 1.5px solid var(--lima-muted); border-radius: 6px; background: transparent; }
+#note input[type=checkbox]::before { content: ""; position: absolute; inset: -.55rem -.6rem; }
+#note input[type=checkbox]:checked { border-color: var(--lima-accent); background: var(--lima-accent); }
+#note input[type=checkbox]:checked::after, .phone-cell-box[data-checked]::after { content: ""; position: absolute; left: 34%; top: 14%; width: 26%; height: 52%;
+  border: solid var(--lima-accent-contrast); border-width: 0 2.2px 2.2px 0; transform: rotate(42deg); }
+/* The Mac's plainer renderer (a live embed, a section) has no .task-text. */
+#note .md li.task { display: block; padding-inline-start: 2rem; }
+#note .md li.task > input { float: left; margin-inline-start: -2rem; margin-block-start: .05rem; }
+#note .task-due { height: 1.4rem; padding: 0 .5rem; white-space: nowrap; vertical-align: .05em; background: var(--lima-elevated); }
+#note .task-due .icon { width: .8rem; height: .8rem; }
+
+/* ---------- Tables ---------- */
+#note .tableWrapper { margin-inline: -20px; padding-inline: 20px; overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
+#note .tableWrapper table { table-layout: auto; width: auto; min-width: 100%; font-size: .94rem; }
+#note .tableWrapper :is(td, th) { min-width: 3.5rem; max-width: 16rem; padding: .5rem .7rem; line-height: 1.35; overflow-wrap: break-word; font-variant-numeric: tabular-nums; }
+.phone-cell-box { position: relative; display: inline-block; width: 1.1rem; height: 1.1rem; border: 1.5px solid var(--lima-muted); border-radius: 5px; vertical-align: -.2rem; }
+.phone-cell-box[data-checked] { border-color: var(--lima-accent); background: var(--lima-accent); }
+#note .formula-cell { font-weight: 600; }
+#note .formula-error { color: var(--lima-error); }
+
+/* ---------- Code ---------- */
+.phone-code { border: 1px solid var(--lima-border); border-radius: 12px; background: var(--lima-surface); overflow: hidden; }
+.phone-code header { display: flex; align-items: center; justify-content: space-between; padding-inline: 14px 4px; color: var(--lima-muted); font-size: .8rem; font-weight: 600; }
+.phone-code header button { min-height: 36px; padding: 0 12px; border: 0; background: transparent; color: var(--lima-secondary); font: 600 .8rem var(--lima-font); }
+#note .phone-code pre { margin: 0; padding: 0 14px 14px; border: 0; background: transparent; overflow-x: auto; font: .84rem/1.5 var(--lima-font-mono); tab-size: 2; }
+#note .phone-code code { padding: 0; background: transparent; font: inherit; white-space: pre; }
+
+/* ---------- Pictures, embeds, what's on the Mac ---------- */
+#note .note-image { display: inline-block; max-width: 100%; line-height: 0; vertical-align: bottom; }
+#note .note-image img { max-width: 100%; height: auto; border-radius: 10px; }
+#note .note-image[style] img { width: 100%; }
+.phone-away { display: inline-flex; align-items: center; gap: .6rem; max-width: 100%; box-sizing: border-box; padding: .55rem .8rem; border: 1px solid var(--lima-border); border-radius: 12px;
+  background: var(--lima-surface); color: var(--lima-fg); text-decoration: none; vertical-align: middle; }
+.phone-away.wide { display: flex; align-items: flex-start; }
+.phone-away > span { display: grid; min-width: 0; }
+.phone-away strong { font-weight: 600; font-size: .94rem; }
+.phone-away small { color: var(--lima-muted); font-size: .8rem; }
+.phone-away .icon { flex: none; width: 1.4rem; height: 1.4rem; color: var(--lima-muted); }
+.phone-away details { font-size: .88rem; color: var(--lima-secondary); }
+.phone-away summary { min-height: 32px; line-height: 32px; }
+#note .phone-away pre { margin: 0; padding: 0; border: 0; background: transparent; white-space: pre-wrap; overflow-wrap: anywhere; font: .8rem/1.45 var(--lima-font-mono); }
+#note .note-embed { margin: 0; padding: 12px 14px 4px; border-radius: 12px; background: var(--lima-surface); }
+#note .note-embed figcaption { margin: 8px 0 0; border-top: 1px solid var(--lima-border); }
+#note .note-embed-title { font-weight: 600; }
+.note-embed :is([data-embed-action=side], [data-embed-action=play], [data-embed-action=remove], [data-embed-action=load]) { display: none; }
+#note .note-embed button { padding-inline: 0; border: 0; background: transparent; font-weight: 600; }
+#note a.note-attachment { display: inline-block; padding: .2rem .6rem; border-radius: 8px; text-decoration: none; }
+
+/* ---------- Columns, live embeds, values ---------- */
+#note .note-columns { display: grid; grid-template-columns: 1fr; gap: 1rem; margin-inline: 0; padding: 0; border: 0; }
+#note .note-column { min-width: 0; padding: 0 0 0 .9rem; border: 0; border-inline-start: 2px solid var(--lima-border); }
+#note .note-column > * { margin-block: 0; }
+#note .note-column > * + * { margin-block-start: .6rem; }
+@media (min-width: 640px) { #note .note-columns { grid-template-columns: repeat(var(--columns, 2), 1fr); } }
+#note .note-transclusion { padding: 10px 14px 12px; border-radius: 12px; background: var(--lima-surface); border-inline-start: 3px solid var(--lima-signal); }
+#note .transclusion-source { min-height: 32px; font-size: .84rem; }
+.transclusion-badge { display: none; }
+#note .note-transclusion .md { font-size: 1rem; }
+#note .note-mention { padding: .05rem .5rem .05rem .35rem; background: var(--lima-elevated); border-radius: 7px; }
+.note-mention .icon { width: .9rem; height: .9rem; }
+.note-value-refresh { display: none; }
+#note .math-host.display { margin-inline: -20px; padding: .4rem 20px; overflow-x: auto; }
+.note-math math { font-size: 1.12em; }
+
+/* ---------- Live blocks ---------- */
+#note .rich-artifact { margin-inline: 0; padding: 14px; border-radius: 12px; font-size: .94rem; }
+#note .rich-artifact figcaption { font-size: 1rem; margin-bottom: 10px; }
+#note .rich-artifact svg:not(.icon) { max-height: none; }
+#note .artifact-actions :is(.artifact-more, .artifact-edit, .artifact-menu, .live-data-refresh) { display: none; }
+#note .artifact-actions:not(:has(button:not(.artifact-more, .artifact-edit, .artifact-menu-item))) { display: none; }
+#note .rich-artifact :is(button, select, input:not([type=checkbox], [type=range], [type=color])) { min-height: 40px; font-size: .94rem; }
+/* 16 px and up: iOS zooms the page into a smaller field. */
+#note .rich-artifact :is(select, input:not([type=checkbox], [type=range], [type=color])), #note .note-value input { font-size: max(16px, .94rem); }
+#note .quiz-options button, #note .offline-map-controls button { border: 1px solid var(--lima-border); background: var(--lima-bg); }
+#note .rich-artifact p[role=status]:empty { display: none; }
+#note .rich-artifact summary { min-height: 40px; line-height: 40px; font-weight: 600; }
+#note .interactive-checklist { padding: 0; }
+#note .interactive-checklist input { margin-top: .05rem; }
+#note .interactive-checklist label { display: flex; align-items: flex-start; gap: .65rem; }
+#note .ai-diagram-wrap { overflow-x: auto; }
+/* Timers and cooking are the Cookbook's: a recipe in a note is for reading here. */
+.recipe-block :is(.recipe-cook, .recipe-run, .recipe-ready, .recipe-timer-reset, .recipe-favorite, .recipe-rating) { display: none !important; }
+.recipe-block > figcaption { display: none; }
+#note .recipe-block { padding: 14px; border: 1px solid var(--lima-border); }
+#note .recipe-block :is(.recipe-ingredients, .recipe-steps) { padding: 0; }
+#note .recipe-block input[type=checkbox] { margin-top: 0; }
+#note .recipe-block .recipe-ingredient { align-items: center; font-size: 1rem; }
+#note .recipe-block .recipe-step { font-size: 1rem; }
+#note .recipe-block .recipe-ingredient label { align-items: center; }
+#note .recipe-block .recipe-ingredient input { translate: none; }
+.recipe-block .recipe-timer { pointer-events: none; }
+
+@media (prefers-reduced-motion: reduce) { #note * { animation: none !important; transition: none !important; } }

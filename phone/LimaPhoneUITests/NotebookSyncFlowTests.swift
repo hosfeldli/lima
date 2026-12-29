@@ -46,6 +46,9 @@ final class NotebookSyncFlowTests: XCTestCase {
         // Edited here: it reaches the Mac.
         macNote.tap()
         let editor = app.textViews.firstMatch
+        let reading = app.webViews["note-view"]
+        XCTAssertTrue(reading.staticTexts.containing(NSPredicate(format: "label CONTAINS 'Written on the Mac.'")).firstMatch.waitForExistence(timeout: 10))
+        app.buttons["note-mode"].tap()
         XCTAssertTrue(editor.waitForExistence(timeout: 5))
         XCTAssertTrue((editor.value as? String ?? "").contains("Written on the Mac."))
         append(editor, "Edited on the phone.")
@@ -93,6 +96,7 @@ final class NotebookSyncFlowTests: XCTestCase {
         app.closeSettings()
         app.tabBars.buttons["Notebook"].tap()
         cell(app, "Mac Note").tap()
+        app.buttons["note-mode"].tap()
         XCTAssertTrue(editor.waitForExistence(timeout: 5))
         append(editor, "Phone offline line.")
         app.navigationBars.buttons.element(boundBy: 0).tap()
@@ -106,12 +110,10 @@ final class NotebookSyncFlowTests: XCTestCase {
         app.closeSettings()
         app.tabBars.buttons["Notebook"].tap()
         cell(app, "Mac Note").tap()
-        XCTAssertTrue(editor.waitForExistence(timeout: 5))
-        let merged = expectation(for: NSPredicate { _, _ in
-            let text = editor.value as? String ?? ""
-            return text.contains("then changed there") && text.contains("Phone offline line.") && text.contains("Edited on the phone.")
-        }, evaluatedWith: nil)
-        wait(for: [merged], timeout: 30)
+        // The merge shows in the note as it looks, without opening it again.
+        for words in ["then changed there", "Phone offline line.", "Edited on the phone."] {
+            XCTAssertTrue(reading.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", words)).firstMatch.waitForExistence(timeout: 30), "no “\(words)”")
+        }
         shot(app, "e7-merged")
         app.navigationBars.buttons.element(boundBy: 0).tap()
 

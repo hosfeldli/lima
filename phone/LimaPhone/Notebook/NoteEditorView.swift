@@ -1,8 +1,10 @@
 import CryptoKit
 import SwiftUI
 
-/// One note: its Markdown in Lima's format, kept as you type. A locked note opens
-/// with Face ID, and closes again when you leave it or Lima goes to the background.
+/// One note. It opens as it looks (NoteReader); Edit, or a tap on its text, opens its
+/// Markdown in Lima's format, kept as you type. A new note starts in the editor. A
+/// locked note opens with Face ID, and closes again when you leave it or Lima goes to
+/// the background.
 struct NoteEditorView: View {
     let id: String
     var isNew = false
@@ -10,6 +12,7 @@ struct NoteEditorView: View {
     private let store = NotebookStore.shared
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.openNote) private var openNote
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var text = ""
     @State private var loaded = false
@@ -22,6 +25,13 @@ struct NoteEditorView: View {
     @State private var controller = NoteTextController()
     @State private var dictation = Dictation()
     @State private var assist = NoteAssist()
+    /// The editor, rather than the note as it looks.
+    @State private var writing = false
+    @State private var reader: NoteReader?
+    /// Where in the Markdown the next of the two starts.
+    @State private var place: Int?
+    /// The editor starts with the keyboard up.
+    @State private var typing = false
 
     private var note: Note? { store.note(id) }
     private var locked: Bool { note?.isLocked == true }
@@ -35,7 +45,7 @@ struct NoteEditorView: View {
                 ContentUnavailableView("A canvas", systemImage: "rectangle.on.rectangle",
                                        description: Text("Canvases open on your Mac. The phone shows their title only."))
             } else if showingText {
-                MarkdownTextView(text: $text, focusOnAppear: isNew, controller: controller)
+                page
                     .safeAreaInset(edge: .bottom, spacing: 0) {
                         bottomBar.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { LimaToast.shared.lift = $0 }
                     }
@@ -56,11 +66,23 @@ struct NoteEditorView: View {
             Button("OK") { lockError = nil }
         } message: { Text(lockError ?? "") }
         .onAppear {
-            guard !loaded, let note else { return }
+            guard let note else { return }
+            if !loaded || !note.isLocked {
+                // Back from a note this one links to, too: it may have changed there.
+                text = note.markdown
+                lastSaved = note.markdown
+            }
+            if !loaded {
+                typing = isNew
+                if note.isLocked { unlock() } else { writing = isNew || Self.isBlank(text) }
+            }
+            // Back to a locked note from one it links to: its key may still be here.
+            else if note.isLocked, opened == nil, LockedNotes.shared.key(for: id) != nil { unlock() }
             loaded = true
-            text = note.markdown
-            lastSaved = note.markdown
-            if note.isLocked { unlock() } else { assist.refresh(text, delay: .zero) }
+            if !note.isLocked {
+                assist.refresh(text, delay: .zero)
+                read()
+            }
             controller.onDictate = { startDictation() }
             store.flushers[id] = {
                 saveTask?.cancel()
@@ -90,6 +112,7 @@ struct NoteEditorView: View {
             saveTask?.cancel()
             save(text)
             store.flushers[id] = nil
+            putReaderAway()
             close()
         }
         .onChange(of: scenePhase) { _, phase in
@@ -115,6 +138,67 @@ struct NoteEditorView: View {
         } message: { Text("It moves to Recently Deleted.") }
     }
 
+    @ViewBuilder
+    private var page: some View {
+        if writing {
+            MarkdownTextView(text: $text, focusOnAppear: typing, place: place, controller: controller)
+        } else if let reader {
+            NoteReaderView(reader: reader)
+                .id(ObjectIdentifier(reader))
+                .ignoresSafeArea(.container, edges: .bottom)
+                .onChange(of: text, initial: true) { _, value in
+                    reader.show(id: id, markdown: value, place: place)
+                    place = nil
+                }
+        } else {
+            Color.clear
+        }
+    }
+
+    private static func isBlank(_ text: String) -> Bool { text.allSatisfy(\.isWhitespace) }
+
+    /// The page the note is shown on, while it isn't being written.
+    private func read() {
+        guard !writing, reader == nil else { return }
+        let page = NoteReader.take()
+        page.onEdit = { edit in
+            if let next = edit.applied(to: text) { text = next }
+        }
+        page.onWrite = { write(at: $0) }
+        page.onOpenNote = { note in
+            guard note != id else { return }
+            Task {
+                // Back from it, this note is where it was.
+                place = await page.placeOnScreen()
+                openNote(note)
+            }
+        }
+        reader = page
+        // A page for a note this one links to.
+        if text.contains("[[") { Task { try? await Task.sleep(for: .seconds(1)); NoteReader.prepare() } }
+    }
+
+    private func putReaderAway() {
+        reader?.finish(locked: locked)
+        reader = nil
+    }
+
+    private func write(at offset: Int, keyboard: Bool = true) {
+        guard showingText, !writing else { return }
+        place = offset
+        typing = keyboard
+        writing = true
+        putReaderAway()
+    }
+
+    /// View: the note as it looks, where the cursor was.
+    private func view() {
+        guard writing else { return }
+        place = controller.selection.location
+        writing = false
+        read()
+    }
+
     private var lockedCover: some View {
         VStack(spacing: 18) {
             Image(systemName: "lock.fill").font(.system(size: 44)).foregroundStyle(.secondary)
@@ -137,6 +221,16 @@ struct NoteEditorView: View {
 
     @ToolbarContentBuilder
     private var menu: some ToolbarContent {
+        if showingText, note?.kind == .classic {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button(writing ? "View" : "Edit") {
+                    if writing { view() } else if let reader { Task { write(at: await reader.placeOnScreen()) } }
+                }
+                .disabled(writing && Self.isBlank(text))
+                .accessibilityIdentifier("note-mode")
+                .accessibilityHint(writing ? "Shows the note as it looks" : "Changes the note's text")
+            }
+        }
         ToolbarItem(placement: .topBarTrailing) {
             Menu {
                 if let note {
@@ -151,6 +245,8 @@ struct NoteEditorView: View {
                                 do { LockedNotes.shared.adopt(id, key: try store.lock(id)) } catch { lockError = error.localizedDescription }
                                 // Locking closes it: opening again asks for Face ID.
                                 opened = nil
+                                putReaderAway()
+                                writing = false
                                 lastSaved = ""
                                 text = ""
                             }
@@ -164,7 +260,7 @@ struct NoteEditorView: View {
                     }
                     if showingText, note.kind == .classic {
                         Button("Dictate", systemImage: "mic") { startDictation() }
-                        Button("Find in Note", systemImage: "magnifyingglass") { controller.find() }
+                        Button("Find in Note", systemImage: "magnifyingglass") { if writing { controller.find() } else { reader?.find() } }
                     }
                     if showingText {
                         ShareLink(item: text, preview: SharePreview(note.title)) { Label("Share", systemImage: "square.and.arrow.up") }
@@ -186,7 +282,7 @@ struct NoteEditorView: View {
                 .transition(.move(edge: .bottom).combined(with: .opacity))
         } else {
             SuggestionsBar(assist: assist) { suggestion in
-                assist.accept(suggestion, in: text, apply: { controller.change(to: $0) }, current: { text })
+                assist.accept(suggestion, in: text, apply: { if writing { controller.change(to: $0) } else { text = $0 } }, current: { text })
             }
         }
     }
@@ -195,6 +291,8 @@ struct NoteEditorView: View {
 
     private func startDictation() {
         guard showingText, note?.kind == .classic, !dictation.isActive else { return }
+        // Said at the end, where the editor shows it.
+        write(at: (text as NSString).length, keyboard: false)
         dictation.start { raw in insertDictation(raw) }
     }
 
@@ -247,7 +345,9 @@ struct NoteEditorView: View {
                 if let key = LockedNotes.shared.key(for: id) { result = try store.open(id, key: key) } else { result = try await store.open(id) }
                 lastSaved = result.markdown
                 text = result.markdown
+                writing = Self.isBlank(text)
                 opened = result
+                read()
             } catch let error as NoteLockError where error == .cancelled {
                 lockError = nil
             } catch {
@@ -261,6 +361,9 @@ struct NoteEditorView: View {
     private func close() {
         guard locked, opened != nil else { return }
         assist.refreshNow("")
+        putReaderAway()
+        writing = false
+        place = nil
         opened = nil
         lastSaved = ""
         text = ""
