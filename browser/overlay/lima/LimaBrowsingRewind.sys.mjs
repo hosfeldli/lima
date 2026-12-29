@@ -1168,13 +1168,17 @@ function visibleTabs(win) {
 
 /** Not kept: below the Tabs header, outside Essentials, pinned tabs and
  * folders (a split view there counts too), or one of a container's
- * temporary tabs. Clear All closes these. */
+ * temporary tabs. */
 function isTemporary(tab) {
   if (isContainerTemporary(tab)) return true;
   if (tab.pinned || tab.hasAttribute("zen-essential")) return false;
   for (let group = tab.group; group; group = group.group) if (group.isZenFolder) return false;
   return true;
 }
+
+/** Whether a Clear All closes this tab: the window's, the ones below its Tabs
+ * header; a container's (`within`, its folder), that container's own. */
+const clears = (tab, within = null) => isTemporary(tab) && (within ? within.contains(tab) : !isContainerTemporary(tab));
 
 /** Which tabs (as plainTab gives them) a broom tidies: a container's own
  * (its temporary tabs in the folder `within`), or the ones below the Tabs
@@ -1368,7 +1372,7 @@ export const LimaTabCleanup = {
       return kinds.get(tab);
     };
     const wanted = only && new Set(only);
-    const candidates = () => spaceTabs(win).filter(tab => isTemporary(tab) && (!within || within.contains(tab)) && (!wanted || wanted.has(tabId(tab))));
+    const candidates = () => spaceTabs(win).filter(tab => clears(tab, within) && (!wanted || wanted.has(tabId(tab))));
     const done = await this.apply(win, () => candidates().map(tab => ({ tabId: tabId(tab), url: lazy.tabURL(tab) ?? "", action: "close" })),
       { closeReason: "clear", keep: tab => visible.has(tab) || !!working(tab) });
     // What stayed for its work, so the sidebar can mark each for a moment
@@ -1386,7 +1390,7 @@ export const LimaTabCleanup = {
     await refreshDownloads();
     const visible = visibleTabs(win);
     const closes = [], keeps = [];
-    for (const tab of spaceTabs(win).filter(isTemporary)) {
+    for (const tab of spaceTabs(win).filter(tab => clears(tab))) {
       const plain = plainTab(win, tab, copiesOf(tab).some(isLoaded));
       const kind = visible.has(tab) ? "selected" : workInProgress(plain);
       if (kind) keeps.push({ id: plain.id, title: plain.title, reason: kind === "selected" ? "You're on this tab" : workReason(kind) });

@@ -14,7 +14,8 @@ signed in to it as a different person, side by side, and the check proves:
   target=_blank link opens in Glance) keeps it in the container, among its
   temporary tabs at the end of the folder under one "Temporary" label: Keep
   and a drag above the kept tabs keep one, ⌘W and middle-click close one,
-  Clear All closes them and its Undo brings them back, a closed folder stays
+  the container's own Clear All closes them and its Undo brings them back
+  (the window's leaves them alone), a closed folder stays
   closed, a site rule for another container wins, a split view keeps
   working, Sync's tree leaves them out, and they're still temporary after a
   restart;
@@ -660,13 +661,20 @@ const [origin, folderId, done] = [arguments[0], arguments[1], arguments[argument
   fromPage("clear-1"); fromPage("clear-2");
   await wait(500);
 
-  // Clear All closes the temporary tabs; Alice's kept tabs stay; Undo brings them back, still temporary.
+  // The window's Clear All leaves them alone. Alice's own closes them; her kept tabs stay; Undo brings them back, still temporary.
   const { LimaTabCleanup } = ChromeUtils.importESModule("resource://lima/LimaBrowsingRewind.sys.mjs");
   const before = rows();
   const { temporaryCount } = ChromeUtils.importESModule("resource://lima/LimaSidebar.sys.mjs");
-  out.count = temporaryCount(gZenWorkspaces.activeWorkspaceElement);
-  const cleared = await LimaTabCleanup.clear(window);
+  const spared = rows();
+  const wide = await LimaTabCleanup.clear(window);
   await wait(600);
+  out.windowClear = { before: spared, rows: rows() };
+  if (wide.id) await LimaTabCleanup.undo(window, wide.id);
+  await wait(600);
+  out.count = temporaryCount(gZenWorkspaces.activeWorkspaceElement);
+  const cleared = await LimaTabCleanup.clear(window, { within: folder });
+  await wait(600);
+  out.countAfter = temporaryCount(gZenWorkspaces.activeWorkspaceElement);
   out.clear = { closed: cleared.closed, rows: rows(), before };
   if (cleared.id) await LimaTabCleanup.undo(window, cleared.id);
   await wait(1200);
@@ -902,8 +910,11 @@ def main(app, shots=None):
             check(after_links, problems, split.get("split") and split.get("inFolder") and split.get("fromSplit"),
                   "a split view in Alice should keep working, and a link from it should join her temporary tabs")
             clear = after_links["clear"]
+            check(after_links, problems, after_links["windowClear"]["rows"] == after_links["windowClear"]["before"],
+                  "The window's Clear All should leave a container's temporary tabs alone")
+            check(after_links, problems, after_links["count"] == after_links["countAfter"], "The window's count should leave out a container's temporary tabs")
             check(after_links, problems, clear["closed"] >= 4 and not any(row.endswith("*") for row in clear["rows"]) and "container" in clear["rows"],
-                  "Clear All should close Alice's temporary tabs and keep the tabs she keeps")
+                  "Alice's own Clear All should close her temporary tabs and keep the tabs she keeps")
             check(after_links, problems, after_links["undo"]["rows"] == clear["before"] and after_links["undo"]["blank"] and after_links["undo"]["clear"],
                   "Clear All's Undo should bring Alice's temporary tabs back, still temporary, where they were")
             check(after_links, problems, after_links["collapsed"] == {"temporary": True, "collapsed": True, "signal": "flash"},

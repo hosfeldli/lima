@@ -78,8 +78,8 @@ what makes them temporary. Nothing about the container's kept tabs changes.
   `LimaBrowsingRewind`). The container's own header passes its folder as
   `within`: the broom then closes that container's duplicates and groups its
   tabs in the folder (no folder rules or learned filing), and Clear All and
-  Archive reach only them. From the window's header, Clear All closes them
-  and its count includes them; the broom and Review close duplicates, unused
+  Archive reach only them. From the window's header, Clear All and
+  its count leave them alone; the broom and Review close duplicates, unused
   new tabs and idle ones, and never group, file or rename them. Undo and Reopen bring them back in place, still temporary
   (the mark is in their session state; `restoreMark` on `SSTabRestoring`,
   `TabPinned` and `TabGrouped`). The container's kept tabs stay.

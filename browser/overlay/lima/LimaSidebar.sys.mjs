@@ -1677,13 +1677,11 @@ export async function closeTemporaryTabsInAllWindows(win) {
 
 /** How many temporary tabs a Space has below its Tabs header (groups and
  * split views included; empty new tabs, Glance previews and closing tabs
- * not), with its containers' temporary tabs, which Clear All closes too. */
+ * not): what Clear All closes. A container's have a header of their own. */
 export function temporaryCount(space) {
   if (!space) return 0;
-  const below = [...space.querySelectorAll(".zen-workspace-normal-tabs-section .tabbrowser-tab")].filter(tab => !tab.closing && !tab.pinned &&
+  return [...space.querySelectorAll(".zen-workspace-normal-tabs-section .tabbrowser-tab")].filter(tab => !tab.closing && !tab.pinned &&
     !tab.hasAttribute("zen-empty-tab") && !tab.hasAttribute("zen-glance-tab") && !tab.hasAttribute("zen-essential")).length;
-  const inContainers = [...space.querySelectorAll("zen-folder[lima-container] .tabbrowser-tab[lima-container-temp][pinned]")].filter(tab => !tab.closing).length;
-  return below + inContainers;
 }
 
 function attachTabsBar(win) {

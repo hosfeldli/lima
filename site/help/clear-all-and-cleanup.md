@@ -2,7 +2,7 @@
 title: Clear All and Cleanup
 summary: Close every temporary tab at once, or let the broom tidy them, and undo either.
 ---
-Both live on the **Tabs** header in the sidebar, which appears when you have temporary tabs. The small number after "Tabs" is how many temporary tabs you have, so you can see what Clear All would close before you click. Neither touches Essentials, pinned tabs or folders.
+Both live on the **Tabs** header in the sidebar, which appears when you have temporary tabs. The small number after "Tabs" is how many temporary tabs you have, so you can see what Clear All would close before you click. Neither touches Essentials, pinned tabs or folders, and Clear All leaves [containers](/help/containers) alone.
 
 ## Clear All
 Click **Clear All** to close every temporary tab and group in this window. A message says how many closed, for example "17 tabs cleared". Click **Undo** to bring them all back in the same order and groups.
@@ -36,7 +36,7 @@ The broom and its arrow are one button. The arrow opens:
 - **Archive Inactive Tabs**, which closes temporary tabs you haven't opened for 14 days (they stay in Browsing Rewind, and Undo brings them back);
 - **Cleanup Settings…**, which opens Settings → Organization.
 
-A [container](/help/containers) with temporary tabs has the same header inside it. Its broom, arrow and **Clear All** work on that container only.
+A [container](/help/containers) with temporary tabs has the same header inside it. Its broom, arrow and **Clear All** work on that container only, and the window's **Clear All** leaves containers alone.
 
 ## Review Cleanup
 Choose **Review Cleanup…** from the arrow and the window's suggestions slide out in a panel beside the sidebar, the same panel as [Clean Up This Folder…](#clean-up-one-folder): approve (**✓**) or dismiss (**✕**) each one, or **Approve All**. Its **Review…** button opens the full Review Cleanup page, which works the same way, with your sidebar **Now** and **After** side by side: After shows it once the suggestions still listed are made, and pointing at a suggestion outlines its tabs in Now. Review also offers things the one click doesn't do:

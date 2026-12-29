@@ -25,7 +25,7 @@ The header is the one your other tabs have, for this container only: the count o
 They're temporary tabs, like the ones under **Tabs**, so the container doesn't grow with every link:
 
 - **⌘W** and middle-click close one (the container's own tabs stay, as any folder's do).
-- The container's own **Clear All** closes only its temporary tabs, and its broom tidies only them. The window's **Clear All** closes them too, and the window's broom closes duplicates among them. **Undo** brings them back where they were, and nothing moves them out of the container.
+- The container's own **Clear All** closes only its temporary tabs, and its broom tidies only them. The window's **Clear All** leaves containers alone; the window's broom still closes duplicates in them. **Undo** brings them back where they were, and nothing moves them out of the container.
 - To keep one, right-click it and choose **Keep in Work**, or drag it above the tabs the container keeps.
 - Dragging one out of the container's folder makes it an ordinary tab (still in the container, with the colour strip).
 - In a closed container, a page you open in the background goes in without opening the folder, and the folder's row lights up once to show where it went.
@@ -56,7 +56,7 @@ Right-click a container for **New Tab in Container**, **Rename**, **Change Icon�
 
 ## With Cleanup, Clear All and Browsing Rewind
 - **Cleanup** never moves tabs into or out of a container and never removes one. Duplicates count only within one container, so the same page signed in to two accounts stays open twice.
-- **Clear All** closes temporary tabs as usual, including a container's temporary tabs; the tabs a container keeps stay like any folder's. **Undo** brings cleared tabs back in their containers, temporary ones among the container's temporary tabs. The count beside **Tabs** includes them.
+- The window's **Clear All**, and the count beside its **Tabs**, cover only the tabs outside containers. A container's own **Clear All** closes its temporary tabs and leaves the ones it keeps. **Undo** brings them back where they were, still temporary.
 - **Browsing Rewind**, **Reopen Closed Tab**, ⌘Z, **Snooze** and the **Reading List** bring a page back in the container it was in, as long as the container is still there.
 - **Forget on Close** works per container: closing a site's last tab in one container clears that container's cookies for the site, and its history goes once no container has the site open.
 - Quitting and reopening Lima keeps every tab in its container.
