@@ -61,6 +61,7 @@ ui-test: browser
 	python3 browser/tests/clear_restart.py build/Lima.app
 	python3 browser/tests/clear_crash.py build/Lima.app
 	python3 browser/tests/tabs_organize.py build/Lima.app
+	python3 browser/tests/shelf_sections.py build/Lima.app
 	python3 browser/tests/tab_snooze.py build/Lima.app
 	python3 browser/tests/rewind_sessions.py build/Lima.app
 	python3 browser/tests/folder_rules.py build/Lima.app

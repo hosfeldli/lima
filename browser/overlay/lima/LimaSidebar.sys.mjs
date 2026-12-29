@@ -38,6 +38,7 @@ ChromeUtils.defineESModuleGetters(lazy, {
   prepareTabSimilarity: "resource://lima/LimaBrowsingRewind.sys.mjs",
   scanScreenText: "resource://lima/LimaSearchPanel.sys.mjs",
   LimaSidebarOrganize: "resource://lima/LimaSidebarOrganize.sys.mjs",
+  LimaShelf: "resource://lima/LimaShelf.sys.mjs",
   LimaSnooze: "resource://lima/LimaSnooze.sys.mjs",
   LimaTabs: "resource://lima/LimaTabs.sys.mjs",
   LimaZen: "resource://lima/LimaZenAdapter.sys.mjs",
@@ -158,7 +159,7 @@ const TAB_MENU = [
     "context_playTab", "context_playSelectedTabs", "context_toggleMuteTab", "context_toggleMuteSelectedTabs", "context_unloadTab",
     "lima-tabctx-snooze"],
   ["context_pinTab", "context_unpinTab", "context_pinSelectedTabs", "context_unpinSelectedTabs",
-    "context_zen-add-essential", "context_zen-remove-essential", "lima-tabctx-move", "lima-tabctx-container", "lima-tabctx-group",
+    "context_zen-add-essential", "context_zen-remove-essential", "lima-tabctx-shelf", "lima-tabctx-move", "lima-tabctx-container", "lima-tabctx-group",
     "context_zenSplitTabs", "context_moveTabToSplitView", "context_separateSplitView", "context_reverseSplitView", "context_openTabInWindow"],
   ["context_zen-edit-pinned-page", "context_zen-reset-pinned-tab", "context_zen-edit-tab-title", "context_zen-edit-tab-icon"],
   ["lima-tabctx-copy", "lima-tabctx-save-tabs", "context_bookmarkTab", "context_bookmarkSelectedTabs"],
@@ -320,7 +321,10 @@ function installMenus(win) {
       const tabs = contextTabs();
       const folder = tabs[0]?.group?.isZenFolder ? tabs[0].group : null;
       const sameFolder = !!folder && tabs.every(tab => tab.group === folder);
+      // Shelf tiles leave the Shelf for the folder, never for a container's.
+      const tiles = tabs.length > 0 && tabs.every(tab => tab.hasAttribute("zen-essential"));
       const choose = async into => {
+        if (tiles) { lazy.LimaShelf.moveToFolder(win, tabs, into); return; }
         const before = new Map(tabs.map(tab => [tab, tab.group?.isZenFolder ? tab.group.id : null]));
         await lazy.act(win, "Move to Folder", () => cleanupModule().moveRows(win, tabs,
           { parent: into?.id ?? null, space: lazy.LimaZen.activeSpaceId(win), pinned: into ? true : tabs[0].pinned }),
@@ -333,13 +337,14 @@ function installMenus(win) {
           actions: [["Remember Rule…", () => lazy.openFolderRules(win, into, { domain })], ["Not for This Site", () => lazy.declineRuleOffer(domain)]] });
       };
       lazy.folderTree(win, moveList, {
+        skip: other => tiles && !lazy.LimaShelf.canHold(other),
         current: other => sameFolder && other === folder,
         top: tabs.some(tab => tab.group?.isZenFolder) ? "Top Level" : null,
         extra: newFolder ? [newFolder] : [],
         choose,
       });
       // The folders that fit these tabs best come first.
-      const suggestions = lazy.suggestedFolders(win, tabs);
+      const suggestions = lazy.suggestedFolders(win, tabs).filter(({ folder: into }) => !tiles || lazy.LimaShelf.canHold(into));
       if (suggestions.length) {
         const first = moveList.firstChild;
         for (const { folder: into, reason } of suggestions) {
@@ -413,8 +418,9 @@ function installMenus(win) {
       own["lima-tabctx-snooze"].hidden = !web || contextTabs().some(tab => tab.hasAttribute("zen-essential"));
       own["lima-tabctx-save-tabs"].setAttribute("label",
         target?.multiselected || target?.group?.isZenFolder ? "Save Tabs to Notebook" : "Save to Notebook");
-      // Essentials and split views have their own places.
-      move.hidden = !target || contextTabs().some(tab => tab.hasAttribute("zen-essential") || tab.hasAttribute("zen-live-folder-item-id"));
+      // A Shelf tile can go into a folder; not together with other tabs, or from a private window.
+      const onShelf = contextTabs().filter(tab => tab.hasAttribute("zen-essential")).length;
+      move.hidden = !target || onShelf > 0 && (onShelf < contextTabs().length || lazy.PrivateBrowsingUtils.isWindowPrivate(win)) || contextTabs().some(tab => tab.hasAttribute("zen-live-folder-item-id"));
       // After every handler has shown or hidden its items.
       Promise.resolve().then(() => lazy.tidySeparators(tabMenu));
     });

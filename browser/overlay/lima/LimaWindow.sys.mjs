@@ -107,7 +107,7 @@ export const LimaWindow = {
     guard("learning", () => { lazy.LimaLearning.install(win); });
     guard("rewind", () => { lazy.LimaBrowsingRewind.install(win); });
     guard("snooze", () => { lazy.LimaSnooze.install(win); });
-    // The Shelf (Zen's Essentials): rows and sorting (LimaShelf).
+    // The Shelf (Zen's Essentials): sections, folders and sorting (LimaShelf).
     guard("shelf", () => { lazy.LimaShelf.install(win); });
     guard("forget on close", () => { lazy.LimaForgetOnClose.install(win); });
     guard("containers", () => { lazy.LimaContainers.install(win); });

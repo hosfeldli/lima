@@ -4,7 +4,7 @@
  *
  *   New Tab in Folder · New Folder Inside
  *   Rename · Change Icon… · Folder Color ▸
- *   Move to Folder ▸ · Make Temporary
+ *   Move to Folder ▸ · Show as Shelf Section · Make Temporary
  *   Save to Notebook · Copy Links · Clean Up This Folder… · Folder Rules…
  *   Close Folder and Tabs · More ▸ (Duplicate, Merge Into ▸, Flatten, Unload Tabs, Archive)
  *
@@ -15,7 +15,7 @@
  * A container (LimaContainers) has New Tab in Container, Container Color,
  * Clear Container Data…, Close Tabs and Delete Container…, and none of the
  * items that would move tabs in or out behind your back (Make Temporary,
- * Folder Rules, Clean Up This Folder, Merge, Flatten). */
+ * Folder Rules, Clean Up This Folder, Merge, Flatten, Show as Shelf Section). */
 import { installFolderColors } from "resource://lima/LimaFolderIcons.sys.mjs";
 import { allowsFolderRules, matchingRules, openFolderRules } from "resource://lima/LimaFolderRules.sys.mjs";
 import { folderSuggestions } from "resource://lima-ui/tab-cleanup.sys.mjs";
@@ -29,6 +29,7 @@ ChromeUtils.defineESModuleGetters(lazy, {
   LimaCleanupPanel: "resource://lima/LimaCleanupPanel.sys.mjs",
   LimaContainers: "resource://lima/LimaContainers.sys.mjs",
   LimaSearchPanel: "resource://lima/LimaSearchPanel.sys.mjs",
+  LimaShelf: "resource://lima/LimaShelf.sys.mjs",
   LimaTabs: "resource://lima/LimaTabs.sys.mjs",
   PrivateBrowsingUtils: "resource://gre/modules/PrivateBrowsingUtils.sys.mjs",
   tabURL: "resource://lima/LimaTabs.sys.mjs",
@@ -230,6 +231,8 @@ export const LimaFolderMenu = {
       act(win, "Make Temporary", () => lazy.LimaTabCleanup.makeTemporary(win, folder),
         done => ({ title: `${folder.label} is temporary`, detail: plural(done.moved) })));
     const [move, moveList] = submenu("lima-folder-move", "Move to Folder", "folder");
+    const shelf = item("lima-folder-shelf", "Show as Shelf Section", "list", folder => lazy.LimaShelf.showAsSection(win, folder)
+      .catch(error => lazy.sidebar.failed(win, "Show as Shelf Section", error)));
     const close = item("lima-folder-close", "Close Folder and Tabs", "close", folder =>
       act(win, "Close Folder and Tabs", () => lazy.LimaTabCleanup.closeFolder(win, folder),
         done => ({ title: `${folder.label} closed`, detail: [done.closed && plural(done.closed), done.kept && `${done.kept} in use, kept`].filter(Boolean).join(" · ") })));
@@ -265,7 +268,7 @@ export const LimaFolderMenu = {
     const live = [take("context_zenLiveFolderOptions"), take("live-folder-separator")].filter(Boolean);
     const shown = [newTab, take("context_zenFolderNewSubfolder"), separator("lima-folder-sep-name"),
       take("context_zenFolderRename"), take("context_zenFolderChangeIcon"), color, separator("lima-folder-sep-place"),
-      move, temporary, separator("lima-folder-sep-lima"),
+      move, shelf, temporary, separator("lima-folder-sep-lima"),
       save, copyLinks, cleanup, rules, separator("lima-folder-sep-end"),
       clearData, close, remove, more].filter(Boolean);
     morePopup.append(duplicate, merge, flatten, take("context_zenFolderUnloadAll") ?? "", separator("lima-folder-more-sep"), archive);
@@ -283,6 +286,8 @@ export const LimaFolderMenu = {
       if (event.target !== popup) return;
       target = menuFolder(win, popup);
       const ours = !!target && allowsFolderRules(target);
+      // A container's tabs stay in it, so its folder can't go on the Shelf.
+      shelf.hidden = privateWindow || !ours || !lazy.LimaShelf.canShowAsSection(target);
       for (const node of [newTab, temporary, move, close, more, save, copyLinks, cleanup, rules]) node.hidden = !ours;
       clearData.hidden = remove.hidden = true;
       if (!ours) { Promise.resolve().then(() => tidySeparators(popup)); return; }

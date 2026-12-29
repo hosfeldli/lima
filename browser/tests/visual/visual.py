@@ -338,7 +338,7 @@ def capture(app: Path, theme: str, out: Path):
                 return tab;
               }});
               await new Promise(r => win.setTimeout(r, 300));
-              LimaShelf.toggleRow(win, shelf[2]);
+              LimaShelf.place(win, shelf.slice(2), {{ name: "Reading" }});
               for (const node of doc.querySelectorAll("#lima-toasts .lima-toast")) node.remove();
               win.gBrowser.selectedTab = win.gBrowser.addTrustedTab("about:lima?view=cleanup");
               await new Promise(r => win.setTimeout(r, 2600));
