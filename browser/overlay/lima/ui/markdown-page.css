@@ -1,0 +1,47 @@
+/* A Markdown file on the web, formatted (actors/LimaMarkdownChild.sys.mjs).
+ * Loaded as an author sheet after theme.css; every value is a token. */
+:root[lima-markdown] { color-scheme: light; background: var(--lima-bg); color: var(--lima-fg); }
+:root[lima-markdown][lima-theme="dark"] { color-scheme: dark; }
+:root[lima-markdown] body { margin: 0; }
+:root[lima-markdown] body > pre { max-width: 90ch; margin: 0 auto; padding: 24px 28px 64px; white-space: pre-wrap; overflow-wrap: anywhere; font: var(--lima-text-sm) / 1.6 var(--lima-font-mono); }
+:root[lima-markdown] [hidden] { display: none !important; }
+
+#lima-markdown-bar {
+  position: sticky; top: 10px; z-index: 1; display: flex; gap: 2px; inline-size: max-content; margin: 10px 14px 0 auto; padding: 2px;
+  background: var(--lima-elevated); border: 1px solid var(--lima-hairline); border-radius: var(--lima-radius);
+  user-select: none;
+}
+#lima-markdown-bar button {
+  border: 0; border-radius: var(--lima-radius-inner); height: 26px; padding: 0 11px; background: transparent; color: var(--lima-secondary);
+  font: 550 var(--lima-text-sm) / 1 var(--lima-font);
+}
+#lima-markdown-bar button:hover { background: var(--lima-surface); }
+#lima-markdown-bar button[aria-pressed="true"] { background: var(--lima-accent-fill); color: var(--lima-fg); }
+#lima-markdown-bar button:focus-visible { outline: 2px solid var(--lima-accent); outline-offset: 1px; }
+
+#lima-markdown { max-width: 46rem; margin: 0 auto; padding: 8px 28px 72px; font: var(--lima-text-md) / 1.65 var(--lima-font); overflow-wrap: anywhere; }
+#lima-markdown :is(h1, h2, h3, h4, h5, h6) { margin: 1.5em 0 .5em; line-height: 1.3; font-weight: 650; scroll-margin-top: 48px; }
+#lima-markdown h1 { margin-top: 0; font-size: 1.9em; }
+#lima-markdown h2 { font-size: 1.45em; }
+#lima-markdown h3 { font-size: 1.2em; }
+#lima-markdown :is(h4, h5, h6) { font-size: 1em; }
+#lima-markdown :is(p, ul, ol, pre, blockquote, .table) { margin: 0 0 1em; }
+#lima-markdown :is(ul, ol) { padding-inline-start: 1.6em; }
+#lima-markdown li { margin: .25em 0; }
+#lima-markdown li > :is(ul, ol) { margin: .25em 0; }
+#lima-markdown li.task { list-style: none; }
+#lima-markdown li.task > input { margin: 0 .5em 0 -1.4em; accent-color: var(--lima-accent); }
+#lima-markdown a { color: var(--lima-info); }
+#lima-markdown img { max-width: 100%; height: auto; vertical-align: middle; }
+#lima-markdown code { padding: 1px 5px; background: var(--lima-surface); border-radius: var(--lima-radius-inner); font: .9em var(--lima-font-mono); }
+#lima-markdown pre { padding: 12px 14px; overflow: auto; background: var(--lima-surface); border: 1px solid var(--lima-hairline); border-radius: var(--lima-radius); line-height: 1.5; }
+#lima-markdown pre code { padding: 0; background: none; overflow-wrap: normal; white-space: pre; }
+#lima-markdown blockquote { padding-inline-start: 14px; border-inline-start: 3px solid var(--lima-border); color: var(--lima-secondary); }
+#lima-markdown hr { margin: 2em 0; border: 0; border-top: 1px solid var(--lima-border); }
+#lima-markdown .table { overflow-x: auto; }
+#lima-markdown table { border-collapse: collapse; }
+#lima-markdown :is(th, td) { padding: 6px 12px; border: 1px solid var(--lima-border); text-align: start; vertical-align: top; }
+#lima-markdown th { background: var(--lima-surface); font-weight: 600; }
+#lima-markdown [data-align="center"] { text-align: center; }
+#lima-markdown [data-align="right"] { text-align: end; }
+@media print { #lima-markdown-bar { display: none; } }

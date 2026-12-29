@@ -193,16 +193,18 @@ function markdownView(model, extras, session) {
   const editor = textEditor({ text: model.text ?? "", language: "md", readOnly: !session, label: model.name, onChange: () => session?.changed() });
   editor.node.hidden = true;
   const holder = el("div", { class: "doc-markdown-view" }, reading, editor.node);
-  const toggle = el("button", { type: "button", class: "ghost", "data-action": "edit", "aria-pressed": "false", onclick: () => {
-    const editing = editor.node.hidden;
+  const show = editing => {
+    if (editing === reading.hidden) return;
     editor.node.hidden = !editing;
     reading.hidden = editing;
-    toggle.setAttribute("aria-pressed", String(editing));
-    toggle.textContent = editing ? "Done" : session ? "Edit" : "Source";
+    view.setAttribute("aria-pressed", String(!editing));
+    edit.setAttribute("aria-pressed", String(editing));
     if (editing) editor.focus();
     else rendered.replaceChildren(markdown(editor.value, { values: false }));
-  } }, session ? "Edit" : "Source");
-  extras.push(toggle);
+  };
+  const view = el("button", { type: "button", "data-action": "view", "aria-pressed": "true", text: "View", onclick: () => show(false) });
+  const edit = el("button", { type: "button", "data-action": "edit", "aria-pressed": "false", text: session ? "Edit" : "Source", onclick: () => show(true) });
+  extras.push(el("div", { class: "segmented", role: "group", "aria-label": "Show this file as" }, view, edit));
   return { node: holder, text: () => withLineEnding(editor.value, model.eol),
     reload(next) { editor.setValue(next.text ?? ""); if (!reading.hidden) rendered.replaceChildren(markdown(editor.value, { values: false })); },
     focus: () => editor.focus() };

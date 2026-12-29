@@ -68,7 +68,7 @@ Lima opens more than web pages. Drag a file onto Lima, choose File → Open, ope
 | Excel | A table with a tab for each sheet; click a column's name to sort |
 | CSV and TSV | An editable table: type in a cell or a column's name, right-click a cell to insert or delete rows and columns, **+ Row** and **+ Column** below it |
 | PowerPoint, Keynote, Pages, Numbers | macOS's own preview of the file |
-| Markdown | Formatted, with **Edit** to change the text and **Done** to read it again |
+| Markdown | Formatted (**View**), with **Edit** beside it to change the text. A Markdown file on a website opens formatted too, with **Source** to see its text |
 | Plain text and logs | An editor that wraps like prose |
 | EPUB books | A reader with chapters, **Previous** and **Next**, and how far you are |
 | HEIC and other photos | The picture |

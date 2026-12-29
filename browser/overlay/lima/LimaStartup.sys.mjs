@@ -139,6 +139,13 @@ export const LimaStartup = {
         messageManagerGroups: ["browsers"],
         safeForUntrustedWebProcess: true,
       });
+      // Markdown files on the web, formatted, with their source one click away.
+      ChromeUtils.registerWindowActor("LimaMarkdown", {
+        child: { esModuleURI: "resource://lima/actors/LimaMarkdownChild.sys.mjs", events: { DOMContentLoaded: {} } },
+        matches: ["http://*/*", "https://*/*"],
+        messageManagerGroups: ["browsers"],
+        safeForUntrustedWebProcess: true,
+      });
       // Teach Lima: clicks and typing while you teach, and replaying them
       // when an automation's "Do on a Page" step runs (LimaAutomations).
       ChromeUtils.registerWindowActor("LimaTeach", {
