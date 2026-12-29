@@ -47,6 +47,8 @@ export function siteTitle(url) {
 
 /** The title without the site's name, which the icon already shows. */
 function ownTitle(tab) {
+  // A page that hasn't loaded is still called this, which says nothing of it.
+  if (/^\s*new tab\s*$/i.test(tab.title ?? "")) return "";
   const host = hostOf(tab.url);
   const names = new Set([host, siteTitle(tab.url), ...host.split(".")].map(fold).filter(name => name.length > 1));
   const parts = String(tab.title ?? "").replace(/^\(\d[\d.,]*\+?\)\s*/, "").split(SEPARATOR).map(part => part.trim()).filter(Boolean);

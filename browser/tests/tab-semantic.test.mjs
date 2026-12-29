@@ -49,3 +49,9 @@ test("categorize keeps its groups and adds the meaning pass only when asked", ()
   const withMeaning = categorize(tabs, new Set(), { similar: similarityFrom(tabs) });
   assert.deepEqual(withMeaning.map(([label, list]) => [label, list.map(item => item.id)]), [["Development", ["a", "b"]], ["Lisbon", ["c", "d"]]]);
 });
+
+test("pages that haven't loaded aren't alike for being called New Tab", () => {
+  const text = similarityText({ url: "https://lonely.example/", title: "New Tab" });
+  assert.ok(!/new tab/i.test(text), text);
+  assert.ok(text.length > 0);
+});
