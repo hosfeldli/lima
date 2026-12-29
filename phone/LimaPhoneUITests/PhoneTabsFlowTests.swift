@@ -24,7 +24,8 @@ final class PhoneTabsFlowTests: XCTestCase {
 
         // Pair with the Mac's code; the switch is on by default.
         app.openPageList()
-        app.buttons["Pair with Your Mac"].tap()
+        app.buttons["place-mac"].tap()
+        app.buttons["pair-mac"].tap()
         let field = app.textFields["sync-code"]
         XCTAssertTrue(field.waitForExistence(timeout: 10))
         field.tap()

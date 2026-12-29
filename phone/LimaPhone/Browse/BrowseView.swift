@@ -169,6 +169,8 @@ struct BrowseView: View {
         switch aim {
         case .newPage: newPage()
         case .mac(let url): openMac(url)
+        // Its pages are in the list now.
+        case .place: break
         case .page(let id):
             if let page = (browser.tabs + browser.privateTabs).first(where: { $0.id == id }) { show(page) }
         }

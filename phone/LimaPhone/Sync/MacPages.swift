@@ -39,8 +39,33 @@ enum MacPages {
         var url: String
         var title: String
         var used: Double
+        /// The tab in front there.
+        var front = false
         var id: String { "\(device)|\(key)" }
         var site: String { MacPages.site(url) }
+    }
+
+    /// A Mac and everything open on it.
+    struct Mac: Equatable {
+        var device: String
+        var name: String
+        /// When it last said so, and whether it's connected now.
+        var at: Double
+        var connected: Bool
+        /// The page in front first, then the latest.
+        var pages: [Page]
+    }
+
+    /// Each Mac that shares its tabs, by name.
+    static func macs(_ states: [JSON]) -> [Mac] {
+        let pages = pages(states)
+        return states.compactMap { state in
+            guard state["phone"].bool != true, let device = state["device"].string else { return nil }
+            let mine = pages.filter { $0.device == device }
+            return Mac(device: device, name: state["name"].string.flatMap { $0.isEmpty ? nil : $0 } ?? "Your Mac", at: state["at"].number ?? 0,
+                       connected: state["connected"].bool == true, pages: mine.filter(\.front) + mine.filter { !$0.front })
+        }
+        .sorted { ($0.name, $0.device) < ($1.name, $1.device) }
     }
 
     /// The one card to show, or nil. Each Mac's page in front, if that Mac said
@@ -80,7 +105,8 @@ enum MacPages {
                 guard let url = tab["url"].string, let key = PhoneTabs.pageKey(URL(string: url)),
                       !excluding.contains(key), seen.insert(key).inserted else { continue }
                 let title = tab["title"].textValue
-                out.append(Page(device: device, name: name, key: key, url: url, title: title.isEmpty ? site(url) : title, used: tab["used"].number ?? 0))
+                out.append(Page(device: device, name: name, key: key, url: url, title: title.isEmpty ? site(url) : title, used: tab["used"].number ?? 0,
+                                front: tab["selected"].bool == true))
                 count += 1
             }
         }

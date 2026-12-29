@@ -65,7 +65,7 @@ struct SearchResults: View {
     private func results(_ text: String) -> some View {
         LimaList {
             if !openPages.isEmpty {
-                SwiftUI.Section("Open pages") {
+                SwiftUI.Section("On this iPhone") {
                     ForEach(openPages) { tab in
                         Button { show(tab) } label: {
                             Label {

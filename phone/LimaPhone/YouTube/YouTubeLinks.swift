@@ -68,7 +68,7 @@ enum YouTubeLinks {
     /// What the bar says for a page: its name, and a quieter line.
     static func name(_ url: URL?, title: String, playing: (id: String, title: String, channel: String)?) -> (title: String, detail: String) {
         if let playing, !playing.title.isEmpty, videoID(url) == playing.id { return (playing.title, playing.channel.isEmpty ? "YouTube" : playing.channel) }
-        if let place = Place.of(url) { return (place == .home ? "Search YouTube" : place.title, place == .home ? "Home" : "YouTube") }
+        if let place = Place.of(url) { return (place.title, "YouTube") }
         if url?.path() == "/results", let words = query("search_query", in: url) { return (words.replacingOccurrences(of: "+", with: " "), "Results in YouTube") }
         let name = title.replacingOccurrences(of: " - YouTube", with: "")
         guard isYouTube(url) else { return (name.isEmpty ? "YouTube" : name, url?.host() ?? "YouTube") }

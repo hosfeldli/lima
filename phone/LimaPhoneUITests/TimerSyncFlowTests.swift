@@ -19,7 +19,8 @@ final class TimerSyncFlowTests: XCTestCase {
 
         // Pair: a wrong code says so, the Mac's code pairs.
         app.openPageList()
-        app.buttons["Pair with Your Mac"].tap()
+        app.buttons["place-mac"].tap()
+        app.buttons["pair-mac"].tap()
         let field = app.textFields["sync-code"]
         guard field.waitForExistence(timeout: 10) else {
             shot(app, "0-no-code-field")

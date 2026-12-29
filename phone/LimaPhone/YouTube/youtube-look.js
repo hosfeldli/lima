@@ -1,5 +1,5 @@
 // Lima's look for the bottled YouTube: the Mac's colours (browser/overlay/lima/ui/theme.css),
-// the system font and round corners, and none of YouTube's own bars: Lima's bar under the
+// the system font and round corners, and none of YouTube's own bars: Lima's header over the
 // page does what they did (YouTubeBar.swift). Only looks: the feed and player are YouTube's.
 //
 // Runs in m.youtube.com's own page at document start. When YouTube changes its markup and
@@ -46,4 +46,40 @@
   const add = () => { if (!style.isConnected) (document.head || document.documentElement)?.appendChild(style); };
   add();
   document.addEventListener("DOMContentLoaded", add, { once: true });
+  // YouTube sends its whole style sheet dark or light, going by a cookie from the last visit,
+  // so its words were white on white once the phone turned light. When the sheet isn't the
+  // phone's, the cookie is put right and YouTube's own other sheet takes its place: nothing
+  // loads again, and a video plays on.
+  const DARK = 0x40000400; // In the cookie's f6: dark by the phone, dark by choice.
+  const dark = matchMedia("(prefers-color-scheme: dark)");
+  const root = document.documentElement;
+  const isDark = () => (getComputedStyle(root).color.match(/\d+/g) || [0]).slice(0, 3).some(part => Number(part) > 127);
+  let swapping = false;
+  const follow = async () => {
+    root.toggleAttribute("dark", dark.matches);
+    const sheet = document.getElementById("c3-css");
+    if (swapping || !sheet || isDark() === dark.matches) return;
+    swapping = true;
+    const wanted = dark.matches;
+    try {
+      const pref = new URLSearchParams((document.cookie.match(/(?:^|; )PREF=([^;]*)/) || [])[1] || "");
+      const flags = ((parseInt(pref.get("f6") || "0", 16) & ~DARK) | (wanted ? 0x40000000 : 0)) >>> 0;
+      if (flags) pref.set("f6", flags.toString(16)); else pref.delete("f6");
+      document.cookie = `PREF=${pref}; domain=.youtube.com; path=/; max-age=31536000; secure`;
+      // Read as text: YouTube's page lets no script parse HTML (TrustedHTML).
+      const link = (await (await fetch("/")).text()).match(/<link[^>]*\bid="c3-css"[^>]*>/)?.[0] || "";
+      const href = link.match(/\bhref="([^"]+)"/)?.[1].replace(/&amp;/g, "&");
+      if (href && new URL(href, location.href).origin === location.origin && href !== sheet.getAttribute("href")) {
+        await new Promise(done => { sheet.onload = sheet.onerror = done; sheet.setAttribute("href", href); setTimeout(done, 8000); });
+      }
+    } catch {
+      // Offline: as it was, until the next page.
+    } finally {
+      swapping = false;
+    }
+    // It turned back meanwhile.
+    if (dark.matches !== wanted) follow();
+  };
+  dark.addEventListener("change", follow);
+  if (document.readyState === "complete") follow(); else addEventListener("load", follow, { once: true });
 })();

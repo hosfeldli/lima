@@ -1,6 +1,6 @@
 import XCTest
 
-/// Lima's bar in YouTube, on the real youtube.com: the list, a place in it and a search.
+/// YouTube's header, on the real youtube.com: its places, and a search.
 /// With pictures of the other screens in dark, which share its look.
 final class YouTubeFlowTests: XCTestCase {
     @MainActor
@@ -13,13 +13,19 @@ final class YouTubeFlowTests: XCTestCase {
         sleep(6)
         shot(app, "1-home")
 
+        // It stands at the top, and nothing of YouTube's is at the foot.
+        XCTAssertLessThan(bar.frame.maxY, app.frame.height * 0.2)
         bar.tap()
-        let panel = app.otherElements["youtube-panel"], field = app.textFields["youtube-search"]
+        let panel = app.otherElements["youtube-panel"], field = app.textFields["youtube-search"], find = app.buttons["youtube-find"]
         XCTAssertTrue(panel.waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["youtube-subscriptions"].exists)
-        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "ready to type")
+        XCTAssertFalse(app.keyboards.firstMatch.exists, "the places need no keyboard")
         sleep(1)
-        shot(app, "2-list")
+        shot(app, "2-places")
+        bar.tap()
+        XCTAssertTrue(panel.waitForNonExistence(timeout: 5), "a second tap closes them")
+        find.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "ready to type")
         field.typeText("blender open")
         XCTAssertTrue(app.buttons["youtube-suggestion"].firstMatch.waitForExistence(timeout: 8), "YouTube's suggestions")
         shot(app, "2b-suggestions")
@@ -31,8 +37,6 @@ final class YouTubeFlowTests: XCTestCase {
         shot(app, "3-results")
 
         bar.tap()
-        // The list rises with the keyboard.
-        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
         sleep(1)
         app.buttons["youtube-you"].tap()
         XCTAssertTrue(panel.waitForNonExistence(timeout: 5))
@@ -72,7 +76,7 @@ final class YouTubeFlowTests: XCTestCase {
         XCTAssertEqual(toggle.label, "Pause", "it plays on")
         shot(app, "8b-small")
         // Searching keeps it playing.
-        bar.tap()
+        app.buttons["youtube-find"].tap()
         app.textFields["youtube-search"].typeText("blender open movie\n")
         XCTAssertTrue(barSays(app, "blender open movie", within: 15))
         sleep(5)
@@ -132,7 +136,7 @@ final class YouTubeFlowTests: XCTestCase {
         XCTAssertEqual(toggle.label, "Pause", "it plays on")
         shot(app, "8g-swiped-home")
         // From a search, a swipe down goes Home too.
-        app.buttons["youtube-bar"].tap()
+        app.buttons["youtube-find"].tap()
         app.textFields["youtube-search"].typeText("blender open movie\n")
         XCTAssertTrue(barSays(app, "blender open movie", within: 15))
         video.tap()
@@ -141,6 +145,38 @@ final class YouTubeFlowTests: XCTestCase {
         swipe(from: 0.1, to: 0.6, .default)
         XCTAssertTrue(video.waitForExistence(timeout: 5))
         XCTAssertTrue(barSays(app, "Home", within: 15), "Home, not the search")
+    }
+
+    /// Whether anything in the middle of `page`, where only YouTube's greeting or titles are, is near black.
+    @MainActor
+    private func hasDarkWords(_ page: XCUIElement) -> Bool {
+        guard let image = page.screenshot().image.cgImage else { return false }
+        let side = 400
+        var pixels = [UInt8](repeating: 255, count: side * side)
+        guard let context = CGContext(data: &pixels, width: side, height: side, bitsPerComponent: 8, bytesPerRow: side,
+                                      space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return false }
+        context.draw(image, in: CGRect(x: 0, y: 0, width: side, height: side))
+        return pixels.count(where: { $0 < 60 }) > 100
+    }
+
+    /// The phone turns dark, or light again, with YouTube open: its words turn with it.
+    @MainActor
+    func testYouTubeFollowsLightAndDark() throws {
+        defer { XCUIDevice.shared.appearance = .light }
+        XCUIDevice.shared.appearance = .dark
+        let app = XCUIApplication.fresh()
+        app.launch()
+        app.tabBars.buttons["YouTube"].tap()
+        XCTAssertTrue(app.webViews.staticTexts.firstMatch.waitForExistence(timeout: 20))
+        sleep(4)
+        shot(app, "a-dark")
+        XCUIDevice.shared.appearance = .light
+        sleep(3)
+        shot(app, "b-light")
+        XCTAssertTrue(hasDarkWords(app.webViews.firstMatch), "dark words on light")
+        XCUIDevice.shared.appearance = .dark
+        sleep(3)
+        shot(app, "c-dark-again")
     }
 
     /// A video chosen in the page behind the small window takes its place, full.
@@ -154,7 +190,7 @@ final class YouTubeFlowTests: XCTestCase {
         // From down in the comments: the small window still shows the video.
         sleep(4)
         app.webViews.firstMatch.swipeUp()
-        app.buttons["youtube-bar"].tap()
+        app.buttons["youtube-find"].tap()
         app.textFields["youtube-search"].typeText("sintel open movie\n")
         let video = app.descendants(matching: .any)["small-video"]
         XCTAssertTrue(video.waitForExistence(timeout: 5))

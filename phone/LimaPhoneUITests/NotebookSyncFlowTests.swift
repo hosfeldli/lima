@@ -23,7 +23,8 @@ final class NotebookSyncFlowTests: XCTestCase {
 
         // Pair, and the two switches show, on.
         app.openPageList()
-        app.buttons["Pair with Your Mac"].tap()
+        app.buttons["place-mac"].tap()
+        app.buttons["pair-mac"].tap()
         let field = app.textFields["sync-code"]
         XCTAssertTrue(field.waitForExistence(timeout: 10))
         field.tap()

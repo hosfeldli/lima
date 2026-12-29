@@ -25,7 +25,7 @@ struct YouTubeBarTests {
         let playing = (id: "aqz-KE-bpKQ", title: "Big Buck Bunny", channel: "Blender")
         #expect(YouTubeLinks.name(watch, title: "x - YouTube", playing: playing) == ("Big Buck Bunny", "Blender"))
         // Another page, with that video still the last one played.
-        #expect(YouTubeLinks.name(YouTubeLinks.home, title: "YouTube", playing: playing) == ("Search YouTube", "Home"))
+        #expect(YouTubeLinks.name(YouTubeLinks.home, title: "YouTube", playing: playing) == ("Home", "YouTube"))
         #expect(YouTubeLinks.name(watch, title: "Bunny - YouTube", playing: nil) == ("Bunny", "YouTube"))
         #expect(YouTubeLinks.name(YouTubeLinks.search("open movie"), title: "", playing: nil) == ("open movie", "Results in YouTube"))
         #expect(YouTubeLinks.name(nil, title: "", playing: nil).title == "YouTube")

@@ -1,19 +1,20 @@
 import SwiftUI
 
 /// youtube.com itself, with Shorts, ads and YouTube's own bars taken out, in Lima's
-/// colours (youtube-look.js). YouTube's own feed and player; Lima's bar under them
+/// colours (youtube-look.js). YouTube's own feed and player; Lima's header over them
 /// goes everywhere in YouTube and searches it (YouTubeBar), while a video plays on in a
 /// small window (VideoWindow); a quiet note says when Lima skipped something.
 struct YouTubeView: View {
     @State private var player = YouTubePlayer.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showingQueue = false
-    @State private var finding = false
+    @State private var showing: YouTubeOpen?
     @State private var text = ""
     @FocusState private var editing: Bool
 
     var body: some View {
         VStack(spacing: 0) {
+            YouTubeBar(player: player, showing: $showing, text: $text, editing: $editing, leave: leave) { showingQueue = true }
             GeometryReader { space in
                 ZStack(alignment: .topLeading) {
                     Theme.page
@@ -27,7 +28,7 @@ struct YouTubeView: View {
                 }
             }
             .frame(maxHeight: .infinity)
-            .accessibilityHidden(finding)
+            .accessibilityHidden(showing != nil)
             .overlay(alignment: .top) {
                 if let note = player.note {
                     LimaNote(text: note)
@@ -36,7 +37,7 @@ struct YouTubeView: View {
                 }
             }
             .overlay {
-                if finding {
+                if showing != nil {
                     Color.black.opacity(0.22)
                         .contentShape(.rect)
                         .onTapGesture(perform: leave)
@@ -44,14 +45,14 @@ struct YouTubeView: View {
                         .transition(.opacity)
                 }
             }
-            .overlay(alignment: .bottom) {
-                if finding {
-                    YouTubePanel(player: player, query: text.trimmingCharacters(in: .whitespacesAndNewlines), leave: leave)
-                        .transition(Motion.slide(.bottom, reduceMotion))
+            .overlay(alignment: .top) {
+                // Searching, it's there once there's something to list.
+                if let showing, showing == .places || !query.isEmpty {
+                    YouTubePanel(player: player, searching: showing == .search, query: query, leave: leave)
+                        .transition(Motion.slide(.top, reduceMotion))
                 }
             }
             .clipped()
-            YouTubeBar(player: player, finding: $finding, text: $text, editing: $editing, leave: leave) { showingQueue = true }
         }
         .barScreen()
         .sheet(isPresented: $showingQueue) { PlayNextSheet() }
@@ -59,7 +60,7 @@ struct YouTubeView: View {
         .animation(Motion.quick(reduceMotion), value: player.note)
         .onChange(of: AppRouter.shared.tapsAgain) {
             guard AppRouter.shared.page == .youtube else { return }
-            if finding { leave() } else { player.toTop() }
+            if showing != nil { leave() } else { player.toTop() }
         }
         .task { await player.start() }
         .onAppear { player.shown() }
@@ -70,10 +71,12 @@ struct YouTubeView: View {
         }
     }
 
+    private var query: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
+
     private func leave() {
         editing = false
         text = ""
-        withAnimation(Motion.settle(reduceMotion)) { finding = false }
+        withAnimation(Motion.settle(reduceMotion)) { showing = nil }
     }
 }
 

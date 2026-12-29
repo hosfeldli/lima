@@ -52,6 +52,21 @@ struct SearchGroupsTests {
         #expect(pages.first?["mac"] == "MacBook Air")
     }
 
+    @Test func eachMacListsItsOwnPagesWithTheFrontOneFirst() {
+        let states: [JSON] = [
+            ["device": "b", "name": "Studio", "at": 5, "connected": true, "tabs": [
+                ["key": "1", "url": "https://example.com/1", "title": "One", "used": 9],
+                ["key": "2", "url": "https://example.com/2", "title": "Two", "used": 3, "selected": true]]],
+            ["device": "a", "name": "Air", "at": 2, "tabs": []],
+            ["device": "c", "name": "Phone", "phone": true, "tabs": []],
+        ]
+        let macs = MacPages.macs(states)
+        #expect(macs.map(\.name) == ["Air", "Studio"])
+        #expect(macs[0].pages.isEmpty && !macs[0].connected && macs[1].connected)
+        #expect(macs[1].pages.map(\.title) == ["Two", "One"])
+        #expect(macs[1].pages.map(\.front) == [true, false])
+    }
+
     @Test func theMacsPagesLeaveOutPhonesAndThePhonesOwnPages() {
         let now = LocalFiles.now()
         var phone = mac("p1", name: "iPhone", at: now, front: ("https://example.org/on-phone", "Phone", now))

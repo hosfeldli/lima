@@ -1,99 +1,118 @@
 import SwiftUI
 
-/// The one bar in YouTube, as Search and browse's (FindBar): what's on, and a tap for
-/// everywhere in YouTube and its search. YouTube's own top bar and tabs are taken out
-/// (youtube-look.js).
+/// What's open under YouTube's header.
+enum YouTubeOpen { case places, search }
+
+/// YouTube's header, the only bar it has: where you are, with a tap for everywhere else
+/// in YouTube, and search. Over a video it's the video's name, with what you do to it
+/// beside it: make it small, or Picture in Picture. YouTube's own top bar and tabs are
+/// taken out (youtube-look.js).
 struct YouTubeBar: View {
     let player: YouTubePlayer
-    @Binding var finding: Bool
+    @Binding var showing: YouTubeOpen?
     @Binding var text: String
     var editing: FocusState<Bool>.Binding
     var leave: () -> Void
     var showQueue: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    private var searching: Bool { showing == .search }
+
     var body: some View {
-        HStack(spacing: 6) {
-            if !finding {
-                Button(player.watching ? "Make Video Small" : "Back", systemImage: player.watching ? "chevron.down" : "chevron.backward") { player.goBack() }
+        HStack(spacing: 2) {
+            if !searching, player.canGoBack {
+                icon(player.watching ? "Make Video Small" : "Back", player.watching ? "chevron.down" : "chevron.backward") { player.goBack() }
                     .contentTransition(.symbolEffect(.replace))
                     .accessibilityIdentifier("youtube-back")
-                    .labelStyle(.iconOnly).font(.title3).frame(width: 40, height: 44)
-                    .disabled(!player.canGoBack)
             }
             ZStack {
+                // Always here, so it can take the keyboard the moment search opens.
                 field
-                    .opacity(finding ? 1 : 0)
-                    .allowsHitTesting(finding)
-                    .accessibilityHidden(!finding)
-                if !finding { name }
+                    .barField()
+                    .opacity(searching ? 1 : 0)
+                    .allowsHitTesting(searching)
+                    .accessibilityHidden(!searching)
+                if !searching { name }
             }
-            .barField()
-            .overlay(alignment: .bottom) { BarProgress(value: player.front?.progress ?? 0, loading: player.front?.isLoading != false && !finding) }
-            // Up for the list, as in Search; along the bar to go back.
-            .highPriorityGesture(DragGesture(minimumDistance: 14).onEnded { drag in
-                let up = -drag.translation.height, along = drag.translation.width
-                if up > 20, up > abs(along) {
-                    withAnimation(Motion.settle(reduceMotion)) { finding = true }
-                } else if along > 50, along > abs(up) * 1.4, player.canGoBack {
-                    player.goBack()
-                }
-            }, including: finding ? .subviews : .all)
-            .sensoryFeedback(.selection, trigger: finding)
-            if finding {
-                Button("Cancel", action: leave).padding(.horizontal, 6).frame(minHeight: 44)
+            if searching {
+                Button("Cancel", action: leave).padding(.horizontal, 8).frame(minHeight: 44)
             } else {
                 if player.playingHere {
-                    Button("Picture in Picture", systemImage: "pip.enter") { player.pictureInPicture() }
-                        .labelStyle(.iconOnly).font(.title3).frame(width: 40, height: 44)
+                    icon("Picture in Picture", "pip.enter") { player.pictureInPicture() }
+                        .accessibilityHint("Plays it in a small window over other apps")
                         .transition(.opacity)
                 }
+                if !player.queue.isEmpty { queue }
+                icon("Search YouTube", "magnifyingglass") {
+                    withAnimation(Motion.settle(reduceMotion)) { showing = .search }
+                    editing.wrappedValue = true
+                }
+                .accessibilityIdentifier("youtube-find")
                 menu
             }
         }
-        .padding(.leading, finding ? 12 : 6)
+        .padding(.leading, searching || !player.canGoBack ? 14 : 4)
         .padding(.trailing, 6)
-        .limaBar()
-        .animation(Motion.quick(reduceMotion), value: finding)
+        .frame(height: Self.height)
+        .background { Theme.page.ignoresSafeArea(edges: .horizontal) }
+        .overlay(alignment: .bottom) { BarProgress(value: player.front?.progress ?? 0, loading: player.front?.isLoading != false && !searching) }
+        .animation(Motion.quick(reduceMotion), value: showing)
         .animation(Motion.quick(reduceMotion), value: player.playingHere)
         .animation(Motion.quick(reduceMotion), value: player.watching)
+        .animation(Motion.quick(reduceMotion), value: player.canGoBack)
+        .sensoryFeedback(.selection, trigger: showing)
     }
 
+    static let height: CGFloat = 50
+
+    private func icon(_ title: String, _ symbol: String, action: @escaping () -> Void) -> some View {
+        Button(title, systemImage: symbol, action: action)
+            .labelStyle(.iconOnly).font(.title3).foregroundStyle(Theme.ink)
+            .frame(width: 44, height: 44)
+            .contentShape(.rect)
+    }
+
+    /// "Home ⌄": a tap opens the places. A video's name is smaller, with its channel.
     private var name: some View {
-        let place = player.place
-        return HStack(spacing: 0) {
-            Button {
-                withAnimation(Motion.settle(reduceMotion)) { finding = true }
-                editing.wrappedValue = true
-            } label: {
-                VStack(spacing: 1) {
-                    Text(place.title).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.ink)
-                    Text(place.detail).font(.caption2).foregroundStyle(Theme.muted)
-                }
-                .lineLimit(1)
-                .frame(maxWidth: .infinity, minHeight: 44)
-                .padding(.leading, player.queue.isEmpty ? 12 : 48)
-                .padding(.trailing, player.queue.isEmpty ? 12 : 0)
-                .contentShape(.rect)
-            }
-            .buttonStyle(.plain)
-            .accessibilityHint("Search YouTube, or go to your subscriptions and library")
-            .accessibilityIdentifier("youtube-bar")
-            // What you chose with Play Next (touch and hold a video): plays before YouTube's Up Next.
-            if !player.queue.isEmpty {
-                Button(action: showQueue) {
-                    HStack(spacing: 3) {
-                        Image(systemName: "text.line.first.and.arrowtriangle.forward")
-                        Text(player.queue.videos.count, format: .number).contentTransition(.numericText())
+        let place = player.place, watching = player.watching
+        return Button {
+            withAnimation(Motion.settle(reduceMotion)) { showing = showing == .places ? nil : .places }
+        } label: {
+            HStack(spacing: 5) {
+                if watching {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(place.title).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.ink)
+                        Text(place.detail).font(.caption2).foregroundStyle(Theme.muted)
                     }
-                    .font(.footnote.weight(.semibold))
-                    .frame(width: 48, height: 44)
-                    .contentShape(.rect)
+                } else {
+                    Text(place.title).font(.title3.weight(.bold)).foregroundStyle(Theme.ink)
+                    Image(systemName: "chevron.down").font(.footnote.weight(.bold)).foregroundStyle(Theme.muted)
+                        .rotationEffect(.degrees(showing == .places ? 180 : 0))
                 }
-                .accessibilityLabel("Play Next, \(player.queue.videos.count)")
-                .accessibilityIdentifier("play-next")
             }
+            .lineLimit(1)
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .contentShape(.rect)
         }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(place.title), \(place.detail)")
+        .accessibilityHint("Your subscriptions, library and history")
+        .accessibilityIdentifier("youtube-bar")
+    }
+
+    /// What you chose with Play Next (touch and hold a video): plays before YouTube's Up Next.
+    private var queue: some View {
+        Button(action: showQueue) {
+            HStack(spacing: 3) {
+                Image(systemName: "text.line.first.and.arrowtriangle.forward")
+                Text(player.queue.videos.count, format: .number).contentTransition(.numericText())
+            }
+            .font(.footnote.weight(.semibold)).foregroundStyle(Theme.ink)
+            .frame(width: 44, height: 44)
+            .contentShape(.rect)
+        }
+        .accessibilityLabel("Play Next, \(player.queue.videos.count)")
+        .accessibilityIdentifier("play-next")
     }
 
     private var field: some View {
@@ -124,16 +143,17 @@ struct YouTubeBar: View {
             Button("Play Next", systemImage: "text.line.first.and.arrowtriangle.forward", action: showQueue)
             Button("Settings", systemImage: "gearshape") { AppRouter.shared.showingSettings = true }
         } label: {
-            Label("More", systemImage: "ellipsis.circle").labelStyle(.iconOnly).font(.title3).frame(width: 40, height: 44)
+            Label("More", systemImage: "ellipsis.circle").labelStyle(.iconOnly).font(.title3).foregroundStyle(Theme.ink).frame(width: 40, height: 44)
         }
         .accessibilityIdentifier("youtube-more")
     }
 }
 
-/// Everywhere in YouTube, in one list above the bar, with the video you left first; with
-/// words typed, their search and what YouTube suggests.
+/// The list under YouTube's header: everywhere in YouTube, with the video you left first;
+/// or, searching, what you typed and what YouTube suggests.
 struct YouTubePanel: View {
     let player: YouTubePlayer
+    let searching: Bool
     let query: String
     var leave: () -> Void
     @State private var suggestions: [String] = []
@@ -141,7 +161,7 @@ struct YouTubePanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            if query.isEmpty {
+            if !searching {
                 if let left {
                     row("Back to \(left.video.title)", "play.fill", here: false) { player.resume(left); leave() }
                         .accessibilityIdentifier("youtube-resume")
@@ -161,7 +181,8 @@ struct YouTubePanel: View {
         }
         .padding(10)
         .frame(maxWidth: .infinity)
-        .panelShape()
+        .background(Theme.side, in: .rect(bottomLeadingRadius: Theme.Radius.panel, bottomTrailingRadius: Theme.Radius.panel))
+        .shadow(color: .black.opacity(0.14), radius: 16, y: 4)
         .onAppear { left = player.leftVideo }
         .task(id: query) {
             guard !query.isEmpty else { suggestions = []; return }
@@ -171,7 +192,7 @@ struct YouTubePanel: View {
             let found = await YouTubeSuggestions.fetch(query)
             if !Task.isCancelled { suggestions = found }
         }
-        .simultaneousGesture(DragGesture(minimumDistance: 20).onEnded { if $0.translation.height > 50 { leave() } })
+        .simultaneousGesture(DragGesture(minimumDistance: 20).onEnded { if $0.translation.height < -50 { leave() } })
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("youtube-panel")
         .accessibilityAction(.escape, leave)

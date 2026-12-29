@@ -11,9 +11,9 @@ final class OpenPagesFlowTests: XCTestCase {
                                 "-browse.groups", "(\"11111111-1111-1111-1111-111111111111\", \"11111111-1111-1111-1111-111111111111\", \"22222222-2222-2222-2222-222222222222\")"]
         let tabs = ["Flights to Rome", "Hotel", "Museum hours", "Train times"].enumerated().map { index, title in
             // The hotel's never loads: its page's own title would take the Mac's place.
-            "{\"key\":\"m\(index)\",\"url\":\"https://\(title == "Hotel" ? "hotel.invalid" : "example.com")/mac\(index)\",\"title\":\"\(title)\",\"used\":\(100 - index)}"
+            "{\"key\":\"m\(index)\",\"url\":\"https://\(title == "Hotel" ? "hotel.invalid" : "example.com")/mac\(index)\",\"title\":\"\(title)\",\"selected\":\(title == "Museum hours"),\"used\":\(100 - index)}"
         }
-        app.launchEnvironment["LIMA_MACS"] = "[{\"device\":\"mac1\",\"name\":\"Test MacBook\",\"tabs\":[\(tabs.joined(separator: ","))]}]"
+        app.launchEnvironment["LIMA_MACS"] = "[{\"device\":\"mac1\",\"name\":\"Test MacBook\",\"connected\":true,\"tabs\":[\(tabs.joined(separator: ","))]}]"
         app.launch()
         let pages = app.buttons["show-pages"]
         XCTAssertTrue(pages.waitForExistence(timeout: 15))
@@ -28,13 +28,19 @@ final class OpenPagesFlowTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["2 pages from example.com"].exists, "pages opened from one another are together")
         sleep(1)
         shot(app, "2-pages")
-        // The Mac's tabs are in the same list.
-        XCTAssertTrue(app.staticTexts["Flights to Rome"].exists, "the Mac's tabs are listed")
-        XCTAssertFalse(app.staticTexts["Train times"].exists)
-        app.buttons["mac-tabs-all"].tap()
+        // One place at a time: the Mac's tabs are behind its name, all of them, the one in front first.
+        XCTAssertFalse(app.staticTexts["Flights to Rome"].exists, "the Mac's tabs aren't among the iPhone's")
+        let mac = app.buttons["place-mac"], phone = app.buttons["place-phone"]
+        XCTAssertEqual(phone.label, "This iPhone, 3 open")
+        XCTAssertEqual(mac.label, "Test MacBook, 4 open")
+        mac.tap()
         XCTAssertTrue(app.staticTexts["Train times"].waitForExistence(timeout: 5))
+        XCTAssertLessThan(app.staticTexts["Museum hours"].frame.minY, app.staticTexts["Flights to Rome"].frame.minY, "the tab in front is first")
+        XCTAssertFalse(app.staticTexts["2 pages from example.com"].exists)
+        sleep(1)
         shot(app, "2b-mac-tabs")
-        app.buttons["mac-tabs-all"].tap()
+        phone.tap()
+        XCTAssertTrue(app.staticTexts["2 pages from example.com"].waitForExistence(timeout: 5))
 
         // A page swiped aside closes, opens nothing, and comes back with Undo.
         let second = app.staticTexts["Second"].firstMatch
@@ -96,7 +102,7 @@ final class OpenPagesFlowTests: XCTestCase {
         sleep(1)
         shot(app, "7-ready-to-type")
         field.typeText("example net")
-        XCTAssertTrue(app.staticTexts["Open pages"].waitForExistence(timeout: 5) || app.staticTexts["OPEN PAGES"].exists)
+        XCTAssertTrue(app.staticTexts["On this iPhone"].waitForExistence(timeout: 5) || app.staticTexts["ON THIS IPHONE"].exists)
         XCTAssertTrue(app.staticTexts["Search the web for “example net”"].exists)
         shot(app, "8-typed")
         app.staticTexts["example.net"].firstMatch.tap()
@@ -106,6 +112,8 @@ final class OpenPagesFlowTests: XCTestCase {
         // A Mac's tab opens here as a page of its own.
         let count = pages.value as? String
         pages.tap()
+        XCTAssertTrue(mac.waitForExistence(timeout: 5))
+        mac.tap()
         XCTAssertTrue(app.staticTexts["Hotel"].waitForExistence(timeout: 5))
         app.staticTexts["Hotel"].tap()
         XCTAssertTrue(panel.waitForNonExistence(timeout: 5))

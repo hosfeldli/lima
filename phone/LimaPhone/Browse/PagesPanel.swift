@@ -23,7 +23,10 @@ struct PagePicture: View {
 }
 
 /// What a finger is over in the page list.
-enum PageAim: Hashable { case page(UUID), mac(URL), newPage }
+enum PageAim: Hashable { case page(UUID), mac(URL), place(PagePlace), newPage }
+
+/// Where pages are open: here, on one of your Macs, or here in private.
+enum PagePlace: Hashable { case phone, mac(String), noMac, hidden }
 
 /// Hold the bar, slide up to a page and let go: what the finger is over.
 @MainActor
@@ -39,8 +42,11 @@ final class PageSlide {
 
     /// Only how high the finger is counts, so a thumb can stay at the edge.
     func move(to point: CGPoint) {
-        let next = rows.first { aim, frame in
-            frame.minY <= point.y && point.y < frame.maxY && (aim == .newPage || (list.minY <= point.y && point.y < list.maxY))
+        // The places stand side by side.
+        let place = rows.first { aim, frame in if case .place = aim { frame.contains(point) } else { false } }?.key
+        let next = place ?? rows.first { aim, frame in
+            if case .place = aim { return false }
+            return frame.minY <= point.y && point.y < frame.maxY && (aim == .newPage || (list.minY <= point.y && point.y < list.maxY))
         }?.key
         if next != aim { aim = next }
     }
@@ -52,8 +58,10 @@ final class PageSlide {
 }
 
 /// Everything you can go to, in one list above the bar. With nothing typed it's the
-/// open pages, the latest nearest your thumb, under your Macs' tabs; with words, what matches them: open
-/// pages, then your notes, recipes and Macs' pages, then the web (SearchResults).
+/// pages open in one place at a time: this iPhone (the latest nearest your thumb), a
+/// Mac, or private. A line under the places says how that one syncs. With words, it's
+/// what matches them, wherever it is: open pages, then your notes, recipes and Macs'
+/// pages, then the web (SearchResults).
 /// Pages opened from one another stay together, without your making a group; those
 /// Clean Up would put away are folded into one row at the top.
 struct PagesPanel: View {
@@ -76,9 +84,9 @@ struct PagesPanel: View {
     @State private var order: [UUID]
     @State private var showingOlder = false
     @State private var showingClosed = false
-    /// The Macs whose tabs are all shown, by device.
-    @State private var wholeMacs: Set<String> = []
+    @State private var chosen: PagePlace
     @State private var contentHeight: CGFloat = 0
+    @State private var headHeight: CGFloat = 92
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(browser: Browser, slide: PageSlide, query: String, limit: CGFloat, open: @escaping (BrowserTab) -> Void, go: @escaping (URL) -> Void, openMac: @escaping (URL) -> Void,
@@ -94,20 +102,23 @@ struct PagesPanel: View {
         self.newPage = newPage
         self.newPrivatePage = newPrivatePage
         self.reopened = reopened
+        _chosen = State(initialValue: browser.selected.isPrivate ? .hidden : .phone)
         _order = State(initialValue: PageGroup.byUse(browser.tabs, front: browser.selectedID).map(\.id))
     }
 
     var body: some View {
         VStack(spacing: 0) {
             if query.isEmpty {
+                head
                 ScrollView {
                     list
                         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
                 }
-                .defaultScrollAnchor(.bottom)
+                .defaultScrollAnchor(place == .phone || place == .hidden ? .bottom : .top)
+                .id(place)
                 .scrollBounceBehavior(.basedOnSize)
                 .scrollDismissesKeyboard(.immediately)
-                .frame(height: min(contentHeight, max(0, limit - 56)))
+                .frame(height: min(contentHeight, max(0, limit - 56 - headHeight)))
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("browse")) } action: { slide.list = $0 }
                 foot
             } else {
@@ -122,6 +133,9 @@ struct PagesPanel: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { tall($0) }
         .onDisappear { tall(0); slide.rows = [:] }
         .sensoryFeedback(.selection, trigger: slide.aim)
+        .onChange(of: browser.selected.isPrivate) { _, hidden in chosen = hidden ? .hidden : .phone }
+        // Sliding over a place shows it.
+        .onChange(of: slide.aim) { _, aim in if case .place(let place) = aim { choose(place) } }
         // What your Macs have open now.
         .task { await PhoneTabs.shared.refreshOthers() }
         .sheet(isPresented: $showingClosed) {
@@ -145,27 +159,34 @@ struct PagesPanel: View {
         tabs.filter { $0.id != browser.selectedID && Self.matches(query, title: $0.displayTitle, address: $0.url?.absoluteString ?? "") }
     }
 
+    @ViewBuilder
     private var list: some View {
+        switch place {
+        case .phone: phonePages
+        case .mac(let device): macPages(device)
+        case .noMac: noMac
+        case .hidden:
+            VStack(spacing: 0) { rows(browser.privateTabs) }.padding(8)
+        }
+    }
+
+    private var phonePages: some View {
         let stale = Set(PutAwayPages.shared.staleIDs())
         let pages = browser.tabs.filter(\.hasPage)
         let older = pages.filter { stale.contains($0.id) }
         let current = pages.filter { !stale.contains($0.id) }
-        let hidden = browser.privateTabs
-        let place = Dictionary(uniqueKeysWithValues: order.enumerated().map { ($1, $0) })
-        let groups = PageGroup.of(current).sorted { (place[$0.id] ?? .max) < (place[$1.id] ?? .max) }
-        let macs = macPages
+        let position = Dictionary(uniqueKeysWithValues: order.enumerated().map { ($1, $0) })
+        let groups = PageGroup.of(current).sorted { (position[$0.id] ?? .max) < (position[$1.id] ?? .max) }
         return VStack(spacing: 6) {
-            ForEach(macs, id: \.first?.device) { macCard($0) }
-            if !macs.isEmpty { Theme.line.frame(height: 0.5).padding(.horizontal, 10) }
-            if !PhoneSync.shared.paired { pairRow }
+            if pages.isEmpty { empty("No pages open here") }
             if !older.isEmpty { olderPages(older) }
-            if !browser.selected.isPrivate { privatePages(hidden) }
             ForEach(groups) { group in card(group.tabs) }
-            if browser.selected.isPrivate { privatePages(hidden) }
         }
-        .padding(.horizontal, 8)
-        .padding(.top, pages.isEmpty && hidden.isEmpty && macs.isEmpty ? 0 : 8)
-        .padding(.bottom, pages.isEmpty && hidden.isEmpty && macs.isEmpty ? 0 : 8)
+        .padding(8)
+    }
+
+    private func empty(_ text: String) -> some View {
+        Text(text).font(.subheadline).foregroundStyle(.secondary).frame(maxWidth: .infinity, minHeight: 56)
     }
 
     /// Pages that belong together; the first opened the others.
@@ -199,88 +220,175 @@ struct PagesPanel: View {
         .padding(.horizontal, 10)
     }
 
-    @ViewBuilder
-    private func privatePages(_ tabs: [BrowserTab]) -> some View {
-        if !tabs.isEmpty {
-            VStack(spacing: 0) {
-                HStack {
-                    Label("Private", systemImage: "hand.raised.fill").foregroundStyle(.secondary)
-                        .accessibilityIdentifier("private-section")
-                    Spacer()
-                    Button("Close All") { withAnimation(Motion.settle(reduceMotion)) { browser.closeAllPrivate() } }
-                        .fontWeight(.semibold)
-                        .frame(minHeight: 34)
-                        .accessibilityIdentifier("close-private")
-                }
-                .font(.caption)
-                .padding(.horizontal, 10)
-                rows(tabs)
-            }
-            .padding(4)
-            .background(Theme.privateChrome, in: .rect(cornerRadius: Theme.Radius.card))
-            .environment(\.colorScheme, .dark)
-        }
+    // MARK: The places
+
+    private var macs: [MacPages.Mac] { MacPages.macs(PhoneTabs.shared.macs) }
+
+    private var places: [PagePlace] {
+        let macs = macs
+        return [.phone] + (macs.isEmpty ? [.noMac] : macs.map { .mac($0.device) }) + (browser.privateTabs.isEmpty ? [] : [.hidden])
     }
 
-    // MARK: Your Macs' tabs
+    /// The one shown: a Mac turned off sync, or the last private page closed, and it's this iPhone.
+    private var place: PagePlace { places.contains(chosen) ? chosen : .phone }
 
-    private var pairRow: some View {
-        Button { AppRouter.shared.pair() } label: {
-            Label("Pair with Your Mac", systemImage: "laptopcomputer")
-                .font(.subheadline)
+    private func choose(_ place: PagePlace) {
+        guard place != self.place else { return }
+        withAnimation(Motion.quick(reduceMotion)) { chosen = place }
+    }
+
+    private var head: some View {
+        VStack(spacing: 2) {
+            ScrollView(.horizontal) {
+                HStack(spacing: 4) { ForEach(places, id: \.self) { chip($0) } }
+                    .padding(.horizontal, 10)
+            }
+            .scrollIndicators(.hidden)
+            .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+            status
+                .font(.footnote)
                 .foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                .padding(.horizontal, 10)
-                .contentShape(.rect)
+                .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
+                .padding(.horizontal, 20)
+        }
+        .padding(.top, 10)
+        .padding(.bottom, 2)
+        .overlay(alignment: .bottom) { Theme.line.frame(height: 0.5) }
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { headHeight = $0 }
+    }
+
+    private func chip(_ which: PagePlace) -> some View {
+        let here = which == place
+        let (title, symbol, count): (String, String, Int?) = switch which {
+        case .phone: ("This iPhone", "iphone", browser.tabs.count(where: \.hasPage))
+        case .mac(let device): macs.first { $0.device == device }.map { ($0.name, "laptopcomputer", $0.pages.count) } ?? ("Your Mac", "laptopcomputer", nil)
+        case .noMac: ("Your Mac", "laptopcomputer", nil)
+        case .hidden: ("Private", "hand.raised.fill", browser.privateTabs.count)
+        }
+        return Button { choose(which) } label: {
+            HStack(spacing: 6) {
+                Image(systemName: symbol).imageScale(.small)
+                Text(title).lineLimit(1)
+                if let count { Text(count, format: .number).foregroundStyle(.secondary).monospacedDigit() }
+            }
+            .font(.subheadline.weight(here ? .semibold : .regular))
+            .foregroundStyle(here ? Theme.ink : Theme.muted)
+            .padding(.horizontal, 12)
+            .frame(minHeight: 40)
+            .background(here ? Theme.selected : slide.aim == .place(which) ? Theme.pressed : .clear, in: .rect(cornerRadius: Theme.Radius.control))
+            .contentShape(.rect)
         }
         .buttonStyle(.plain)
-        .accessibilityHint("Its tabs show here, and this iPhone's pages there")
+        .accessibilityLabel(count.map { "\(title), \($0) open" } ?? title)
+        .accessibilityAddTraits(here ? .isSelected : [])
+        .accessibilityIdentifier(which == .phone ? "place-phone" : which == .hidden ? "private-section" : "place-mac")
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("browse")) } action: { slide.rows[.place(which)] = $0 }
+        .onDisappear { slide.rows[.place(which)] = nil }
     }
 
-    private static let macRows = 3
-
-    /// Each Mac's open pages, the latest first; the phone's own are left out.
-    private var macPages: [[MacPages.Page]] {
-        let mine = Set(browser.tabs.compactMap { PhoneTabs.pageKey($0.url) })
-        let all = MacPages.pages(PhoneTabs.shared.macs, excluding: mine)
-        let devices = all.reduce(into: [String]()) { if !$0.contains($1.device) { $0.append($1.device) } }
-        return devices.map { device in all.filter { $0.device == device } }
-    }
-
-    private func macCard(_ pages: [MacPages.Page]) -> some View {
-        let device = pages.first?.device ?? ""
-        let whole = wholeMacs.contains(device)
-        return VStack(spacing: 0) {
-            HStack {
-                Label(pages.first?.name ?? "Your Mac", systemImage: "laptopcomputer").foregroundStyle(.secondary).lineLimit(1)
-                Spacer()
-                if pages.count > Self.macRows {
-                    Button(whole ? "Show Fewer" : "Show All \(pages.count)") {
-                        withAnimation(Motion.settle(reduceMotion)) { if whole { wholeMacs.remove(device) } else { wholeMacs.insert(device) } }
-                    }
-                    .fontWeight(.semibold)
-                    .accessibilityIdentifier("mac-tabs-all")
+    /// How this place syncs, in a line.
+    @ViewBuilder
+    private var status: some View {
+        let sync = PhoneSync.shared, names = macs.map(\.name)
+        switch place {
+        case .phone:
+            if !sync.paired {
+                line("Only on this iPhone", "iphone.slash")
+            } else if !PhoneTabs.shared.on {
+                HStack {
+                    line("Only on this iPhone", "iphone.slash")
+                    Spacer()
+                    Button("Show on Your Macs") { Task { await PhoneTabs.shared.setOn(true) } }.fontWeight(.semibold)
+                        .accessibilityIdentifier("show-on-macs")
+                }
+            } else if let problem = sync.problem {
+                line(problem, "exclamationmark.triangle")
+            } else {
+                line("Also in the iPhone container on \(names.count == 1 ? names[0] : "your Macs")", "checkmark.circle.fill", good: true)
+            }
+        case .mac(let device):
+            if let mac = macs.first(where: { $0.device == device }) {
+                if mac.connected {
+                    line("What's open there now. Tap one to open it here too.", "checkmark.circle.fill", good: true)
+                } else {
+                    line("Open there \(Self.ago(mac.at)). Tap one to open it here too.", "moon.zzz")
                 }
             }
-            .font(.caption)
-            .frame(minHeight: 34)
-            .padding(.horizontal, 10)
-            ForEach(whole ? pages : Array(pages.prefix(Self.macRows))) { page in
-                if let url = URL(string: page.url) { macLine(page, url) }
+        case .noMac:
+            line(sync.paired ? "Paired, but no Mac has shared its tabs yet" : "Not paired with a Mac", "laptopcomputer.slash")
+        case .hidden:
+            HStack {
+                line("Never sent to your Macs", "hand.raised")
+                Spacer()
+                Button("Close All") { withAnimation(Motion.settle(reduceMotion)) { browser.closeAllPrivate() } }.fontWeight(.semibold)
+                    .accessibilityIdentifier("close-private")
             }
         }
     }
 
-    private func macLine(_ page: MacPages.Page, _ url: URL) -> some View {
+    private func line(_ text: String, _ symbol: String, good: Bool = false) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: symbol).imageScale(.small).foregroundStyle(good ? Theme.signal : Theme.muted)
+            Text(text).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("place-status")
+    }
+
+    /// "2 hours ago", from the Macs' milliseconds.
+    private static func ago(_ at: Double) -> String {
+        guard at > 0 else { return "earlier" }
+        let date = Date(timeIntervalSince1970: at / 1000)
+        return Date.now.timeIntervalSince(date) < 60 ? "a moment ago" : date.formatted(.relative(presentation: .named))
+    }
+
+    // MARK: Your Macs
+
+    private var noMac: some View {
+        VStack(spacing: 14) {
+            Text(PhoneSync.shared.paired ? "Open Lima on your Mac, and its tabs show here."
+                 : "Pair them, and your Mac's tabs show here. This iPhone's pages show there too, in a container of their own.")
+                .font(.subheadline)
+                .multilineTextAlignment(.center)
+            if !PhoneSync.shared.paired {
+                Button("Pair with Your Mac") { AppRouter.shared.pair() }
+                    .buttonStyle(.borderedProminent).foregroundStyle(Theme.onAccent)
+                    .accessibilityIdentifier("pair-mac")
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, 28)
+        .padding(.vertical, 24)
+    }
+
+    /// Every page open on that Mac, the one in front first, then the latest.
+    private func macPages(_ device: String) -> some View {
+        let pages = macs.first { $0.device == device }?.pages ?? []
+        let mine = Set(browser.tabs.compactMap { PhoneTabs.pageKey($0.url) })
+        return LazyVStack(spacing: 0) {
+            if pages.isEmpty { empty("No tabs open there") }
+            ForEach(pages) { page in
+                if let url = URL(string: page.url) { macLine(page, url, hereToo: mine.contains(page.key)) }
+            }
+        }
+        .padding(8)
+    }
+
+    private func macLine(_ page: MacPages.Page, _ url: URL, hereToo: Bool) -> some View {
         Button { openMac(url) } label: {
             HStack(spacing: 12) {
                 LetterTile(host: page.site)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(page.title).font(.subheadline)
-                    Text(page.site).font(.caption).foregroundStyle(.secondary)
+                    HStack(spacing: 4) {
+                        if page.front { Text("In front ·").fontWeight(.semibold).foregroundStyle(Theme.signal) }
+                        Text(page.site)
+                    }
+                    .font(.caption).foregroundStyle(.secondary)
                 }
                 .lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
+                if hereToo { Image(systemName: "iphone").font(.footnote).foregroundStyle(.secondary).accessibilityLabel("Also on this iPhone") }
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 7)
@@ -289,7 +397,7 @@ struct PagesPanel: View {
         }
         .buttonStyle(.plain)
         .contextMenu { Button("Copy Link", systemImage: "link") { UIPasteboard.general.url = url } }
-        .accessibilityHint("Opens it here")
+        .accessibilityHint(hereToo ? "Goes to it here" : "Opens it here")
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("browse")) } action: { slide.rows[.mac(url)] = $0 }
         .onDisappear { slide.rows[.mac(url)] = nil }
     }
@@ -388,7 +496,16 @@ private struct PageLine: View {
             picture
             VStack(alignment: .leading, spacing: 1) {
                 Text(name).font(.subheadline.weight(front ? .semibold : .regular))
-                if tab.hasPage { Text(AddressInput.displayHost(tab.url)).font(.caption).foregroundStyle(.secondary) }
+                if tab.hasPage {
+                    HStack(spacing: 4) {
+                        // A Mac has it in front: it's view only here until you tap it.
+                        if let held = PhoneTabs.pageKey(tab.url).flatMap({ PhoneTabs.shared.held[$0] }) {
+                            Text("In use on \(held.name) ·").fontWeight(.semibold)
+                        }
+                        Text(AddressInput.displayHost(tab.url))
+                    }
+                    .font(.caption).foregroundStyle(.secondary)
+                }
             }
             .lineLimit(1)
             .frame(maxWidth: .infinity, alignment: .leading)
