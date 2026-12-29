@@ -41,7 +41,8 @@
 
   const style = document.createElement("style");
   style.textContent = `
-    a[${MARK}] { position: relative !important; }
+    /* Isolated, so a number never rises over the player or the filters its picture scrolls under. */
+    a[${MARK}] { position: relative !important; z-index: 0 !important; isolation: isolate; }
     a[${MARK}]::before { content: attr(${MARK}); position: absolute; top: 8px; left: 8px; z-index: 2; min-width: 22px; height: 22px; padding: 0 6px;
       box-sizing: border-box; border-radius: 11px; background: rgba(28, 29, 31, .82); color: #fff; font: 600 13px/22px -apple-system, system-ui, sans-serif; text-align: center; pointer-events: none; }`;
   const add = () => { if (!style.isConnected) (document.head || document.documentElement)?.appendChild(style); };

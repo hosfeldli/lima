@@ -147,6 +147,48 @@ final class YouTubeFlowTests: XCTestCase {
         XCTAssertTrue(barSays(app, "Home", within: 15), "Home, not the search")
     }
 
+    /// The video stays at the top of its page however the page is flicked about under it.
+    @MainActor
+    func testTheVideoStaysPutWhileItsPageScrolls() throws {
+        let app = XCUIApplication.fresh()
+        app.launchArguments = ["-LimaCarDriver", "YES", "-LimaYouTubeOpen", "https://m.youtube.com/watch?v=aqz-KE-bpKQ"]
+        app.launch()
+        app.tabBars.buttons["YouTube"].tap()
+        XCTAssertTrue(barSays(app, "Big Buck Bunny", within: 25))
+        XCTAssertTrue(app.buttons["Picture in Picture"].waitForExistence(timeout: 20), "it plays")
+        let page = app.webViews.firstMatch
+        func flick(_ from: CGFloat, _ to: CGFloat) {
+            page.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: from))
+                .press(forDuration: 0.01, thenDragTo: page.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: to)), withVelocity: .fast, thenHoldForDuration: 0)
+        }
+        for _ in 0..<3 { flick(0.85, 0.35) }
+        for _ in 0..<4 { flick(0.4, 0.9) }
+        flick(0.85, 0.6)
+        flick(0.4, 0.95)
+        shot(app, "8h-flicked")
+        // From far down, YouTube's tab goes to the top.
+        for _ in 0..<2 { flick(0.85, 0.35) }
+        app.tabBars.buttons["YouTube"].tap()
+        sleep(2)
+        shot(app, "8i-to-top")
+        // Away and back, part of the way down.
+        flick(0.85, 0.6)
+        XCUIDevice.shared.press(.home)
+        sleep(2)
+        app.activate()
+        sleep(1)
+        flick(0.5, 0.7)
+        shot(app, "8j-back")
+        // On its side YouTube lays the video out anew, and upright it's at the top again.
+        XCUIDevice.shared.orientation = .landscapeLeft
+        sleep(3)
+        shot(app, "8k-on-its-side")
+        XCUIDevice.shared.orientation = .portrait
+        sleep(3)
+        shot(app, "8l-upright")
+        XCTAssertTrue(app.buttons["Picture in Picture"].exists, "still on the video")
+    }
+
     /// Whether anything in the middle of `page`, where only YouTube's greeting or titles are, is near black.
     @MainActor
     private func hasDarkWords(_ page: XCUIElement) -> Bool {

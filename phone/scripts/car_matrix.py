@@ -440,4 +440,4 @@ def main():
     phone.do("offline", "off", wait=2); phone.close()
     print(f"{len(names) - failed} of {len(names)} passed", flush=True)
     sys.exit(bool(failed))
-main()
+if __name__ == "__main__": main()

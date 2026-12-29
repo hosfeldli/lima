@@ -35,6 +35,19 @@
     ytm-rich-item-renderer .ytLockupViewModelVertical > a.ytLockupViewModelContentImage:not(:has(yt-collections-stack)) { width: auto !important; margin: 0 12px !important; border-radius: 12px !important; overflow: hidden !important; }
     ytm-app { padding-top: 0 !important; padding-bottom: 0 !important; }
     #player-container-id, .player-container.sticky-player { top: 0 !important; }
+    /* What sits under the video on its page left room for the top bar as well: the filters
+       over its list, which stood on a strip of the list (or on the video), and the panel
+       comments and the description open in. Upright only: YouTube lays it out anew on its side. */
+    html.watch-scroll { scroll-padding-top: 0 !important; }
+    html.watch-scroll.sticky-player { scroll-padding-top: 56.25vw !important; }
+    @media (orientation: portrait) {
+      /* YouTube fixes the video in place, and iOS drew it hundreds of points down the page
+         through a quick flick back up. Stuck to the top instead, it scrolls with the page's
+         own layers and stays put. Full screen is YouTube's. */
+      body > .player-container.sticky-player:not([faux-fullscreen=true] *) { position: sticky !important; height: 56.25vw; margin-bottom: -56.25vw; }
+      ytm-related-chip-cloud-renderer, ytm-related-chip-cloud-renderer.chips-visible { top: calc(56.25vw + 48px) !important; z-index: 1 !important; }
+      ytm-engagement-panel:not(.is-shorts-style) { top: 56.25vw !important; }
+    }
     .media-item-thumbnail-container:not(.stacked) { margin-left: 12px !important; margin-right: 12px !important; }
     .video-thumbnail-container-large, .media-item-thumbnail-container img, .video-thumbnail-img { border-radius: 12px !important; }
     .media-item-headline, .media-item-headline *, .compact-media-item-headline, .compact-media-item-headline *, .ytVideoMetadataViewModelTitle, .ytVideoMetadataViewModelTitle * { font-weight: 600 !important; }
