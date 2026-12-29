@@ -45,11 +45,21 @@ other's changes pushed, as two real Macs do:
      has it paused, A resets it and it leaves B. A short timer rings (a
      toast) on both; one reset on B before it ends rings on neither. A
      recipe note's timer stays on A (`--timers` runs only this part).
-  8. B turns sync off in Settings → Sync: its logs leave the relay, A's
+  8. Sign-ins and passwords, both off by default: a sign-in and a login in
+     A's Bank send nothing until each Mac turns its switch on, which takes
+     the unlock card (`--sign-ins` runs only this part). Then they arrive in
+     Money and nowhere else on B: not its main Space, not another container.
+     A cookie keeps its attributes, a page open behind on B shows the
+     sign-in by itself while one with typed text is left alone, signing out
+     on A signs out on B, a changed and a removed password follow, a site
+     Lima forgets, a private window and A's other containers never share, and
+     the two go quiet. With the switch off on B, or the containers unlinked,
+     nothing more comes and nothing on B goes. No value is ever printed.
+  9. B turns sync off in Settings → Sync: its logs leave the relay, A's
      map no longer shows it, and a tab A adds to Bank next doesn't reach B.
      B joins again with A's code, links Money again and gets it.
 
-    python3 browser/tests/sync_live.py build/Lima.app [--tabs | --timers]
+    python3 browser/tests/sync_live.py build/Lima.app [--tabs | --timers | --sign-ins]
 """
 import functools
 import http.server
@@ -317,6 +327,14 @@ LimaSync.publishSoon();
 await wait(4500);
 const { macs } = await LimaSync.mapState(win);
 return { macs: macs.length, sent: true };
+"""
+
+B_LINK = r"""
+const status = await call("sync.status"), map = await LimaSync.currentMap(win);
+const money = [...map.nodes.values()].find(node => node.mac === status.mac && node.name === "Money");
+const bank = [...map.nodes.values()].find(node => node.mac === args.a && node.name === "Bank");
+await LimaSync.connect(win, money.id, bank.id);
+return true;
 """
 
 B_REJOIN = r"""
@@ -830,6 +848,323 @@ return true;
 """
 
 
+# ---- Sign-ins and passwords in a linked container (LimaSignInSync)
+
+SHARE = r"""
+const { LimaSignInSync } = ChromeUtils.importESModule("resource://lima/LimaSignInSync.sys.mjs");
+const { LimaContainerPolicy } = ChromeUtils.importESModule("resource://lima/LimaContainerPolicy.sys.mjs");
+const idOf = name => name ? LimaContainers.containerOfFolder(containerFolder(name)) : 0;
+const jar = (name, host = "") => Services.cookies.getCookiesWithOriginAttributes(JSON.stringify({ userContextId: idOf(name), privateBrowsingId: 0 }))
+  .filter(cookie => !host || cookie.host === host).map(cookie => cookie.name).sort();
+/** The cookies' values are compared here and never leave this script. */
+const holds = (name, cookie, value) => Services.cookies.getCookiesWithOriginAttributes(JSON.stringify({ userContextId: idOf(name) })).some(item => item.name === cookie && item.value === value);
+const bake = (container, name, value, { host = "bank.example", session = false, attributes = {}, sameSite = Ci.nsICookie.SAMESITE_STRICT, partitioned = false, httpOnly = true } = {}) =>
+  Services.cookies.add(host, "/", name, value, true, httpOnly, session, Date.now() + 86400_000, { userContextId: container, ...attributes }, sameSite,
+    Ci.nsICookie.SCHEME_HTTPS, partitioned);
+const saved = async origin => Promise.all((await Services.logins.getAllLogins()).filter(login => login.origin === origin).map(async login => {
+  const guid = login.QueryInterface(Ci.nsILoginMetaInfo).guid;
+  return { username: login.username, login, tags: (await LimaContainerPolicy.loginTags())[guid] ?? [] };
+}));
+async function save(origin, username, password, container) {
+  const login = Cc["@mozilla.org/login-manager/loginInfo;1"].createInstance(Ci.nsILoginInfo);
+  login.init(origin, origin, null, username, password, "user", "pass");
+  const made = await Services.logins.addLoginAsync(login);
+  if (container) await LimaContainerPolicy.tagLogin(made.QueryInterface(Ci.nsILoginMetaInfo).guid, container);
+}
+const card = answer => IOUtils.writeUTF8(PathUtils.join(Services.env.get("LIMA_DATA_DIR"), "unlock-card-standin"), answer);
+"""
+
+SHARE_FILL = SHARE + r"""
+// What A has: in Bank, in another container, in no container, and private.
+globalThis.limaPrivateSent ??= 0;
+const original = LimaBridge.request;
+LimaBridge.request = function (method, params) {
+  if (method === "sync.publish" && ["signIns", "passwords"].includes(params?.kind)) globalThis.limaPrivateSent++;
+  return original.call(this, method, params);
+};
+LimaContainers.create(win, { label: "Other", rename: false });
+await until(() => containerFolder("Other"), 5000);
+const bank = idOf("Bank");
+Services.prefs.setStringPref("lima.privacy.forgetOnClose", JSON.stringify(["forget.example"]));
+bake(bank, "sid", "bank-secret-one");
+bake(bank, "brief", "bank-secret-brief", { session: true });
+bake(bank, "embedded", "bank-secret-part", { host: "pay.example", sameSite: Ci.nsICookie.SAMESITE_NONE, partitioned: true, attributes: { partitionKey: "(https,shop.example)" } });
+bake(bank, "forgotten", "bank-secret-forget", { host: "forget.example" });
+bake(idOf("Other"), "other", "other-secret");
+bake(0, "plain", "plain-secret");
+bake(bank, "private", "private-secret", { attributes: { privateBrowsingId: 1 } });
+await save("https://bank.example", "alice", "alice-password-one", bank);
+await save("https://bank.example", "other-user", "other-password", idOf("Other"));
+await save("https://plain.example", "plain-user", "plain-password", 0);
+await LimaSync.syncNow(win);
+await wait(2500);
+const { kinds } = await call("sync.status");
+return { off: kinds.signIns === false && kinds.passwords === false, sent: globalThis.limaPrivateSent, waiting: LimaSignInSync.debug().waiting };
+"""
+
+SHARE_REFUSED = SHARE + r"""
+await card("cancelled");
+await LimaSignInSync.setShared(win, "signIns", true);
+let direct = "allowed";
+try { await call("sync.setKind", { kind: "signIns", on: true }); } catch { direct = "refused"; }
+const { kinds } = await call("sync.status");
+await card("authenticated");
+return { off: kinds.signIns === false, direct };
+"""
+
+SHARE_ON = SHARE + r"""
+await card("authenticated");
+for (const kind of args.kinds) await LimaSignInSync.setShared(win, kind, args.on ?? true);
+const { kinds } = await call("sync.status");
+return Object.fromEntries(args.kinds.map(kind => [kind, kinds[kind]]));
+"""
+
+SHARE_SETTINGS = r"""
+const input = kind => document.querySelector(`.sync-kinds input[data-kind="${kind}"]`);
+for (let i = 0; i < 100 && !(input("signIns") && !input("signIns").disabled); i++) await new Promise(r => setTimeout(r, 100));
+const before = ["signIns", "passwords"].map(kind => input(kind)?.checked);
+input("signIns").click();
+await new Promise(r => setTimeout(r, 200));
+const words = document.querySelector(".sync-share-confirm:not([hidden]) span")?.textContent ?? "", waits = !input("signIns").checked;
+document.querySelector(".sync-confirm-share").click();
+for (let i = 0; i < 150 && !input("signIns")?.checked; i++) await new Promise(r => setTimeout(r, 100));
+return { before, words, waits, on: input("signIns").checked, passwords: input("passwords").checked };
+"""
+
+SHARE_B = SHARE + r"""
+if (!containerFolder("Other")) { LimaContainers.create(win, { label: "Other", rename: false }); await until(() => containerFolder("Other"), 5000); }
+const arrived = await until(() => jar("Money").includes("sid"), args.ms ?? 15000);
+await wait(args.settle ?? 1000);
+const embedded = Services.cookies.getCookiesWithOriginAttributes(JSON.stringify({ userContextId: idOf("Money") })).find(cookie => cookie.name === "embedded");
+const sid = Services.cookies.getCookiesWithOriginAttributes(JSON.stringify({ userContextId: idOf("Money") })).find(cookie => cookie.name === "sid");
+const brief = Services.cookies.getCookiesWithOriginAttributes(JSON.stringify({ userContextId: idOf("Money") })).find(cookie => cookie.name === "brief");
+const everywhere = Services.cookies.cookies.filter(cookie => cookie.originAttributes.userContextId !== idOf("Money")).map(cookie => cookie.name);
+const logins = await saved("https://bank.example");
+return { arrived: !!arrived, money: jar("Money"), other: jar("Other"), main: everywhere,
+  same: holds("Money", "sid", "bank-secret-one") && holds("Money", "brief", "bank-secret-brief") && holds("Money", "embedded", "bank-secret-part"),
+  sid: sid && { secure: sid.isSecure, httpOnly: sid.isHttpOnly, strict: sid.sameSite === Ci.nsICookie.SAMESITE_STRICT, lasts: !sid.isSession && sid.expiry > Date.now() + 80000_000 },
+  brief: !!brief?.isSession, embedded: embedded && { key: embedded.originAttributes.partitionKey, partitioned: embedded.isPartitioned },
+  logins: logins.map(item => ({ username: item.username, moneyOnly: JSON.stringify(item.tags) === JSON.stringify([idOf("Money")]) })),
+  plain: (await saved("https://plain.example")).length };
+"""
+
+SHARE_LOGIN = SHARE + r"""
+// The login as it is once `want` holds, compared here.
+const found = async () => (await saved("https://bank.example")).find(item => item.username === "alice") ?? null;
+const ok = async () => { const item = await found(); return args.gone ? !item : item?.login.password === args.password; };
+if (args.set) {
+  const item = await found(), bag = Cc["@mozilla.org/hash-property-bag;1"].createInstance(Ci.nsIWritablePropertyBag);
+  bag.setProperty("password", args.set);
+  await Services.logins.modifyLoginAsync(item.login, bag);
+  return true;
+}
+if (args.remove) { await Services.logins.removeLoginAsync((await found()).login); return true; }
+await until(ok, args.ms ?? 15000);
+return await ok();
+"""
+
+SHARE_COOKIE = SHARE + r"""
+const id = idOf(args.container);
+if (args.set) bake(id, args.name, args.set, args.host ? { host: args.host } : {});
+if (args.remove) Services.cookies.remove("bank.example", args.name, "/", { userContextId: id });
+if (args.want) await until(() => holds(args.container, args.name, args.want), args.ms ?? 15000);
+if (args.gone) await until(() => !jar(args.container).includes(args.name), args.ms ?? 15000);
+if (args.settle) await wait(args.settle);
+return { at: Date.now(), has: jar(args.container).includes(args.name), same: args.want ? holds(args.container, args.name, args.want) : null };
+"""
+
+SHARE_LABELS = SHARE + r"""
+const tab = path => [...win.gBrowser.tabs].find(item => tabURL(item) === args.site + path);
+if (args.until) await until(() => tab("/account?quiet")?.label === args.until, 15000);
+await wait(args.settle ?? 0);
+return { quiet: tab("/account?quiet")?.label, typed: tab("/account?typed")?.label };
+"""
+
+SHARE_LINK = SHARE + r"""
+const status = await call("sync.status"), map = await LimaSync.currentMap(win);
+const mine = [...map.nodes.values()].find(node => node.mac === status.mac && node.name === "Money");
+for (const edge of map.edges.filter(item => item.a === mine.id || item.b === mine.id)) await LimaSync.disconnect(win, edge.id);
+await until(() => !LimaSignInSync.debug().containers.length, 10000);
+return LimaSignInSync.debug().containers.length;
+"""
+
+SHARE_SETUP_A = r"""
+LimaContainers.create(win, { label: "Bank", rename: false });
+await until(() => containerFolder("Bank"), 5000);
+const { code } = await call("sync.pair", {});
+await LimaSync.syncNow(win);
+return { code, mac: (await call("sync.status")).mac };
+"""
+
+SECRETS = (b"bank-secret", b"other-secret", b"plain-secret", b"private-secret", b"alice-password", b"other-password", b"bank.example", b"alice")
+
+
+def serve_account(root):
+    """A site with a sign-in: /login and /logout set and clear an HttpOnly
+    cookie, /account says in its title whether it has one."""
+    class Account(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def do_GET(self):
+            signed = "session=" in (self.headers.get("Cookie") or "")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html")
+            self.send_header("Cache-Control", "no-store")
+            if self.path == "/login":
+                self.send_header("Set-Cookie", "session=account-secret; Path=/; HttpOnly; SameSite=Lax; Max-Age=86400")
+            if self.path == "/logout":
+                self.send_header("Set-Cookie", "session=; Path=/; HttpOnly; Max-Age=0")
+            self.end_headers()
+            self.wfile.write(f"<!doctype html><title>{'Signed in' if signed else 'Signed out'}</title><input id=field>".encode())
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Account)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server, f"http://127.0.0.1:{server.server_address[1]}"
+
+
+SHARE_VISIT = SHARE + r"""
+const tab = win.gBrowser.addTrustedTab(args.url, { inBackground: false, userContextId: idOf(args.container) });
+win.gBrowser.selectedTab = tab;
+await until(() => tab.linkedBrowser.currentURI?.spec === args.url && !tab.hasAttribute("busy"), 10000);
+if (args.keep) return tab.label;
+win.gBrowser.removeTab(tab, { animate: false });
+return true;
+"""
+
+
+def sign_ins(a, b, check, base):
+    """Sign-ins and passwords in Bank (A) and Money (B), linked already."""
+    filled = chrome(a, COMMON + SHARE_FILL)
+    check(filled and filled.get("off"), f"both switches are off by default: {filled}")
+    check(filled.get("sent") == 0 and filled.get("waiting") == 0, f"and nothing is sent or waits: {filled}")
+    refused = chrome(a, COMMON + SHARE_REFUSED)
+    check(refused.get("off") and refused.get("direct") == "refused", f"turning one on takes the unlock card: {refused}")
+    check(chrome(a, COMMON + SHARE_ON, {"kinds": ["signIns", "passwords"]}) == {"signIns": True, "passwords": True}, "A turns both on")
+    # B's are off: it takes nothing in.
+    early = chrome(b, COMMON + SHARE_B, {"ms": 4000})
+    check(not early.get("money") and not early.get("logins"), f"a Mac with the switches off takes nothing in: {early}")
+    # B turns sign-ins on in Settings, and passwords as the Sync window does.
+    chrome(b, COMMON + SHARE + 'await card("authenticated"); return true;')
+    b.send("Marionette:SetContext", {"value": "content"})
+    b.send("WebDriver:Navigate", {"url": "about:lima?view=integrations&section=sync"})
+    b.send("Marionette:SetContext", {"value": "chrome"})
+    settings = content(b, SHARE_SETTINGS)
+    check(settings.get("before") == [False, False] and settings.get("waits") and "Any Mac paired with your sync code" in settings.get("words", ""),
+          f"Settings says who gets them before it asks: {settings}")
+    check(settings.get("on") and settings.get("passwords") is False, f"then the switch is on, and only that one: {settings}")
+    chrome(b, COMMON + SHARE_ON, {"kinds": ["passwords"]})
+    got = chrome(b, COMMON + SHARE_B, {"settle": 2500})
+    check(got.get("money") == ["brief", "embedded", "sid"], f"A's sign-ins in Bank are in Money, but not a site Lima forgets or a private window's: {got}")
+    check(got.get("same"), "with the values A has")
+    check(got.get("sid") == {"secure": True, "httpOnly": True, "strict": True, "lasts": True} and got.get("brief"), f"and their attributes: {got}")
+    check(got.get("embedded") == {"key": "(https,shop.example)", "partitioned": True}, f"a partitioned cookie stays in its partition: {got}")
+    check(not got.get("other") and not {"sid", "brief", "embedded", "other", "plain", "private", "forgotten"} & set(got.get("main") or []),
+          f"nothing reaches another container or the main Space: {got}")
+    check(got.get("logins") == [{"username": "alice", "moneyOnly": True}] and got.get("plain") == 0, f"only Bank's login comes, for Money alone: {got}")
+
+    # Quiet once settled, and nothing readable on the relay.
+    time.sleep(4)
+    before = relay_rows(base)[0]
+    time.sleep(10)
+    check(relay_rows(base)[0] == before, f"the two Macs don't answer each other: {before} → {relay_rows(base)[0]}")
+    raw = b"".join(path.read_bytes() for path in base.glob("relay.db*"))
+    check(not any(secret in raw for secret in SECRETS), "the relay holds nothing readable")
+    files = [path for mac in ("mac-a", "mac-b") for path in (base / mac / "runtime").rglob("*") if path.is_file()]
+    check(files and not any(secret in path.read_bytes() for path in files for secret in SECRETS), "nor does either Mac's own data folder")
+
+    # A real site: a page behind on B shows the sign-in by itself; one with typed text doesn't.
+    server, site = serve_account(base)
+    try:
+        chrome(b, COMMON + SHARE_VISIT, {"url": f"{site}/account?typed", "container": "Money", "keep": True})
+        page_input(b, [("click", "#field"), ("type", "draft")])
+        chrome(b, COMMON + SHARE + 'const tab = win.gBrowser.addTrustedTab(args.url, { inBackground: false, userContextId: idOf("Money") });'
+               "await until(() => tab.label === 'Signed out', 10000); const front = win.gBrowser.addTrustedTab('about:blank', {}); win.gBrowser.selectedTab = front; await wait(500); return true;",
+               {"url": f"{site}/account?quiet"})
+        start_labels = chrome(b, COMMON + SHARE_LABELS, {"site": site})
+        check(start_labels == {"quiet": "Signed out", "typed": "Signed out"}, f"B's pages start signed out: {start_labels}")
+        chrome(a, COMMON + SHARE_VISIT, {"url": f"{site}/login", "container": "Bank"})
+        labels = chrome(b, COMMON + SHARE_LABELS, {"site": site, "until": "Signed in", "settle": 1500})
+        check(labels == {"quiet": "Signed in", "typed": "Signed out"}, f"the page behind shows A's sign-in, the one with typed text waits: {labels}")
+        chrome(a, COMMON + SHARE_VISIT, {"url": f"{site}/logout", "container": "Bank"})
+        out = chrome(b, COMMON + SHARE_COOKIE, {"container": "Money", "name": "session", "gone": True})
+        check(not out["has"], "the site signing A out signs B out")
+    finally:
+        server.shutdown()
+
+    # Either way: a sign-in on B reaches A, a sign-out on A reaches B.
+    at = chrome(b, COMMON + SHARE_COOKIE, {"container": "Money", "name": "sid", "set": "bank-secret-two"})["at"]
+    seen = chrome(a, COMMON + SHARE_COOKIE, {"container": "Bank", "name": "sid", "want": "bank-secret-two"})
+    check(seen["same"], "a newer sign-in on B reaches A")
+    print(f"  a sign-in on B reached A in {seen['at'] - at} ms")
+    chrome(a, COMMON + SHARE_COOKIE, {"container": "Bank", "name": "sid", "remove": True})
+    check(not chrome(b, COMMON + SHARE_COOKIE, {"container": "Money", "name": "sid", "gone": True})["has"], "signing out on A signs out on B")
+    check(not chrome(a, COMMON + SHARE_COOKIE, {"container": "Bank", "name": "sid", "settle": 3000})["has"], "and it doesn't come back")
+    chrome(b, COMMON + SHARE_LOGIN, {"set": "alice-password-two"})
+    check(chrome(a, COMMON + SHARE_LOGIN, {"password": "alice-password-two"}), "a password changed on B changes on A")
+
+    # B's switch off: nothing more comes, and what's there stays.
+    chrome(a, COMMON + SHARE_COOKIE, {"container": "Bank", "name": "kept", "set": "bank-secret-kept"})
+    check(chrome(b, COMMON + SHARE_COOKIE, {"container": "Money", "name": "kept", "want": "bank-secret-kept"})["same"], "a cookie before the switch goes off")
+    check(chrome(b, COMMON + SHARE_ON, {"kinds": ["signIns"], "on": False}) == {"signIns": False}, "B turns sign-ins off, without being asked")
+    chrome(a, COMMON + SHARE_COOKIE, {"container": "Bank", "name": "after", "set": "bank-secret-after"})
+    chrome(a, COMMON + SHARE_COOKIE, {"container": "Bank", "name": "kept", "remove": True})
+    after = chrome(b, COMMON + SHARE_COOKIE, {"container": "Money", "name": "after", "settle": 5000})
+    kept = chrome(b, COMMON + SHARE_COOKIE, {"container": "Money", "name": "kept"})
+    check(not after["has"] and kept["has"], "a Mac with the switch off takes in no sign-in and no sign-out")
+    chrome(b, COMMON + SHARE_COOKIE, {"container": "Money", "name": "from-b", "set": "bank-secret-b", "host": "elsewhere.example"})
+    check(not chrome(a, COMMON + SHARE_COOKIE, {"container": "Bank", "name": "from-b", "settle": 4000})["has"], "and sends none")
+    # Passwords are still on: a removal follows.
+    chrome(a, COMMON + SHARE_LOGIN, {"remove": True})
+    check(chrome(b, COMMON + SHARE_LOGIN, {"gone": True}), "a password removed on A goes from Money")
+
+    # Unlinked: nothing more comes, and nothing goes.
+    chrome(b, COMMON + SHARE_ON, {"kinds": ["signIns"]})
+    check(chrome(b, COMMON + SHARE_COOKIE, {"container": "Money", "name": "after", "want": "bank-secret-after"})["same"], "on again, B catches up (A's sign-in there is the later one)")
+    check(chrome(a, COMMON + SHARE_COOKIE, {"container": "Bank", "name": "from-b", "want": "bank-secret-b"})["same"], "and sends what it signed in to meanwhile")
+    check(chrome(b, COMMON + SHARE_LINK) == 0, "B unlinks Money")
+    chrome(a, COMMON + SHARE_COOKIE, {"container": "Bank", "name": "late", "set": "bank-secret-late"})
+    late = chrome(b, COMMON + SHARE_COOKIE, {"container": "Money", "name": "late", "settle": 5000})
+    check(not late["has"] and chrome(b, COMMON + SHARE_COOKIE, {"container": "Money", "name": "after"})["has"], "an unlinked container keeps what it has and gets nothing more")
+
+
+def sign_ins_only(app):
+    """Only the sign-ins and passwords part, with Bank and Money linked first."""
+    harness.APP = app
+    problems = []
+
+    def check(ok, message):
+        if not ok:
+            problems.append(message)
+
+    with tempfile.TemporaryDirectory(prefix="lsl-", dir="/tmp") as base:
+        base = Path(base)
+        relay, harness.RELAY_URL = start_relay(base)
+        sync_dir = base / "drive"
+        sync_dir.mkdir()
+        a = b = None
+        try:
+            a = start(base / "mac-a", sync_dir)
+            b = start(base / "mac-b", sync_dir)
+            made = chrome(a, COMMON + SHARE_SETUP_A)
+            joined = chrome(b, COMMON + MAC_B_JOIN, {"code": made["code"], "a": made["mac"]})
+            check(joined and joined.get("linked"), f"Money is linked to Bank: {joined}")
+            time.sleep(3)
+            sign_ins(a, b, check, base)
+        finally:
+            for lima in (a, b):
+                if lima is not None and getattr(lima, "process", None) is not None:
+                    try:
+                        lima.quit()
+                    except Exception:
+                        lima.shut_down()
+            relay.terminate()
+    if problems:
+        raise SystemExit("sync live (sign-ins):\n  " + "\n  ".join(problems))
+    print("sync live (sign-ins and passwords): off by default and nothing sent; on, by the unlock card, they reached the linked container only, with their "
+          "attributes; a page behind showed the sign-in and one with typed text waited; signing out, a changed and a removed password followed; "
+          "a private window, a site Lima forgets, other containers and the main Space never shared; off and unlinked stopped it and deleted nothing")
+
+
 def screenshots(folder):
     """Saves the window, light and dark, as `<name>-light.png` and `<name>-dark.png`."""
     import base64
@@ -1064,6 +1399,11 @@ def main(app):
             # ---- Cookbook timers follow between the two Macs.
             recipe_timers(a, b, check)
 
+            # ---- Sign-ins and passwords, then Money linked again for what follows.
+            sign_ins(a, b, check, base)
+            chrome(b, COMMON + B_LINK, {"a": made["mac"]})
+            time.sleep(4)
+
             # ---- B turns sync off in Settings.
             b.send("Marionette:SetContext", {"value": "content"})
             b.send("WebDriver:Navigate", {"url": "about:lima?view=integrations&section=sync"})
@@ -1104,6 +1444,8 @@ def main(app):
 if __name__ == "__main__":
     if "--timers" in sys.argv:
         timers_only(Path(sys.argv[1]))
+    elif "--sign-ins" in sys.argv:
+        sign_ins_only(Path(sys.argv[1]))
     elif "--tabs" in sys.argv:
         shots = next((arg.split("=", 1)[1] for arg in sys.argv if arg.startswith("--shots=")), None)
         tabs_only(Path(sys.argv[1]), Path(shots) if shots else None)

@@ -96,6 +96,8 @@ From a tab in a container, Lima Search, split view, Glance and Mini Lima open pa
 ## Saved passwords
 When you save or use a password in a container, Lima remembers which container (in its own encrypted storage, never the Keychain). A sign-in form then fills only that container's accounts, or ones you've never used in a container, and lists the others after them, so your work account never fills in your personal container by itself.
 
+If you link a container to one on another Mac, **Share saved passwords** in Settings → Sync (off until you turn it on) shares its passwords too. See [Sync](/help/sync#sign-ins-and-saved-passwords).
+
 ## Moving a page with typed text
 If a page you drag into a container has text you've typed, moving it would lose the text (it has to reopen). Lima puts it back and asks: **Open a Copy** opens the page in the container and keeps the original with your text, **Move Anyway** moves it, **Cancel** leaves it.
 

@@ -1,14 +1,15 @@
 /* Settings → Sync: pairing your Macs and what syncs, a switch for each of
- * the three things that can (the Notebook through LimaNotebookSync; the
- * Cookbook and linked containers' live pages through LimaSync and
- * RecordSync.swift; nothing else syncs), what
+ * the things that can (the Notebook through LimaNotebookSync; the Cookbook
+ * and linked containers' live pages through LimaSync and RecordSync.swift;
+ * those containers' sign-ins and saved passwords through LimaSignInSync, off
+ * until you confirm with Touch ID; nothing else syncs), what
  * each container is linked with (changed in the Sync window, LimaSyncMap),
  * tabs in use on your other Macs (LimaTabHandoff), and Turn Off Sync.
  * Through Lima's relay, sealed.
  * Settings → Data → Free Up Space: freeing up space automatically, and Free Up Space Now
  * (LimaAutoCleanup, AutoCleanup.swift). */
 import { bridge, call, el, errorText } from "./lib.js";
-import { kindCoverage, macSummary, SYNC_KINDS, syncStatusText } from "./sync-kinds.sys.mjs";
+import { kindCoverage, kindIsOn, macSummary, PRIVATE_KINDS, SYNC_KINDS, syncStatusText } from "./sync-kinds.sys.mjs";
 import { storageBytesLabel, storageCleanupLines, storageCleanupSummary } from "./auto-cleanup.sys.mjs";
 
 export function syncSettings() {
@@ -22,6 +23,7 @@ export function syncSettings() {
   const turnOff = el("button", { type: "button", class: "ghost sync-turn-off", hidden: true }, "Turn Off Sync…");
   const offRow = el("div", { class: "row sync-off-confirm", hidden: true, role: "alert" });
   const kinds = el("div", { class: "sync-kinds", role: "group", "aria-label": "What syncs" });
+  const shareRow = el("div", { class: "row sync-share-confirm", hidden: true, role: "alert" });
   const containers = el("div", { class: "sync-containers", role: "group", "aria-label": "What your containers are linked with" });
   const macs = el("ul", { class: "list sync-macs", "aria-label": "Your Macs", hidden: true });
   const macsHeading = el("h3", { class: "sync-heading", text: "Your Macs", hidden: true });
@@ -50,7 +52,7 @@ export function syncSettings() {
       const summary = records.paired ? await bridge.browser("syncSummary", {}).catch(() => null) : null;
       const computers = summary?.computers ?? [];
       kinds.replaceChildren(...SYNC_KINDS.map(kind => {
-        const on = kind.id === "notebook" ? !!notebook.enabled : records.kinds?.[kind.id] ?? true;
+        const on = kind.id === "notebook" ? !!notebook.enabled : kindIsOn(records.kinds, kind.id);
         // A Notebook synced before it moved here (from Data & Backup) can still be turned off.
         const input = el("input", { type: "checkbox", checked: on, disabled: !records.paired && !(kind.id === "notebook" && on), "data-kind": kind.id, onchange: () => setKind(kind.id, input) });
         // Which of your other Macs have it on: each Mac chooses for itself.
@@ -89,10 +91,33 @@ export function syncSettings() {
       el("strong", { text: item.name }), el("small", { class: "muted", text: `Container: ${item.text}` })))));
   }
 
+  /** Sharing sign-ins or passwords: what it means first, then Touch ID or
+   * the Mac's password in Lima's unlock card. Off needs neither. */
+  function askToShare(id, input) {
+    const kind = SYNC_KINDS.find(item => item.id === id);
+    input.checked = false;
+    shareRow.hidden = false;
+    const share = el("button", { type: "button", class: "primary sync-confirm-share", onclick: async () => {
+      share.disabled = true;
+      try {
+        await bridge.browser("syncShare", { kind: id, on: true });
+        shareRow.hidden = true;
+        await paint();
+      } catch (error) { status.textContent = errorText(error); } finally { share.disabled = false; }
+    } }, kind.confirm);
+    shareRow.replaceChildren(el("span", { class: "muted", text: kind.ask }), share,
+      el("button", { type: "button", class: "ghost", onclick: () => { shareRow.hidden = true; } }, "Cancel"));
+    share.focus();
+  }
+
   async function setKind(kind, input) {
+    if (PRIVATE_KINDS.includes(kind) && input.checked) return askToShare(kind, input);
+    shareRow.hidden = true;
     try {
       if (kind === "notebook") {
         await bridge.browser("noteHistory", { action: input.checked ? "enable" : "disable", code: "" });
+      } else if (PRIVATE_KINDS.includes(kind)) {
+        await bridge.browser("syncShare", { kind, on: false });
       } else {
         await call("sync.setKind", { kind, on: input.checked });
         // Either way, so your other Macs' lists show what this Mac syncs now.
@@ -148,13 +173,13 @@ export function syncSettings() {
   });
   paint();
   return [
-    el("p", { class: "muted", text: "Through Lima's sync server, sealed on your Mac with a code only your Macs know: the server sees only encrypted data. Three things sync: your Notebook, your Cookbook and the live pages in containers you link. Nothing else does: your settings, learned habits, container setup, sign-ins, site data, passwords and main sidebar stay on each Mac." }),
+    el("p", { class: "muted", text: "Through Lima's sync server, sealed on your Mac with a code only your Macs know: the server sees only encrypted data. Your Notebook, your Cookbook and the live pages in containers you link sync, and those containers' sign-ins and saved passwords if you turn them on. Nothing else does: your settings, learned habits, container setup, site data and main sidebar stay on each Mac." }),
     status, codeRow, pairRow,
     el("div", { class: "row" }, openSync, el("small", { class: "muted", text: "Set up sync step by step, and link a container here to a container on another Mac." })),
     macsHeading, macs,
     el("h3", { class: "sync-heading", text: "What syncs" }),
     el("p", { class: "muted", text: "Each Mac chooses for itself: what you switch off here stops syncing to and from this Mac, and stays as it is on your other Macs." }),
-    kinds,
+    kinds, shareRow,
     el("h3", { class: "sync-heading", text: "Containers" }),
     el("p", { class: "muted", text: "A container stays on this Mac until you link it to a container on another Mac in the Sync window; then its folders and tabs sync, nested and in order. The vault never syncs." }),
     containers,

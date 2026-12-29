@@ -1,9 +1,10 @@
 /* Sync between your Macs, for the Cookbook (whose recipes the runtime
  * gathers and applies itself) and the containers you link in the Sync
- * window; the Notebook has its own path (LimaNotebookSync). That's all that
- * syncs: settings, learned habits, the container setup and sign-ins stay on
- * each Mac, and what an older Lima sends of them is dropped, never applied
- * (RecordSync.retiredKinds).
+ * window, with their sign-ins and saved passwords once you share them
+ * (LimaSignInSync, off until then); the Notebook has its own path
+ * (LimaNotebookSync). That's all that syncs: settings, learned habits and
+ * the container setup stay on each Mac, and what an older Lima sends of them
+ * is dropped, never applied (RecordSync.retiredKinds).
  *
  * Tabs go only container to container. The main Space (its pinned tabs,
  * folders, Shelf and folder rules) stays on each Mac: it never syncs, and
@@ -28,8 +29,8 @@
  *
  * What never syncs: the main Space and Zen's other Spaces, the folders
  * Lima 5's AI workspaces became, the Notebook's own sidebar folder, live
- * folders (they fill themselves), containers you haven't linked, cookies
- * and sign-ins, the vault, private windows.
+ * folders (they fill themselves), containers you haven't linked, sign-ins
+ * and passwords outside a linked container, the vault, private windows.
  *
  * Containers link only container to container, on two Macs (the Sync
  * window, ui/sync-map.sys.mjs).
@@ -41,7 +42,7 @@
  * nothing runs while Lima is closed. Turn Off Sync (turnOff) ends it on this
  * Mac. */
 import { CONTAINER_SYNC_PREF, containerChannel, containersForChannel, containerTabRecords, isFolderItem, syncableURL,
-  normalizeContainerChoice, pathKey, phoneOfChannel, planTree, RECORD_KINDS, kindsOn, RUNTIME_KINDS, segment, segmentLabel, treeItems } from "resource://lima/ui/sync-kinds.sys.mjs";
+  normalizeContainerChoice, pathKey, phoneOfChannel, planTree, PRIVATE_KINDS, RECORD_KINDS, kindsOn, RUNTIME_KINDS, segment, segmentLabel, treeItems } from "resource://lima/ui/sync-kinds.sys.mjs";
 import { retargets } from "resource://lima/ui/phone-tabs.sys.mjs";
 import { buildMap, containerPlan, linkRecord, linksText, macRecord, planConnect, planDisconnect } from "resource://lima/ui/sync-map.sys.mjs";
 
@@ -51,6 +52,7 @@ ChromeUtils.defineESModuleGetters(lazy, {
   LimaBridge: "resource://lima/LimaBridge.sys.mjs",
   LimaBackground: "resource://lima/LimaBackground.sys.mjs",
   LimaPhoneTabs: "resource://lima/LimaPhoneTabs.sys.mjs",
+  LimaSignInSync: "resource://lima/LimaSignInSync.sys.mjs",
   LimaZen: "resource://lima/LimaZenAdapter.sys.mjs",
   PrivateBrowsingUtils: "resource://gre/modules/PrivateBrowsingUtils.sys.mjs",
   clearTimeout: "resource://gre/modules/Timer.sys.mjs",
@@ -472,8 +474,8 @@ export const LimaSync = {
     started = true;
     for (const name of RETIRED_PREFS) if (Services.prefs.prefHasUserValue(name)) Services.prefs.clearUserPref(name);
     // Choices made before links (the same container, another one, the main
-    // Space) are off until you link the container; sign-ins older Lima shared
-    // on a link don't any more.
+    // Space) are off until you link the container; the sign-ins flag older
+    // Lima put on a link goes (sharing is one switch per Mac now).
     const choices = containerChoices(), kept = {};
     for (const [id, choice] of Object.entries(choices)) if (["map", "phone"].includes(normalizeContainerChoice(choice).mode)) kept[id] = normalizeContainerChoice(choice);
     if (JSON.stringify(kept) !== JSON.stringify(choices)) Services.prefs.setStringPref(CONTAINER_SYNC_PREF, JSON.stringify(kept));
@@ -497,11 +499,13 @@ export const LimaSync = {
       }, wait);
     });
     this.watch(win);
+    lazy.LimaSignInSync.start();
   },
 
   watch(win) {
     if (!win?.gBrowser || lazy.PrivateBrowsingUtils.isWindowPrivate(win) || win.limaSyncWatched) return;
     win.limaSyncWatched = true;
+    lazy.LimaSignInSync.watch(win);
     const later = () => this.publishSoon();
     for (const type of ["TabPinned", "TabUnpinned", "TabMove", "TabGroupCreate", "TabGroupRemoved", "TabGrouped", "TabUngrouped", "TabGroupMoved",
       "TabGroupCollapse", "TabGroupExpand", "TabGroupUpdate", "TabClose"]) {
@@ -563,6 +567,10 @@ export const LimaSync = {
     // Send what this Mac adds to the channel (the runtime sends only what differs).
     lastSeen.delete("containerTabs");
     await this.publish(win, ["containerTabs"]);
+    // Its sign-ins and passwords come from the logs: a pull reads them from
+    // the start for a container that wasn't linked before, and lets go of
+    // the records of one that no longer is.
+    if (PRIVATE_KINDS.some(kind => status.kinds?.[kind])) this.syncNow(win).catch(error => log(`shared sign-ins: ${error.message ?? error}`));
   },
 
   async status() {
@@ -686,6 +694,7 @@ export const LimaSync = {
       // The runtime also waits for a publish on its way, and drops what comes back late.
       const status = await call("sync.unpair");
       for (const name of [CONTAINER_SYNC_PREF, ...RETIRED_PREFS]) if (Services.prefs.prefHasUserValue(name)) Services.prefs.clearUserPref(name);
+      lazy.LimaSignInSync.adopt(status);
       lastSeen.clear();
       answered = [];
       return status;
@@ -718,6 +727,10 @@ export const LimaSync = {
       if (!status.kinds?.[kind]) continue;
       // Links change only when you draw them (LimaSync.connect and the rest).
       if (kind === "links") continue;
+      if (PRIVATE_KINDS.includes(kind)) {
+        try { sent += await lazy.LimaSignInSync.publish(kind); } catch (error) { log(`${kind} wait for the next sync: ${error.name}`); }
+        continue;
+      }
       try {
         const items = RUNTIME_KINDS.includes(kind) ? [] : await collect[kind](win, status);
         const seen = JSON.stringify(items);
@@ -759,10 +772,11 @@ export const LimaSync = {
     // Pull, apply and acknowledge as one step: nothing this Mac sends lands
     // between reading the other Macs' records and keeping them.
     await serially(async () => {
-      const { changes, token } = await call("sync.pull");
+      const pulled = await call("sync.pull", await lazy.LimaSignInSync.ask(status));
+      const { changes, token } = pulled;
       const byKind = new Map();
       for (const change of changes) {
-        if (!status.kinds?.[change.k] || RUNTIME_KINDS.includes(change.k)) continue;
+        if (!status.kinds?.[change.k] || RUNTIME_KINDS.includes(change.k) || PRIVATE_KINDS.includes(change.k)) continue;
         if (!byKind.has(change.k)) byKind.set(change.k, []);
         byKind.get(change.k).push(change);
       }
@@ -784,6 +798,8 @@ export const LimaSync = {
             if (!unsent) remember(kind, await collect[kind](win, status));
           } catch (error) { log(`apply ${kind}: ${error.message ?? error}`); }
         }
+        // After the map, so a container unlinked just now takes nothing in.
+        try { applied += await lazy.LimaSignInSync.apply(pulled); } catch (error) { log(`shared sign-ins: ${error.name}`); }
       } finally {
         applying = false;
         appliedAt = Date.now();

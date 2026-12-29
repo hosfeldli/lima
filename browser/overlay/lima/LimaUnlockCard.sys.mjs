@@ -43,7 +43,7 @@ export function ownerProof(answer) {
   return answer?.grant ? { grant: answer.grant } : { deviceOwner: true };
 }
 
-const REASONS = { unlock: "unlock Lima", censor: "unlock Lima", settings: "change Lima's PIN" };
+const REASONS = { unlock: "unlock Lima", censor: "unlock Lima", settings: "change Lima's PIN", sharing: "share with your paired Macs" };
 
 export const LimaUnlockCard = {
   ownerProof,

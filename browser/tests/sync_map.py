@@ -6,8 +6,10 @@ syncing through Lima's relay (services/sync-relay/relay.py, on a free local
 port), one after the other:
 
   1. Mac A opens Sync from ⌘K. It walks through setup: Turn On Sync shows
-     a code and What syncs, which has exactly three switches (Notebook,
-     Cookbook, live pages in linked containers) and no preset: nothing
+     a code and What syncs, which has exactly five switches (Notebook,
+     Cookbook, live pages in linked containers, and, off, sharing sign-ins
+     and saved passwords, which say who gets them and wait for Touch ID)
+     and no preset: nothing
      switches everything on. Turning the Notebook on turns it on.
      The map has this Mac's column (only its containers, Bank and Work: no
      Spaces) and a column waiting for the other Mac, with the code. A's
@@ -108,11 +110,24 @@ if (notebook && !notebook.checked) { notebook.click(); await idle(view); }
 await until(() => q(view, '.sync-kind input[data-kind="notebook"]')?.checked, 15000);
 const kinds = Object.fromEntries(qa(view, ".sync-kind input[data-kind]").map(input => [input.dataset.kind, input.checked]));
 Object.assign(shots, shot(view, "what-syncs"));
+// Sharing sign-ins says who gets them, and Touch ID refused leaves it off.
+const card = answer => IOUtils.writeUTF8(PathUtils.join(Services.env.get("LIMA_DATA_DIR"), "unlock-card-standin"), answer);
+const share = { off: null, words: "", refused: null, on: null };
+const signIns = () => q(view, '.sync-kind input[data-kind="signIns"]');
+const press = async answer => { await card(answer); signIns().click(); await until(() => q(view, ".sync-confirm-share"), 3000);
+  share.words = q(view, ".sync-share-confirm p")?.textContent ?? ""; share.off = !signIns().checked;
+  if (answer === "authenticated") Object.assign(shots, shot(view, "share-sign-ins"));
+  q(view, ".sync-confirm-share").click(); await idle(view); return signIns()?.checked; };
+share.refused = await press("cancelled");
+share.on = await press("authenticated");
+signIns().click(); await idle(view);
+await until(() => signIns() && !signIns().checked, 5000);
+share.offAgain = (await call("sync.status")).kinds.signIns === false;
 const status = await call("sync.status");
 const me = status.mac;
 const column = q(view, `.sync-mac[data-mac="${me}"]`);
 const result = {
-  setup, sheetOpen, presets, kinds, mac: me, code: status.code, shots, runtimeKinds: Object.keys(status.kinds ?? {}).sort(),
+  share, setup, sheetOpen, presets, kinds, mac: me, code: status.code, shots, runtimeKinds: Object.keys(status.kinds ?? {}).sort(),
   columns: qa(view, ".sync-mac").length,
   waitingCode: q(view, ".sync-mac-waiting code")?.textContent ?? "",
   spaces: column.querySelectorAll('.sync-node[data-type="space"], .sync-main').length,
@@ -230,10 +245,13 @@ def main(app):
                 raise RuntimeError(f"Mac A: {a}")
             check(a["setup"] == {"turnOn": True, "join": True}, f"Sync starts with setup: {a['setup']}")
             check(a["sheetOpen"], "after Turn On Sync, What syncs opens")
-            check(a["kinds"] == {"notebook": True, "cookbook": True, "containerTabs": True},
-                  f"What syncs has exactly the Notebook, the Cookbook and linked containers' live pages: {a['kinds']}")
+            check(a["kinds"] == {"notebook": True, "cookbook": True, "containerTabs": True, "signIns": False, "passwords": False},
+                  f"What syncs has exactly the Notebook, the Cookbook and linked containers' live pages, and sign-ins and passwords, off: {a['kinds']}")
+            share = a["share"]
+            check(share["off"] and "Any Mac paired with your sync code" in share["words"], f"Share sign-ins says who gets them first: {share}")
+            check(share["refused"] is False and share["on"] is True and share["offAgain"], f"and is on only once it's you: {share}")
             check(a["presets"] == 0, f"no preset, so nothing switches everything on: {a['presets']}")
-            check(a["runtimeKinds"] == ["containerTabs", "cookbook", "links", "macs"], f"the runtime knows only those kinds and the map's: {a['runtimeKinds']}")
+            check(a["runtimeKinds"] == ["containerTabs", "cookbook", "links", "macs", "passwords", "signIns"], f"the runtime knows only those kinds and the map's: {a['runtimeKinds']}")
             check(a["columns"] == 2 and a["waitingCode"] == a["code"], f"the map waits for the other Mac with the code: {a['columns']} {a['waitingCode']!r}")
             check(a["spaces"] == 0, "no Spaces on the map")
             check(sorted(a["containers"]) == ["Bank", "Work"], f"this Mac's containers: {a['containers']}")
@@ -280,7 +298,7 @@ def main(app):
             relay.terminate()
     if problems:
         raise SystemExit("sync map:\n  " + "\n  ".join(problems))
-    print("sync map: setup, What syncs with its three switches and no preset, both Macs on one map with only containers, container links drawn from the panel and by "
+    print("sync map: setup, What syncs with its switches (sharing sign-ins only by the unlock card) and no preset, both Macs on one map with only containers, container links drawn from the panel and by "
           "dragging, cut and redrawn, and a linked container's folder synced through the relay")
 
 

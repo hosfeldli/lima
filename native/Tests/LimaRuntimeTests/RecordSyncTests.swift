@@ -17,7 +17,8 @@ private func mac(_ root: URL, _ name: String, folder: URL) throws -> Mac {
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
     let store = try EncryptedStore(directory: dir.appendingPathComponent("store"), keyProvider: FileKeyProvider(url: dir.appendingPathComponent("key")))
     let pairing = NotebookSync(store: store, folder: folder, journal: dir.appendingPathComponent("journal"), relay: TestRelays.relay(for: folder))
-    return Mac(store: store, pairing: pairing, sync: RecordSync(store: store, pairing: pairing, journal: dir.appendingPathComponent("journal")))
+    return Mac(store: store, pairing: pairing, sync: RecordSync(store: store, pairing: pairing, journal: dir.appendingPathComponent("journal"),
+        openPrivate: { try EncryptedStore(directory: dir.appendingPathComponent("private"), keyProvider: FileKeyProvider(url: dir.appendingPathComponent("private-key"))) }))
 }
 
 private func sandbox() throws -> (root: URL, folder: URL) {
@@ -173,11 +174,11 @@ private func exchange(_ mac: Mac) async throws -> [SyncItem] {
     #expect(try await lone.sync.status()["paired"] == .bool(true))
     // Pairing doesn't turn the Notebook's own sync on.
     #expect(try await lone.pairing.settings().enabled == false)
-    await #expect(throws: BridgeError.self) { try await lone.sync.setKind("passwords", on: true) }
+    await #expect(throws: BridgeError.self) { try await lone.sync.setKind("history", on: true) }
 }
 
-@Test func onlyTheCookbookAndLinkedContainersHaveSwitchesAndNothingSwitchesOnEverything() async throws {
-    #expect(RecordSync.kinds == ["cookbook", "containerTabs", "macs", "links"])
+@Test func onlyTheseKindsHaveSwitchesAndNothingSwitchesOnEverything() async throws {
+    #expect(RecordSync.kinds == ["cookbook", "containerTabs", "signIns", "passwords", "macs", "links"])
     let (root, folder) = try sandbox()
     defer { try? FileManager.default.removeItem(at: root) }
     let lone = try mac(root, "lone", folder: folder)
@@ -187,7 +188,8 @@ private func exchange(_ mac: Mac) async throws -> [SyncItem] {
         await #expect(throws: BridgeError.self, "\(kind) isn't sent") { try await lone.sync.publish(kind: kind, items: [("x", .string("y"), false)]) }
     }
     let kinds = try #require(try await lone.sync.status()["kinds"]?.objectValue)
-    #expect(Set(kinds.keys) == ["cookbook", "containerTabs", "macs", "links"])
+    #expect(Set(kinds.keys) == ["cookbook", "containerTabs", "signIns", "passwords", "macs", "links"])
+    #expect(kinds["signIns"] == .bool(false) && kinds["passwords"] == .bool(false), "sharing sign-ins and passwords is off until you turn it on")
 }
 
 @Test func theSyncMapsKindsAreAlwaysOnAndNamedForThisMac() async throws {
@@ -212,7 +214,17 @@ private func exchange(_ mac: Mac) async throws -> [SyncItem] {
         #expect(await call(runtime, method, origin: .mcp).error != nil, "\(method) refuses connected apps")
     }
     #expect(await call(runtime, "sync.status").result?["paired"] == .bool(false))
-    #expect(await call(runtime, "sync.records", ["kind": .string("cookies")]).error != nil, "sign-ins aren't listed: they never sync")
+    for kind in ["cookies", "signIns", "passwords"] {
+        #expect(await call(runtime, "sync.records", ["kind": .string(kind)]).error != nil, "sign-ins and passwords aren't listed")
+    }
+    // Sharing them takes the unlock card: the browser's word isn't enough.
+    for kind in ["signIns", "passwords"] {
+        #expect(await call(runtime, "sync.setKind", ["kind": .string(kind), "on": .bool(true)]).error != nil)
+        #expect(await call(runtime, "sync.setKind", ["kind": .string(kind), "on": .bool(true), "grant": .string(runtime.ownerChecks.grant(.settings))]).error != nil,
+                "a confirmation for something else doesn't count")
+        #expect(await call(runtime, "sync.setKind", ["kind": .string(kind), "on": .bool(true), "grant": .string(runtime.ownerChecks.grant(.sharing))]).result?["kinds"]?[kind] == .bool(true))
+        #expect(await call(runtime, "sync.setKind", ["kind": .string(kind), "on": .bool(false)]).result?["kinds"]?[kind] == .bool(false), "off never asks")
+    }
 }
 
 @Test func aMacThatJoinsLaterGetsEverythingFromTheFirstLog() async throws {
@@ -364,6 +376,135 @@ final class Heard: @unchecked Sendable {
         guard event == "sync.remote", let what = data["what"]?.stringValue else { return }
         lock.withLock { list.append(data["catchUp"]?.boolValue == true ? "\(what) (catching up)" : what) }
     }
+}
+
+// MARK: Sign-ins and passwords (PrivateRecords.swift)
+
+private func cookie(_ value: String, expiry: Double = 4_000_000_000_000) -> JSONValue {
+    .object(["host": .string(".bank.example"), "name": .string("sid"), "value": .string(value), "expiry": .number(expiry)])
+}
+private let sid = "c:work\u{3}.bank.example\u{1}/\u{1}sid"
+
+@discardableResult
+private func take(_ mac: Mac, linked: [String] = ["c:work"], hold: Set<String> = []) async throws -> (changes: [SyncItem], fresh: [String], had: Set<String>) {
+    let answer = try await mac.sync.pull(linked: linked, hold: hold)
+    try await mac.sync.acknowledge(answer.token)
+    return (answer.changes.filter { RecordSync.privateKinds.contains($0.k) }, answer.fresh, answer.had)
+}
+
+/// Every private record in this Mac's own log on the relay, opened with the code.
+private func inLog(of mac: Mac) async throws -> [SyncItem] {
+    let code = try #require(try await mac.pairing.pairedCode())
+    let credentials = try RelayCredentials(code: code), key = try RecordSync.key(code)
+    let mine = credentials.handle(try await mac.pairing.deviceID())
+    let streams = try await mac.pairing.relay.readAll(credentials, channel: "records", cursors: [:]).filter { $0.device == mine }
+    return try streams.flatMap { NotebookSync.unframe($0.frames).records }
+        .map { try JSONDecoder().decode(SyncItem.self, from: try NotebookSync.open($0, key)) }.filter { RecordSync.privateKinds.contains($0.k) }
+}
+
+@Test func signInsStayHereUntilBothMacsShareThem() async throws {
+    let (root, a, b) = try await paired()
+    defer { try? FileManager.default.removeItem(at: root) }
+    #expect(try await a.sync.publishPrivate(kind: "signIns", items: [(sid, cookie("one"), nil)]) == 0, "off: nothing is sent")
+    #expect(try await inLog(of: a).isEmpty)
+    await #expect(throws: BridgeError.self, "never through the ordinary way") { try await a.sync.publish(kind: "signIns", items: [(sid, cookie("one"), false)]) }
+
+    try await a.sync.setKind("signIns", on: true)
+    #expect(try await a.sync.publishPrivate(kind: "signIns", items: [(sid, cookie("one"), nil)]) == 1)
+    #expect(try await a.sync.publishPrivate(kind: "signIns", items: [(sid, cookie("one"), nil)]) == 0, "the same again isn't sent")
+    #expect(try await take(b).changes.isEmpty, "B's switch is off: B takes nothing in")
+    #expect(try await b.sync.privateTable().isEmpty)
+
+    // Turned on later, B still gets what A sent before.
+    try await b.sync.setKind("signIns", on: true)
+    #expect(try await take(b, linked: ["c:home"]).changes.isEmpty, "only for containers linked here")
+    let got = try await take(b)
+    #expect(got.changes.map(\.v) == [cookie("one")] && got.fresh == ["signIns\u{1F}c:work"] && got.had.isEmpty)
+    #expect(try await take(b).fresh.isEmpty, "taken in once")
+
+    // The relay and the store's file name nothing.
+    let relayed = TestRelays.memory(for: a.sync.folder).everything
+    #expect(relayed.range(of: Data("bank.example".utf8)) == nil)
+    let rows = try await b.sync.privateStore().info(collection: RecordSync.collection).map(\.id)
+    #expect(rows.count == 1 && !rows[0].contains("bank") && !rows[0].contains("signIns"))
+    #expect(try await b.sync.table().values.allSatisfy { !RecordSync.privateKinds.contains($0.k) }, "never in the store Lima backs up")
+}
+
+@Test func aSignOutTravelsAndAnOlderChangeDoesntUndoIt() async throws {
+    let (root, a, b) = try await paired()
+    defer { try? FileManager.default.removeItem(at: root) }
+    for mac in [a, b] { try await mac.sync.setKind("signIns", on: true) }
+    let start = Date().timeIntervalSince1970 * 1000 - 60_000
+    try await a.sync.publishPrivate(kind: "signIns", items: [(sid, cookie("one"), start)])
+    try await take(b)
+    // Missing from what's sent isn't a sign-out; only `gone` is.
+    #expect(try await b.sync.publishPrivate(kind: "signIns", items: []) == 0)
+    #expect(try await b.sync.publishPrivate(kind: "signIns", items: [], gone: [(sid, start + 10_000), ("c:work\u{3}unknown", nil)]) == 1)
+    // A changed it before B signed out, and sends that later.
+    try await a.sync.publishPrivate(kind: "signIns", items: [(sid, cookie("two"), start + 5_000)])
+    let atA = try await take(a)
+    #expect(atA.changes.count == 1 && atA.changes[0].v == nil && atA.had.count == 1, "A signs out: it had shared this one")
+    #expect(try await take(b).changes.isEmpty)
+}
+
+@Test func turningSharingOffOrUnlinkingClearsThisMacsCopyFromTheServer() async throws {
+    let (root, a, b) = try await paired()
+    defer { try? FileManager.default.removeItem(at: root) }
+    for mac in [a, b] { for kind in ["signIns", "passwords"] { try await mac.sync.setKind(kind, on: true) } }
+    try await a.sync.publish(kind: "macs", items: [("mac-a", named("Studio"), false)])
+    try await a.sync.publishPrivate(kind: "signIns", items: [(sid, cookie("one"), nil)])
+    try await a.sync.publishPrivate(kind: "passwords", items: [("c:work\u{3}login", .object(["password": .string("pw")]), nil)])
+    try await take(b)
+
+    try await a.sync.setKind("signIns", on: false)
+    #expect(try await inLog(of: a).map(\.k) == ["passwords"], "A's log on the relay no longer holds its sign-ins")
+    let later = try await take(b)
+    #expect(later.changes.isEmpty, "and nothing is removed on B")
+    #expect(try await b.sync.privateTable().count == 2)
+
+    // Unlinking the container does the same for its passwords.
+    try await take(a, linked: [])
+    #expect(try await inLog(of: a).isEmpty)
+    #expect(try await take(b).changes.isEmpty)
+    // B turns sync off: nothing is left in its store.
+    try await b.sync.unpair()
+    #expect(try await b.sync.privateStore().info(collection: RecordSync.collection).isEmpty)
+    #expect(try await b.sync.isOn("signIns") == false, "and sharing is off when sync comes back")
+}
+
+@Test func aSwitchTurnedOffWhileTheServerIsAwayClearsItOnceItsBack() async throws {
+    let (root, a, _) = try await paired()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let relay = TestRelays.memory(for: root.appendingPathComponent("CloudDocs").appendingPathComponent("Lima Notebook Sync"))
+    try await a.sync.setKind("signIns", on: true)
+    try await a.sync.publish(kind: "macs", items: [("mac-a", named("Studio"), false)])
+    relay.offline = true
+    // A change made while the relay is away waits here…
+    await #expect(throws: (any Error).self) { try await a.sync.publishPrivate(kind: "signIns", items: [(sid, cookie("one"), nil)]) }
+    relay.offline = false
+    // …and goes at the next sync.
+    try await take(a)
+    #expect(try await inLog(of: a).map(\.v) == [cookie("one")])
+    relay.offline = true
+    try await a.sync.setKind("signIns", on: false)
+    relay.offline = false
+    #expect(try await inLog(of: a).count == 1)
+    try await take(a)
+    #expect(try await inLog(of: a).isEmpty)
+}
+
+@Test func passwordsHeldWhileLockedComeLaterWithTheirRemovals() async throws {
+    let (root, a, b) = try await paired()
+    defer { try? FileManager.default.removeItem(at: root) }
+    for mac in [a, b] { try await mac.sync.setKind("passwords", on: true) }
+    let one = "c:work\u{3}one", two = "c:work\u{3}two", pw = JSONValue.object(["password": .string("pw")])
+    try await a.sync.publishPrivate(kind: "passwords", items: [(one, pw, nil)])
+    try await take(b)
+    try await a.sync.publishPrivate(kind: "passwords", items: [(two, pw, nil)], gone: [(one, nil)])
+    #expect(try await take(b, hold: ["passwords"]).changes.isEmpty, "B's Primary Password is locked")
+    let unlocked = try await take(b)
+    #expect(unlocked.changes.map(\.i) == [one, two] && unlocked.changes[0].v == nil)
+    #expect(unlocked.had == ["passwords\u{1F}\(one)"])
 }
 
 // MARK: Lima for iPhone's tabs (phone/LimaPhone/Sync/PhoneTabs.swift)

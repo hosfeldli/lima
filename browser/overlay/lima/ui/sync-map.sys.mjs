@@ -8,7 +8,7 @@
  * the name). A container's name and colour ride on its Mac's record, which
  * is all a link needs; the container setup itself never syncs. A link from
  * an older Lima that let the two share sign-ins links them, and that's all:
- * sign-ins never sync.
+ * sharing sign-ins or passwords is each Mac's own switch (sign-in-sync.sys.mjs).
  *
  * Only container to container, on two different Macs: that's the one kind
  * of link, so the map stays simple and nothing outside a container you
