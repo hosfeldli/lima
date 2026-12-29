@@ -41,10 +41,13 @@ final class NoteTextController {
 /// The note editor's text: Lima's note format as you type it, with headings,
 /// lists, checklists, quotes, code and emphasis styled in place. The text is the
 /// note's Markdown exactly, so what's stored is what you wrote. Tapping a
-/// checklist item's box ticks it; Return continues a list.
+/// checklist item's box ticks it; Return continues a list. Marks (#, **, a link's
+/// address) show only on the lines you're on.
 struct MarkdownTextView: UIViewRepresentable {
     @Binding var text: String
     var focusOnAppear = false
+    /// Where to start: the cursor, on screen.
+    var place: Int?
     var controller: NoteTextController?
 
     func makeCoordinator() -> Coordinator { Coordinator(text: $text) }
@@ -83,8 +86,21 @@ struct MarkdownTextView: UIViewRepresentable {
         view.boxTap = tap
         view.addGestureRecognizer(tap)
 
-        if focusOnAppear {
-            DispatchQueue.main.async { view.becomeFirstResponder() }
+        if focusOnAppear || place != nil {
+            let place = place.map { min(max($0, 0), (text as NSString).length) }, focus = focusOnAppear
+            DispatchQueue.main.async { [weak view] in
+                guard let view else { return }
+                if let place { view.selectedRange = NSRange(location: place, length: 0) }
+                if focus { view.becomeFirstResponder() }
+                guard let place, place > 0 else { return }
+                view.layoutIfNeeded()
+                view.scrollRangeToVisible(view.selectedRange)
+                // Again above the keyboard, once it's up.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak view] in
+                    guard let view, view.selectedRange.location == place else { return }
+                    view.scrollRangeToVisible(view.selectedRange)
+                }
+            }
         }
         return view
     }
@@ -98,6 +114,7 @@ struct MarkdownTextView: UIViewRepresentable {
             view.text = text
             MarkdownStyle.apply(to: view)
             view.selectedRange = NSRange(location: min(cursor, (text as NSString).length), length: 0)
+            context.coordinator.showMarks(view)
             context.coordinator.updatePlaceholder()
         }
     }
@@ -126,8 +143,20 @@ struct MarkdownTextView: UIViewRepresentable {
 
         func textViewDidChangeSelection(_ view: UITextView) {
             // The next letter looks as the ones around it do: a title's is a title's.
-            if view.markedTextRange == nil { MarkdownStyle.setTyping(view) }
+            if view.markedTextRange == nil {
+                MarkdownStyle.setTyping(view)
+                showMarks(view)
+            }
             updateUndo()
+        }
+
+        func textViewDidBeginEditing(_ view: UITextView) { showMarks(view) }
+        func textViewDidEndEditing(_ view: UITextView) { showMarks(view) }
+
+        /// The marks on the lines you're on; without the keyboard, on none.
+        func showMarks(_ view: UITextView) {
+            guard let layout = view.layoutManager as? NoteLayoutManager else { return }
+            layout.reveal(view.isFirstResponder ? (view.textStorage.string as NSString).lineRange(for: view.selectedRange) : nil)
         }
 
         func textView(_ view: UITextView, shouldChangeTextIn range: NSRange, replacementText replacement: String) -> Bool {
@@ -390,7 +419,66 @@ final class NoteTextView: UITextView {
 
 /// Draws a box where a checklist item's "- [ ]" is. The characters stay in the text,
 /// clear, so what's stored, copied and synced is the note's Markdown as before.
+///
+/// It also leaves the marks (MarkdownStyle.mark) undrawn, taking no room, except on
+/// the lines you're on (`revealed`). That's only how the text is laid out: neither
+/// the text nor its attributes change, so typing, corrections, undo and copying
+/// see every character, and moving the cursor lays out two lines again at most.
 final class NoteLayoutManager: NSLayoutManager {
+    /// The lines whose marks show; nil for none.
+    private(set) var revealed: NSRange?
+
+    func reveal(_ lines: NSRange?) {
+        guard lines != revealed else { return }
+        let changed = [revealed, lines].compactMap(\.self)
+        revealed = lines
+        guard let storage = textStorage else { return }
+        for lines in changed {
+            let range = NSIntersectionRange(lines, NSRange(location: 0, length: storage.length))
+            var marked = false
+            storage.enumerateAttribute(MarkdownStyle.mark, in: range) { value, _, stop in
+                if value != nil { marked = true; stop.pointee = true }
+            }
+            guard marked else { continue }
+            invalidateGlyphs(forCharacterRange: range, changeInLength: 0, actualCharacterRange: nil)
+            invalidateLayout(forCharacterRange: range, actualCharacterRange: nil)
+            invalidateDisplay(forCharacterRange: range)
+        }
+    }
+
+    /// An edit keeps its line's marks showing until the cursor says where it is.
+    override func processEditing(for storage: NSTextStorage, edited: NSTextStorage.EditActions, range: NSRange,
+                                 changeInLength delta: Int, invalidatedRange: NSRange) {
+        if edited.contains(.editedCharacters), let lines = revealed {
+            let line = (storage.string as NSString).lineRange(for: range)
+            let start = min(lines.location, line.location)
+            let end = min(max(NSMaxRange(lines) + max(delta, 0), NSMaxRange(line)), storage.length)
+            revealed = NSRange(location: min(start, end), length: max(end - start, 0))
+        }
+        super.processEditing(for: storage, edited: edited, range: range, changeInLength: delta, invalidatedRange: invalidatedRange)
+    }
+
+    override func setGlyphs(_ glyphs: UnsafePointer<CGGlyph>, properties: UnsafePointer<NSLayoutManager.GlyphProperty>,
+                            characterIndexes: UnsafePointer<Int>, font: UIFont, forGlyphRange range: NSRange) {
+        guard range.length > 0, let storage = textStorage else {
+            return super.setGlyphs(glyphs, properties: properties, characterIndexes: characterIndexes, font: font, forGlyphRange: range)
+        }
+        let first = characterIndexes[0], last = min(characterIndexes[range.length - 1], storage.length - 1)
+        var hidden = IndexSet()
+        if first <= last {
+            storage.enumerateAttribute(MarkdownStyle.mark, in: NSRange(location: first, length: last - first + 1)) { value, marks, _ in
+                guard value != nil, let marks = Range(marks) else { return }
+                hidden.insert(integersIn: marks)
+            }
+            if let revealed = revealed.flatMap(Range.init) { hidden.remove(integersIn: revealed) }
+        }
+        guard !hidden.isEmpty else {
+            return super.setGlyphs(glyphs, properties: properties, characterIndexes: characterIndexes, font: font, forGlyphRange: range)
+        }
+        let shown = (0..<range.length).map { hidden.contains(characterIndexes[$0]) ? .null : properties[$0] }
+        super.setGlyphs(glyphs, properties: shown, characterIndexes: characterIndexes, font: font, forGlyphRange: range)
+    }
+
     override func drawGlyphs(forGlyphRange glyphs: NSRange, at origin: CGPoint) {
         super.drawGlyphs(forGlyphRange: glyphs, at: origin)
         guard let storage = textStorage, let container = textContainers.first else { return }
@@ -417,6 +505,8 @@ final class NoteLayoutManager: NSLayoutManager {
 enum MarkdownStyle {
     /// A checklist item's marker: true when it's ticked.
     nonisolated static let box = NSAttributedString.Key("LimaChecklistBox")
+    /// A mark that shows only while you're on its line (NoteLayoutManager).
+    nonisolated static let mark = NSAttributedString.Key("LimaMark")
     static var body: UIFont { UIFont.preferredFont(forTextStyle: .body) }
     /// A note's first line is its title (Note.title(from:)), so it looks like one.
     static var titleFont: UIFont { font(.title2, .traitBold) }
@@ -436,13 +526,16 @@ enum MarkdownStyle {
     private static let rules: [(NSRegularExpression, (NSTextCheckingResult, NSMutableAttributedString) -> Void)] = {
         func re(_ pattern: String) -> NSRegularExpression { try! NSRegularExpression(pattern: pattern, options: [.anchorsMatchLines]) }
         let dim: [NSAttributedString.Key: Any] = [.foregroundColor: UIColor.tertiaryLabel]
+        // Dimmed while you're on their line, and gone while you aren't.
+        let hides = dim.merging([mark: true]) { $1 }
         return [
             // Headings: bigger the fewer the #s.
             (re(#"^(#{1,6}) +(.*)$"#), { match, text in
                 let level = match.range(at: 1).length
                 let style: UIFont.TextStyle = level == 1 ? .title1 : level == 2 ? .title2 : level == 3 ? .title3 : .headline
                 text.addAttribute(.font, value: font(style, .traitBold), range: match.range)
-                text.addAttributes(dim, range: match.range(at: 1))
+                let words = match.range(at: 2)
+                text.addAttributes(words.length > 0 ? hides : dim, range: NSRange(location: match.range.location, length: words.location - match.range.location))
             }),
             // List markers.
             (re(#"^\s*([-*+]|\d+\.) "#), { match, text in text.addAttributes([.foregroundColor: UIColor.secondaryLabel], range: match.range(at: 1)) }),
@@ -462,30 +555,43 @@ enum MarkdownStyle {
             // Bold, italic, strikethrough, code, links.
             (re(#"(\*\*|__)(?=\S)(.+?)(?<=\S)\1"#), { match, text in
                 text.addAttribute(.font, value: font(.body, .traitBold), range: match.range(at: 2))
-                markers(match, text, dim)
+                markers(match, text, dim, hides)
             }),
             (re(#"(?<![*\w])([*_])(?=\S)([^*_\n]+?)(?<=\S)\1(?![*\w])"#), { match, text in
                 text.addAttribute(.font, value: font(.body, .traitItalic), range: match.range(at: 2))
-                markers(match, text, dim)
+                markers(match, text, dim, hides)
+            }),
+            (re(#"(\*\*\*)(?=\S)([^*\n]+?)(?<=\S)\*\*\*"#), { match, text in
+                text.addAttribute(.font, value: font(.body, [.traitBold, .traitItalic]), range: match.range(at: 2))
+                markers(match, text, dim, hides)
             }),
             (re(#"(~~)(?=\S)(.+?)(?<=\S)~~"#), { match, text in
                 text.addAttribute(.strikethroughStyle, value: NSUnderlineStyle.single.rawValue, range: match.range(at: 2))
-                markers(match, text, dim)
+                markers(match, text, dim, hides)
             }),
             (re(#"(`)([^`\n]+)`"#), { match, text in
                 text.addAttributes([.font: mono, .backgroundColor: UIColor.tertiarySystemFill], range: match.range(at: 2))
-                markers(match, text, dim)
+                // What looks like a mark in code is code.
+                text.removeAttribute(mark, range: match.range(at: 2))
+                markers(match, text, dim, hides)
             }),
-            (re(#"\[([^\]\n]+)\]\(([^)\s]+)\)"#), { match, text in
+            // A link, or a picture by its name.
+            (re(#"!?\[([^\]\n]+)\]\(([^)\s]+)\)"#), { match, text in
+                let words = match.range(at: 1), end = NSMaxRange(words)
+                text.addAttribute(mark, value: true, range: NSRange(location: match.range.location, length: words.location - match.range.location))
+                text.addAttribute(mark, value: true, range: NSRange(location: end, length: NSMaxRange(match.range) - end))
                 text.addAttributes([.foregroundColor: UIColor(Theme.accent), .underlineStyle: NSUnderlineStyle.single.rawValue], range: match.range(at: 1))
                 text.addAttributes(dim, range: match.range(at: 2))
             }),
         ]
     }()
 
-    /// The opening and closing marks of an inline span, dimmed.
-    private static func markers(_ match: NSTextCheckingResult, _ text: NSMutableAttributedString, _ dim: [NSAttributedString.Key: Any]) {
+    /// The opening and closing marks of an inline span, dimmed. An underscore stays:
+    /// Lima's format reads only stars as emphasis, so it's one of the words.
+    private static func markers(_ match: NSTextCheckingResult, _ text: NSMutableAttributedString, _ dim: [NSAttributedString.Key: Any],
+                                _ hides: [NSAttributedString.Key: Any]) {
         let whole = match.range, inner = match.range(at: 2)
+        let dim = (text.string as NSString).character(at: whole.location) == 0x5F ? dim : hides
         text.addAttributes(dim, range: NSRange(location: whole.location, length: inner.location - whole.location))
         text.addAttributes(dim, range: NSRange(location: NSMaxRange(inner), length: NSMaxRange(whole) - NSMaxRange(inner)))
     }
@@ -551,7 +657,7 @@ enum MarkdownStyle {
         setTyping(view)
     }
 
-    private static let keys: [NSAttributedString.Key] = [.font, .foregroundColor, .backgroundColor, .paragraphStyle, .strikethroughStyle, .underlineStyle, .kern, box]
+    private static let keys: [NSAttributedString.Key] = [.font, .foregroundColor, .backgroundColor, .paragraphStyle, .strikethroughStyle, .underlineStyle, .kern, box, mark]
 
     private static func copy(_ styled: NSAttributedString, to storage: NSTextStorage, in range: NSRange) {
         var changes: [(NSRange, [NSAttributedString.Key: Any])] = []

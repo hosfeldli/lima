@@ -134,7 +134,8 @@ private final class ReadyHandler: NSObject, WKScriptMessageHandler {
 /// and Lima's shared modules under `shared/`, all from the app bundle. It also
 /// serves `cookbook.html`, the Mac's Cookbook page as the phone shows it
 /// (Cookbook/RecipePage.swift): the Mac's cookbook.js and stylesheets from
-/// `shared/`, then the phone's own layer, phone-cookbook.css.
+/// `shared/`, then the phone's own layer, phone-cookbook.css; and `note.html`, a
+/// note as it looks, the same way (Notebook/NoteReader.swift).
 final class ModuleScheme: NSObject, WKURLSchemeHandler {
     nonisolated static let page = """
     <!doctype html><meta charset="utf-8"><title>Lima modules</title>
@@ -165,6 +166,29 @@ final class ModuleScheme: NSObject, WKURLSchemeHandler {
     </html>
     """
 
+    /// A note as it looks (Notebook/NoteReader.swift): the Mac's stylesheets for notes,
+    /// the phone's layer last, and phone-note-page.js. Nothing loads from the network.
+    nonisolated static let notePage = """
+    <!doctype html>
+    <html lang="en" data-lima-page>
+    <head>
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+      <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src lima-module:; style-src lima-module: 'unsafe-inline'; img-src lima-module: data: blob:; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+      <meta name="color-scheme" content="light dark">
+      <title>Note</title>
+      <link rel="stylesheet" href="shared/theme.css">
+      <link rel="stylesheet" href="shared/prism.css">
+      <link rel="stylesheet" href="shared/note-blocks.css">
+      <link rel="stylesheet" href="phone-note.css">
+      <script type="module" src="phone-note-page.js"></script>
+    </head>
+    <body>
+      <main id="note" class="page-body pm-note"></main>
+    </body>
+    </html>
+    """
+
     func webView(_ webView: WKWebView, start task: any WKURLSchemeTask) {
         guard let url = task.request.url, let (data, type) = Self.resource(for: url.path) else {
             task.didFailWithError(URLError(.fileDoesNotExist))
@@ -180,12 +204,13 @@ final class ModuleScheme: NSObject, WKURLSchemeHandler {
 
     func webView(_ webView: WKWebView, stop task: any WKURLSchemeTask) {}
 
-    /// The file for a path, and its type. Only the two pages, the phone's glue
+    /// The file for a path, and its type. Only the three pages, the phone's glue
     /// modules and stylesheet, and the LimaShared folder are served.
     nonisolated static func resource(for path: String) -> (Data, String)? {
         let parts = path.split(separator: "/").map(String.init)
         guard !parts.isEmpty, !parts.contains(where: { $0 == ".." || $0.hasPrefix(".") }) else { return nil }
         if parts == ["host.html"] { return (Data(page.utf8), "text/html; charset=utf-8") }
+        if parts == ["note.html"] { return (Data(notePage.utf8), "text/html; charset=utf-8") }
         if parts == ["cookbook.html"] { return (Data(cookbookPage.utf8), "text/html; charset=utf-8") }
         let file: URL?
         if parts.first == "shared" {
@@ -197,6 +222,7 @@ final class ModuleScheme: NSObject, WKURLSchemeHandler {
             file = nil
         }
         guard let file, let data = try? Data(contentsOf: file) else { return nil }
-        return (data, file.pathExtension == "css" ? "text/css; charset=utf-8" : "text/javascript; charset=utf-8")
+        let types = ["css": "text/css; charset=utf-8", "svg": "image/svg+xml"]
+        return (data, types[file.pathExtension] ?? "text/javascript; charset=utf-8")
     }
 }

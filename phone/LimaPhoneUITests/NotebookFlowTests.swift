@@ -6,6 +6,8 @@ import XCTest
 final class NotebookFlowTests: XCTestCase {
     @MainActor
     func testWriteANoteLockItOpenItWithFaceIDAndFindItInSearch() throws {
+        // Its own title: a Simulator keeps the notes of earlier runs.
+        let title = "Dinner party \(Int.random(in: 1000...9999))"
         let app = XCUIApplication.fresh()
         app.launch()
         app.tabBars.buttons["Notebook"].tap()
@@ -13,7 +15,7 @@ final class NotebookFlowTests: XCTestCase {
 
         let editor = app.textViews.firstMatch
         XCTAssertTrue(editor.waitForExistence(timeout: 5))
-        editor.typeText("# Dinner party\n\nBring the **chocolate chip cookies**.\n- [ ] Buy butter\n")
+        editor.typeText("# \(title)\n\nBring the **chocolate chip cookies**.\n- [ ] Buy butter\n")
         sleep(1)
         shot(app, "n1-editor")
 
@@ -22,7 +24,9 @@ final class NotebookFlowTests: XCTestCase {
         XCTAssertTrue(app.buttons["Open with Face ID"].waitForExistence(timeout: 5))
         shot(app, "n2-locked")
         app.buttons["Open with Face ID"].tap()
-        XCTAssertTrue(editor.waitForExistence(timeout: 20), "The locked note didn't open")
+        // Opened, it's the note as it looks.
+        let reading = app.webViews["note-view"].staticTexts.containing(NSPredicate(format: "label CONTAINS 'Bring the chocolate chip cookies.'")).firstMatch
+        XCTAssertTrue(reading.waitForExistence(timeout: 20), "The locked note didn't open")
         sleep(1)
         shot(app, "n3-opened")
 
@@ -33,12 +37,14 @@ final class NotebookFlowTests: XCTestCase {
         // Locked notes sit behind one row; one Face ID opens them all.
         let lockedRow = app.buttons["locked-notes"]
         XCTAssertTrue(lockedRow.waitForExistence(timeout: 5), "No locked notes row")
-        XCTAssertFalse(app.staticTexts["Dinner party"].exists, "a locked note's title shows only once opened")
+        XCTAssertFalse(app.staticTexts[title].exists, "a locked note's title shows only once opened")
         lockedRow.tap()
-        XCTAssertTrue(app.staticTexts["Dinner party"].firstMatch.waitForExistence(timeout: 20), "The locked notes didn't open")
+        XCTAssertTrue(app.staticTexts[title].firstMatch.waitForExistence(timeout: 20), "The locked notes didn't open")
         shot(app, "n5-locked-open")
-        app.staticTexts["Dinner party"].firstMatch.tap()
-        XCTAssertTrue(editor.waitForExistence(timeout: 5), "An open locked note asked again")
+        app.staticTexts[title].firstMatch.tap()
+        XCTAssertTrue(reading.waitForExistence(timeout: 5), "An open locked note asked again")
+        app.buttons["note-mode"].tap()
+        XCTAssertTrue(editor.waitForExistence(timeout: 5), "Edit didn't open the editor")
         XCTAssertTrue((editor.value as? String ?? "").contains("chocolate chip cookies"))
         app.navigationBars.buttons.element(boundBy: 0).tap()
         sleep(1)

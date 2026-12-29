@@ -7,6 +7,9 @@ The Mac's Cookbook page comes too: cookbook.js (the page itself, with lib.js,
 recipe-view.js and everything they import) and its stylesheets. The phone shows
 that page, unchanged, in a web view (Cookbook/RecipePage.swift), and answers its
 `window.lima` calls itself (Engine/JS/phone-bridge.js, Cookbook/RecipePageBridge.swift).
+
+So does what draws a note there (rich-content.js, note-live.js, note-extras.js):
+the phone's formatted note is phone-note-page.js over them (Notebook/NoteReader.swift).
 """
 import json, pathlib, re, shutil, sys
 
@@ -28,9 +31,14 @@ ROOTS = [
 # The Mac's own about:lima pages the phone shows. Their imports come along too.
 PAGES = [
     "cookbook.js",             # the Cookbook page: a recipe, and Cook along
+    "note-live.js",            # a note as it looks: math, live embeds
+    "note-extras.js",          # and its code's colours
+    "table-data.sys.mjs",      # and its tables' column types
 ]
-# The pages' stylesheets, as app.html loads them for the Cookbook.
-STYLES = ["theme.css", "cookbook.css"]
+# The pages' stylesheets, as app.html loads them for the Cookbook and for notes.
+STYLES = ["theme.css", "cookbook.css", "prism.css", "note-blocks.css"]
+# Pictures the pages draw: the world map a note's map block stands on.
+MARKS = ["marks/offline-map.svg"]
 # Made at build time from the Mac's sources, as the Mac's repack makes them
 # (browser/scripts/bundle_ui.py), rather than copied.
 GENERATED = {"icons.js"}
@@ -67,11 +75,11 @@ def main(src: str, dest: str) -> None:
         (dest_dir / "icons.js").write_text(icons_module(json.loads((src_dir / "icons.json").read_text())))
     for name in STYLES:
         shutil.copy2(src_dir / name, dest_dir / name)
-    for name in VENDOR:
+    for name in VENDOR + MARKS:
         (dest_dir / name).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(src_dir / name, dest_dir / name)
-    print(f"shared_js: copied {len(seen)} modules, {len(STYLES)} stylesheets and {len(VENDOR)} vendored script: "
-          f"{', '.join(sorted(seen) + STYLES + VENDOR)}")
+    print(f"shared_js: copied {len(seen)} modules, {len(STYLES)} stylesheets, {len(VENDOR)} vendored script and {len(MARKS)} picture: "
+          f"{', '.join(sorted(seen) + STYLES + VENDOR + MARKS)}")
 
 
 if __name__ == "__main__":

@@ -8,6 +8,9 @@ struct NotebookView: View {
     @State private var query = ""
     @State private var locked = LockedNotes.shared
     @State private var lockMessage: String?
+    #if DEBUG
+    private static var seeded = false
+    #endif
 
     var body: some View {
         let all = filtered
@@ -45,12 +48,24 @@ struct NotebookView: View {
             .navigationTitle("Notebook")
             .navigationDestination(for: NoteRoute.self) { route in
                 NoteEditorView(id: route.id, isNew: route.isNew)
+                    .environment(\.openNote) { path.append(NoteRoute(id: $0)) }
             }
             // `lima://note/<id>` (the Recent Notes widget): that note, on top of the list.
             .onChange(of: router.note, initial: true) { _, id in
                 guard let id else { return }
                 router.note = nil
                 if store.note(id) != nil { path = [NoteRoute(id: id)] }
+            }
+            // The page a note opens on, ready before you tap one.
+            .task {
+                #if DEBUG
+                // For the UI tests: notes to start with, one after another.
+                if !Self.seeded, let notes = ProcessInfo.processInfo.environment["LIMA_NOTES"] {
+                    Self.seeded = true
+                    for note in notes.split(separator: "\u{1E}") { _ = try? store.create(markdown: String(note)) }
+                }
+                #endif
+                if !store.list.isEmpty { NoteReader.prepare() }
             }
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {

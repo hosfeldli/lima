@@ -175,8 +175,9 @@ final class SiriFlowTests: XCTestCase {
         XCTAssertEqual(read, "\(words)\nAnd a second line")
         try await lima.intents["OpenNoteIntent"].makeIntent(target: note).run()
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: 15))
-        let shown = app.textViews.containing(NSPredicate(format: "value CONTAINS %@", words)).firstMatch
-        XCTAssertTrue(shown.waitForExistence(timeout: 15) || app.staticTexts[words].exists, app.debugDescription)
+        // It opens as it looks, its first line its title.
+        let shown = app.webViews["note-view"].staticTexts.containing(NSPredicate(format: "label CONTAINS %@", words)).firstMatch
+        XCTAssertTrue(shown.waitForExistence(timeout: 15), app.debugDescription)
         shot(app, "2-note")
 
         let recipes = try await lima.entities["RecipeEntity"].entities(identifiers: [id])
