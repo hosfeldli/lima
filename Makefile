@@ -104,6 +104,7 @@ ui-test: browser
 	python3 browser/tests/location_access.py build/Lima.app
 	python3 browser/tests/forget_on_close.py build/Lima.app
 	python3 browser/tests/containers.py build/Lima.app
+	python3 browser/tests/container_home.py build/Lima.app
 	python3 browser/tests/container_tabs.py build/Lima.app
 	python3 browser/tests/containers_rules.py build/Lima.app
 	python3 browser/tests/vault_container.py build/Lima.app

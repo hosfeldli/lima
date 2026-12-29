@@ -98,6 +98,10 @@ const GROUP_NOTE = "lima-container-group";
 const settled = new WeakSet();
 /** Where a tab was before a drag or move: { folderId, pinned, nextId, at }. */
 const before = new WeakMap();
+/** When each tab opened here: one being put back (Undo, Reopen, sync, a
+ * restart) is given RESTORE_MS to be placed before it counts as astray. */
+const born = new WeakMap();
+const RESTORE_MS = 1500;
 
 export const LimaContainers = {
   /** The container a folder is (or sits inside), or 0. */
@@ -233,6 +237,11 @@ export const LimaContainers = {
     return !!tab?.hasAttribute?.(TEMPORARY_ATTR) && !!tab.pinned && !!folderOfTab(tab)?.closest?.("zen-folder[lima-container]");
   },
 
+  /** Whether container `id` shows an iPhone's pages (LimaPhoneTabs). */
+  followsPhone(id) {
+    try { return JSON.parse(Services.prefs.getStringPref("lima.sync.containers", "{}"))?.[id]?.mode === "phone"; } catch { return false; }
+  },
+
   /** Marks a tab as temporary (or kept), on the tab and in its session
    * state, so the mark comes back after a restart, Undo or Reopen. */
   markTemporary(tab, on) {
@@ -250,12 +259,18 @@ export const LimaContainers = {
    * tabs. Zen's folders hold pinned tabs, so it's pinned there, as Zen does
    * with its own "tabs opened from a folder stay in it" setting; the mark
    * is what makes it temporary. A tab in a call is never moved. */
-  toTemporary(win, tab, folder) {
+  toTemporary(win, tab, folder, { kept = this.followsPhone(this.containerOfFolder(folder)) } = {}) {
     if (!tab?.isConnected || tab.closing || !folder?.isZenFolder || callProtection(tab)) return false;
-    this.markTemporary(tab, true);
+    // An iPhone's container has no temporary tabs: each is one of the phone's pages.
+    // A kept one's saved mark isn't touched: a tab being restored gets its own.
+    if (!kept || tab.hasAttribute(TEMPORARY_ATTR)) this.markTemporary(tab, !kept);
     try {
       if (!tab.pinned) win.gBrowser.pinTab(tab);
+      const already = folderOfTab(tab) === folder;
       folder.addTabs([tab]);
+      // One that was kept here goes below the Tabs header with the others.
+      const last = already && !kept ? this.rows(folder).at(-1)?.id : null;
+      if (last && last !== tab && tab.parentNode === last.parentNode) win.gBrowser.moveTabAfter(tab, last);
     } catch (error) {
       log(`temporary: ${error}`);
       this.markTemporary(tab, false);
@@ -307,6 +322,77 @@ export const LimaContainers = {
       if (tab.selected) folder.collapsed = false;
       else if (folder.collapsed) lazy.LimaSignal.flash(folder);
     }).catch(error => log(`search: ${error}`));
+  },
+
+  // MARK: A container's tabs live in the container
+
+  /** Whether a tab of a container is anywhere but in that container's
+   * folder: never allowed. Essentials, a Glance, a split view (until it's
+   * undone) and Mini Lima, which has no containers, are places of their own. */
+  astray(win, tab) {
+    const id = contextOf(tab);
+    if (!id || win.limaMini || !tab.isConnected || tab.closing || tab.hasAttribute("zen-empty-tab") || tab.hasAttribute("zen-glance-tab")
+      || tab.hasAttribute("zen-essential") || tab.group?.hasAttribute?.("split-view-group")) return false;
+    const home = this.homeOf(folderOfTab(tab));
+    return !home || this.containerOfFolder(home) !== id;
+  },
+
+  /** Puts every tab that's astray back in its container, however it got
+   * out: a link or search with nothing to say where it came from, a tab
+   * reopened, dragged out or unpinned, or one from before Lima did this. */
+  bringHome(win) {
+    if (win.closed || !win.gBrowser || !win.limaContainersReady) return;
+    if (win.gBrowser.tabContainer.hasAttribute("movingtab")) { this.bringHomeSoon(win, 200); return; }
+    const now = Date.now(), dragged = new Set();
+    let later = 0;
+    for (const tab of [...win.gBrowser.tabs]) {
+      if (!this.astray(win, tab)) continue;
+      const opened = born.get(tab) ?? 0, elsewhere = !!this.homeOf(folderOfTab(tab));
+      const from = before.get(tab), justDragged = !!from?.dragged && now - from.at < 5000;
+      // Still being placed; or dropped in another container, which reopens it there.
+      const wait = Math.max(tab.hasAttribute("pending") && opened ? opened + RESTORE_MS - now : 0, elsewhere && justDragged ? from.at + 5000 - now : 0);
+      if (wait > 0) { later = Math.max(later, wait); continue; }
+      const id = contextOf(tab), folder = this.folderFor(win, id);
+      if (!folder) continue;
+      // Nothing about a tab changes during its call: it goes back after.
+      if (callProtection(tab)) { later = Math.max(later, 3000); continue; }
+      const was = justDragged && from.folderId ? win.document.getElementById(from.folderId) : null;
+      const back = !!was && this.containerOfFolder(was) === id;
+      // One you kept is still kept: it's pinned, or was when you took hold of it.
+      const kept = this.followsPhone(id) || (!tab.hasAttribute(TEMPORARY_ATTR) && (tab.pinned || (back && from.pinned)));
+      if (!this.toTemporary(win, tab, back ? was : folder, { kept })) continue;
+      const next = back && from.nextId && win.document.getElementById(from.nextId);
+      if (next && folderOfTab(next) === was) { try { win.gBrowser.moveTabBefore(tab, next); } catch {} }
+      if (was) dragged.add(folder);
+      if (tab.selected) folder.collapsed = false;
+      else if (folder.collapsed) lazy.LimaSignal.flash(folder);
+    }
+    // Dragged out: the row lights where it went back to. No message.
+    for (const folder of dragged) lazy.LimaSignal.flash(folder);
+    if (later) this.bringHomeSoon(win, later + 20);
+  },
+
+  /** Soon (once the code that moved the tab is done), and `ms` later for
+   * tabs still being placed: one timer for each. */
+  bringHomeSoon(win, ms = 0) {
+    const slot = ms > 100 ? "limaHomeLater" : "limaHomeSoon";
+    const due = Math.max(Date.now() + ms, win[slot]?.due ?? 0);
+    if (win[slot]) {
+      if (slot === "limaHomeSoon") return;
+      win.clearTimeout(win[slot].timer);
+    }
+    win[slot] = { due, timer: win.setTimeout(() => {
+      win[slot] = null;
+      try { this.bringHome(win); } catch (error) { log(`home: ${error}`); }
+    }, due - Date.now()) };
+  },
+
+  /** A tab another device closed that stays open here (it's in front, in a
+   * call, or you opened it): one of the container's temporary tabs now, so
+   * it's no longer sent. */
+  leaveOpen(win, tab) {
+    const folder = this.homeOf(folderOfTab(tab));
+    return !!folder && this.toTemporary(win, tab, folder, { kept: false });
   },
 
   /** Keep: a temporary tab becomes one of the container's kept tabs, just
@@ -447,11 +533,18 @@ export const LimaContainers = {
     if (win.limaContainersReady) win.setTimeout(() => this.checkTemporary(win), 0);
   },
 
+  /** Whether a mark no longer holds. One on a tab that's on its way back
+   * in (bringHome) still does. */
+  lapsed(win, tab) {
+    return !this.isTemporary(tab) && !(this.astray(win, tab) && this.folderFor(win, contextOf(tab)));
+  },
+
   /** Marks that no longer hold (a tab dragged out of its container, or
    * unpinned) go, and the labels follow. */
   checkTemporary(win) {
     for (const tab of win.gBrowser.tabContainer.querySelectorAll(`.tabbrowser-tab[${TEMPORARY_ATTR}]`)) {
-      if (!this.isTemporary(tab)) this.markTemporary(tab, false);
+      // One on its way back in (bringHome) keeps its mark.
+      if (this.lapsed(win, tab)) this.markTemporary(tab, false);
     }
     this.layout(win);
   },
@@ -942,11 +1035,12 @@ export const LimaContainers = {
         for (const tab of win.gBrowser.tabs) this.restoreMark(win, tab);
         this.regroup(win);
         this.checkTemporary(win);
+        this.bringHome(win);
       }, 1000);
     }).catch(error => log(error));
 
     // Where tabs were before a drag, for Undo.
-    const remember = tab => before.set(tab, { folderId: folderOfTab(tab)?.id ?? null, pinned: tab.pinned,
+    const remember = tab => before.set(tab, { folderId: folderOfTab(tab)?.id ?? null, pinned: tab.pinned, dragged: true,
       nextId: tab.nextElementSibling?.localName === "tab" ? tab.nextElementSibling.id : null, at: Date.now() });
     tabs.addEventListener("dragstart", event => {
       const tab = event.target?.closest?.(".tabbrowser-tab");
@@ -984,9 +1078,24 @@ export const LimaContainers = {
       queued.set(key, entry);
     });
     tabs.addEventListener("TabOpen", event => {
-      this.paintTab(event.target);
-      this.adopt(win, event.target);
+      const tab = event.target;
+      this.paintTab(tab);
+      this.adopt(win, tab);
+      if (!contextOf(tab)) return;
+      born.set(tab, Date.now());
+      // Before it's ever drawn outside: once the code that opened it is done.
+      Promise.resolve().then(() => this.bringHome(win)).catch(error => log(`home: ${error}`));
+      // And whatever placed it since.
+      this.bringHomeSoon(win, RESTORE_MS);
     });
+    // Out of its folder some other way: dragged, unpinned, ungrouped, moved.
+    for (const type of ["TabUngrouped", "TabUnpinned", "TabMove", "TabGrouped", "TabGroupRemoved"]) {
+      tabs.addEventListener(type, event => {
+        const tab = event.detail?.localName === "tab" ? event.detail : event.target;
+        if (tab?.localName !== "tab" || contextOf(tab)) this.bringHomeSoon(win);
+      });
+    }
+    tabs.addEventListener("dragend", () => this.bringHomeSoon(win));
     tabs.addEventListener("TabGroupCreate", () => win.setTimeout(() => this.paintAll(win), 0));
     tabs.addEventListener("SSTabRestoring", event => {
       this.paintTab(event.target);
@@ -1000,7 +1109,7 @@ export const LimaContainers = {
     for (const type of ["TabUngrouped", "TabUnpinned"]) {
       tabs.addEventListener(type, event => {
         const tab = type === "TabUngrouped" ? event.detail : event.target;
-        if (tab?.hasAttribute?.(TEMPORARY_ATTR)) win.setTimeout(() => { if (!this.isTemporary(tab)) this.markTemporary(tab, false); this.layoutSoon(win); }, 0);
+        if (tab?.hasAttribute?.(TEMPORARY_ATTR)) win.setTimeout(() => { if (this.lapsed(win, tab)) this.markTemporary(tab, false); this.layoutSoon(win); }, 0);
       });
     }
     tabs.addEventListener("TabClose", event => { if (event.target.hasAttribute(TEMPORARY_ATTR)) this.layoutSoon(win); });

@@ -40,9 +40,9 @@
 /* Containers (LimaContainers): a folder whose tabs keep their own cookies
    and sign-ins. The folder and the tabs in it read as one bounded group: a
    rounded panel in a wash of its colour with a hairline edge in it, the
-   folder row tinted (as every coloured folder is) and the container mark at
-   the row's end. A container tab outside its folder (a link opened into the
-   temporary tabs) carries a straight 2 px strip in the colour instead. */
+   folder row tinted (as every coloured folder is) and a box for its icon. Its
+   tabs are never outside it (LimaContainers bringHome) but for an Essential,
+   a split view or Mini Lima, where a 2 px strip in the colour marks them. */
 :root[lima-window] #navigator-toolbox zen-folder[lima-container][lima-color] {
   border-radius: calc(var(--lima-radius-row) + 2px);
   background-color: color-mix(in srgb, var(--lima-folder-color) 5%, transparent);
@@ -62,34 +62,32 @@
 :root[lima-folder-strips] #navigator-toolbox zen-folder[lima-container] .tabbrowser-tab[lima-container-color] > .tab-stack > .tab-background { background-image: none; }
 /* One mark per tab: Lima's strip in place of Firefox's container line. */
 #navigator-toolbox .tabbrowser-tab[lima-container-color] .tab-context-line { display: none !important; }
-#navigator-toolbox zen-folder[lima-container] > .tab-group-label-container::after {
-  content: "";
-  flex: none;
-  /* Over the folders' arrow, which this row has no room for. */
+/* In place of the folder icon, a sealed box: open, its lid comes off and a
+   spark rises out of it. An icon you chose for the container stays. */
+:root #navigator-toolbox zen-folder[lima-container]:not([lima-folder-icon]) > .tab-group-label-container > .tab-group-folder-icon::after {
   width: 18px;
   height: 22px;
-  margin-inline: auto 6px;
-  border: 0;
-  transform: none !important;
-  background-color: var(--lima-folder-color);
-  /* A sealed box. Open, its lid comes off and a spark rises out of it. */
+  margin: -3px -1px;
+  background-color: var(--lima-folder-color, currentColor);
+  opacity: 1;
+  scale: none;
   mask-image: url("resource://lima-ui/icons/container-lid.svg"), url("resource://lima-ui/icons/container-spark.svg"), url("resource://lima-ui/icons/container-box.svg");
   mask-repeat: no-repeat;
   mask-size: 16px 16px, 0 0, 16px 16px;
-  mask-position: 50% 5px, 50% 15px, 50% 5px;
+  mask-position: 50% 3px, 50% 13px, 50% 3px;
   transition: mask-position var(--lima-duration-spring) var(--lima-ease-spring), mask-size var(--lima-duration-spring) var(--lima-ease-spring);
 }
 /* Pointed at, the lid lifts a crack. */
-#navigator-toolbox zen-folder[lima-container] > .tab-group-label-container:hover::after { mask-position: 50% 3.5px, 50% 15px, 50% 5px; }
-#navigator-toolbox zen-folder[lima-container]:not([collapsed]) > .tab-group-label-container::after {
+:root #navigator-toolbox zen-folder[lima-container]:not([lima-folder-icon]) > .tab-group-label-container:hover > .tab-group-folder-icon::after { mask-position: 50% 1.5px, 50% 13px, 50% 3px; }
+/* Open, or with a tab held over it. */
+:root #navigator-toolbox zen-folder[lima-container]:not([lima-folder-icon]):is(:not([collapsed]), [lima-drag-hover]) > .tab-group-label-container > .tab-group-folder-icon::after {
   mask-size: 16px 16px, 14px 14px, 16px 16px;
   mask-position: 50% -3px, 50% 3px, 50% 6px;
 }
-#navigator-toolbox zen-folder[lima-container]:not([collapsed]) > .tab-group-label-container:hover::after { mask-position: 50% -1.5px, 50% 4px, 50% 6px; }
+:root #navigator-toolbox zen-folder[lima-container]:not([lima-folder-icon]):not([collapsed]) > .tab-group-label-container:hover > .tab-group-folder-icon::after { mask-position: 50% -1.5px, 50% 4px, 50% 6px; }
 @media (prefers-reduced-motion: reduce) {
-  #navigator-toolbox zen-folder[lima-container] > .tab-group-label-container::after { transition: none; }
+  :root #navigator-toolbox zen-folder[lima-container]:not([lima-folder-icon]) > .tab-group-label-container > .tab-group-folder-icon::after { transition: none !important; }
 }
-:root:not([zen-sidebar-expanded="true"]) #navigator-toolbox zen-folder[lima-container] > .tab-group-label-container::after { display: none; }
 .lima-container-item[lima-container-color] > .menu-icon { stroke: var(--lima-folder-color); }
 
 /* A container's temporary tabs (LimaContainers): pages opened from it, at
@@ -115,7 +113,7 @@
 :root:not([zen-sidebar-expanded="true"]) #navigator-toolbox :is(.lima-container-tabs, .lima-container-newtab) { display: none; }
 #navigator-toolbox #tabbrowser-tabs .tabbrowser-tab[lima-container-temp][pinned] .tab-reset-button,
 #navigator-toolbox #tabbrowser-tabs .tabbrowser-tab[lima-container-temp][pinned] .tab-reset-pin-button,
-#navigator-toolbox #tabbrowser-tabs .tabbrowser-tab[lima-container-temp][pinned] .zen-tab-sublabel { display: none !important; }
+#navigator-toolbox #tabbrowser-tabs .tabbrowser-tab[lima-container-temp][pinned]:not([zen-show-sublabel]) .zen-tab-sublabel { display: none !important; }
 :root[zen-sidebar-expanded="true"] #navigator-toolbox #tabbrowser-tabs .tabbrowser-tab[lima-container-temp][pinned] .tab-close-button { display: block !important; }
 
 /* The guide takes the colour; when it shows is the same for every folder (lima.css). */

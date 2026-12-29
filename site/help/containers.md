@@ -8,14 +8,14 @@ A container is a folder whose tabs keep to themselves. Sites in it get their own
 1. Click **＋** at the bottom of the sidebar and choose **New Container**. You can also right-click an empty part of the sidebar, or type **New Container** in Lima Search.
 2. Type a name. That's all a container needs.
 
-It sits among your folders with a thin strip in its colour and a small box mark after its name. Each new container takes a colour the others aren't using.
+It sits among your folders, with a small box in its colour where a folder has its icon. The box opens when you open the container and closes when you close it. **Change Icon…** gives it an icon of your own. Each new container takes a colour the others aren't using.
 
 ## Put pages in it
 - **New Tab in Container:** right-click the container and choose **New Tab in Container**, then type an address or search.
 - **Drag a tab in**, or right-click a tab and choose **Move to Folder**. A page can't change containers while it's open, so Lima reopens it in the container at the same address and says so, with **Undo** to put the original back where it was. You'll be signed in to the site with the container's account, not the one you had before.
 - **Open in Container:** right-click a link and choose **Open Link in Container**, or right-click a tab and choose **Open in Container**. The page opens again in the container you pick, and the original stays.
 
-Links you open from a container tab, sign-in windows and pop-ups, and the pages a site sends you on to all stay in the same container, so signing in with Google, Microsoft or Apple works as usual. An open container reads as one group in the sidebar: its folder and tabs sit together in a rounded panel washed in the container's colour, with a fine edge in it and the container mark on the folder's row. A container tab that's elsewhere in the sidebar (one you dragged out of the folder, say) carries a thin strip in the colour instead. Containers come in eight colours: right-click the folder and choose **Container Color**.
+Links you open from a container tab, sign-in windows and pop-ups, and the pages a site sends you on to all stay in the same container, so signing in with Google, Microsoft or Apple works as usual. An open container reads as one group in the sidebar: its folder and tabs sit together in a rounded panel washed in the container's colour, with a fine edge in it. Containers come in eight colours: right-click the folder and choose **Container Color**.
 
 ## Temporary tabs in a container
 Pages you open from a tab in a container stay in the container's group, below the tabs it keeps, under their own **Tabs** header. That's true however you open them: clicking a link that opens a new tab, ⌘-click, middle-click, **Open Link in New Tab**, a page opening a new tab itself, or a Glance you expand into a full tab. Pages Lima opens in a container go there too: **New Tab in Container**, **Open Link in Container**, and a site you told Lima always opens in a container. So does a search: search from a tab in a container and the page opens in that container's temporary tabs.
@@ -27,7 +27,7 @@ They're temporary tabs, like the ones under **Tabs**, so the container doesn't g
 - **⌘W** and middle-click close one (the container's own tabs stay, as any folder's do).
 - The container's own **Clear All** closes only its temporary tabs, and its broom tidies only them. The window's **Clear All** leaves containers alone; the window's broom still closes duplicates in them. **Undo** brings them back where they were, and nothing moves them out of the container.
 - To keep one, right-click it and choose **Keep in Work**, or drag it above the tabs the container keeps.
-- Dragging one out of the container's folder makes it an ordinary tab (still in the container, with the colour strip).
+- A container's tabs are only ever in the container. Drag one out, or into another folder, and it goes back. To open its page outside, right-click it and choose **Open in Container**, then **No Container**.
 - In a closed container, a page you open in the background goes in without opening the folder, and the folder's row lights up once to show where it went.
 - If a site has a rule for a different container, the rule wins and the page opens among that container's temporary tabs.
 - Sync never sends them: a linked container on your other Macs gets only the tabs it keeps.

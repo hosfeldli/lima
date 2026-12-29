@@ -65,6 +65,7 @@ const [origin, done] = [arguments[0], arguments[arguments.length - 1]];
   const folder = LimaContainers.create(window, { label: "Alice", rename: false }), id = LimaContainers.containerOfFolder(folder);
   const kept = await load(origin + "/kept", id);
   folder.addTabs([kept]);
+  LimaContainers.keep(window, kept);
   await wait(400);
   const row = () => folder.groupContainer.querySelector(":scope > .lima-container-newtab");
   out.empty = { header: !!bar(), newTab: shown(row()) };

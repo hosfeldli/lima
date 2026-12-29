@@ -22,10 +22,28 @@ Teal, pink, yellow; grey is folder-only). `LimaContainers.paintAll` sets
 `lima-container` and `lima-color` on the folder and `lima-container-color` on
 each tab. `sidebar-layouts.css` draws the folder and its tabs as one bounded
 group (a rounded panel with a 5% wash and a 26% inset edge, the row tinted
-like any coloured folder, the container mark at its end); a container tab
-outside its folder (one you dragged out) keeps a 2 px strip instead. Subfolders inside a container
+like any coloured folder). In place of the folder icon is a box
+(`container-lid`, `container-spark` and `container-box` masks) whose lid lifts
+as the folder opens; an icon you chose stays. A container tab in a split view,
+Mini Lima or the Essentials has a 2 px strip in the colour. Subfolders inside a container
 inherit its colour. `containers.css` reads `--lima-container` from the same
 palette for the account chip, the learned chip and the toolbar tint.
+
+## A container's tab is never outside it
+
+`bringHome` is the one place that holds this, however a tab got out: opened
+with no opener (a command, an app, a link from an ordinary tab), dragged,
+unpinned, ungrouped, put in an ordinary folder, reopened, restored, or left out
+by Lima 6.5. `astray` says which tabs are: they run in a container with a
+folder in this window and aren't in it. Not Essentials, a Glance, split views
+(until undone) or Mini Lima. It runs a microtask after `TabOpen`, so a new tab
+is never drawn outside, then after `TabUngrouped`, `TabUnpinned`, `TabMove`,
+`TabGrouped`, `TabGroupRemoved` and `dragend`, and once at startup. An
+unloaded tab just opened gets 1.5 s to be placed by what opened it, one dropped
+on another container 5 s to be reopened there, and one in a call waits for the
+call to end. A kept tab (pinned, no mark) comes back kept, and one you dragged
+to where it was; any other is temporary. No message: the folder's row flashes.
+Checked by `browser/tests/container_home.py`.
 
 ## Temporary tabs
 
@@ -51,9 +69,8 @@ what makes them temporary. Nothing about the container's kept tabs changes.
   Glance; expanded to a full tab (`LimaZen.onGlanceExpanded`, which wraps
   Zen's `fullyOpenGlance`; not when it becomes a split) it joins.
   `openURL` (a site rule's route, Open Link in Container) and `newTab` (New
-  Tab in Container, ⌃1–⌃5) put their tab there too. Not: links from tabs
-  outside a container, or from a container tab dragged out of its folder
-  (they open as in Zen), private windows, tabs in a call, split views,
+  Tab in Container, ⌃1–⌃5) put their tab there too, and `bringHome` any
+  other tab that runs in the container. Not: private windows, tabs in a call, split views,
   Essentials. A tab you drag in or move with Move to Folder is kept, as
   before.
 - **Routing wins.** A site rule for another container cancels the load and
@@ -68,8 +85,8 @@ what makes them temporary. Nothing about the container's kept tabs changes.
   (`LimaZen.setPinnedPage`, Zen's "Replace Pinned URL with Current").
   Dragging a temporary tab above a kept one keeps it where you put it, and
   a kept tab dropped among the temporary ones goes back above them
-  (`afterMove`), so the section stays in one piece. Dragged out of the
-  folder (or unpinned), a tab loses the mark.
+  (`afterMove`), so the section stays in one piece. Dragged out, it comes
+  back as it was; a kept tab you unpin becomes temporary.
 - **A closed folder** stays closed: a tab opened behind the page goes in
   hidden and the folder's row flashes once (`LimaSignal.flash`); one you
   switch to shows as Zen shows a closed folder's current tab.

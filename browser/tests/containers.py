@@ -205,7 +205,7 @@ const [origin, done] = [arguments[0], arguments[arguments.length - 1]];
   await wait(300);
   out.made = { a, b, names: [a, b].map(id => ContextualIdentityService.getPublicIdentityFromId(id)?.name),
     marked: [alice, bob].map(folder => folder.getAttribute("lima-container") && folder.getAttribute("lima-color")),
-    mark: getComputedStyle(alice.querySelector(".tab-group-label-container"), "::after").maskImage,
+    mark: getComputedStyle(alice.querySelector(".tab-group-label-container > .tab-group-folder-icon"), "::after").maskImage,
     listed: LimaContainers.list(window).map(item => item.name) };
   // Renaming the folder (Zen's name field) renames the container; Container
   // Color recolours both.
@@ -237,13 +237,14 @@ const [origin, done] = [arguments[0], arguments[arguments.length - 1]];
   for (const [folder, id] of [[alice, a], [bob, b]]) {
     const tab = await load(origin + "/whoami", id);
     folder.addTabs([tab]);
+    LimaContainers.keep(window, tab);
   }
   await wait(500);
   out.inFolders = [alice, bob].map(folder => [...folder.tabs].filter(tab => !tab.hasAttribute("zen-empty-tab"))
     .map(tab => ({ ctx: ctx(tab), label: tab.label, color: tab.getAttribute("lima-container-color") })));
   // One bounded group: the open folder is a tinted panel with an edge in its
   // colour, its tabs carry no strip of their own, and a container tab
-  // outside the folder keeps the strip.
+  // opened from elsewhere joins them.
   alice.collapsed = false;
   const inside = [...alice.tabs].find(tab => !tab.hasAttribute("zen-empty-tab"));
   const away = await load(origin + "/whoami?away", a, { select: false });
@@ -251,7 +252,7 @@ const [origin, done] = [arguments[0], arguments[arguments.length - 1]];
   const panel = getComputedStyle(alice);
   const strip = tab => getComputedStyle(tab.querySelector(".tab-background")).backgroundImage;
   out.bounded = { tinted: panel.backgroundColor !== "rgba(0, 0, 0, 0)", edge: panel.boxShadow.includes("inset"),
-    insideStrip: inside ? strip(inside) : "missing", awayStrip: away.group ? "grouped" : strip(away) };
+    insideStrip: inside ? strip(inside) : "missing", away: alice.contains(away) };
   gBrowser.removeTab(away);
 
   return out;
@@ -478,7 +479,7 @@ const [origin, where, done] = [arguments[0], arguments[1], arguments[arguments.l
   }
   const id = where === "container" ? container.id : 0;
   const page = await load(origin + "/links?" + where, id);
-  if (where === "container") container.folder.addTabs([page]);
+  if (where === "container") { container.folder.addTabs([page]); LimaContainers.keep(window, page); }
   await wait(400);
   gBrowser.selectedTab = page;
   window.limaLinkPage = page;
@@ -540,6 +541,7 @@ const [origin, folderId, done] = [arguments[0], arguments[1], arguments[argument
   const folder = document.getElementById(folderId), id = LimaContainers.containerOfFolder(folder), out = { id };
   const inside = await load(origin + "/links?searchfrom", id);
   folder.addTabs([inside]);
+  LimaContainers.keep(window, inside);
   const outside = await load(origin + "/links?outside", id);
   const plain = await load(origin + "/links?plain", 0);
   // One of Lima's own pages, kept in the container's folder.
@@ -720,6 +722,7 @@ const [origin, done] = [arguments[0], arguments[arguments.length - 1]];
   for (const path of ["/page?t=Inbox", "/page?t=Team%20calendar"]) {
     const tab = await load(origin + path, alice.id);
     alice.folder.addTabs([tab]);
+    LimaContainers.keep(window, tab);
     kept.push(tab);
   }
   await wait(1200);
@@ -829,8 +832,8 @@ def main(app, shots=None):
             check(made, problems, all(made["marked"]) and "container" in (made["mark"] or ""), "container folders should carry a colour and the mark")
             check(made, problems, sorted(made["listed"]) == ["Alice", "Bob"], "both containers should be listed")
             bounded = first.get("bounded") or {}
-            check(bounded, problems, bounded.get("tinted") and bounded.get("edge") and bounded.get("insideStrip") == "none"
-                  and "gradient" in (bounded.get("awayStrip") or ""), "a container folder and its tabs should read as one bounded group")
+            check(bounded, problems, bounded.get("tinted") and bounded.get("edge") and (bounded.get("insideStrip") == "none" or bounded.get("insideStrip", "").count("/ 0)") == 2)
+                  and bounded.get("away"), "a container folder and its tabs should read as one bounded group")
             check(first, problems, first["renamed"] == "Alice at Work", "renaming the folder should rename its container")
             check(first, problems, first["recolored"] == ["green", "green"], "Container Color should recolour the folder and the container")
             alice, again, bob, plain = first["alice"], first["aliceAgain"], first["bob"], first["plain"]
@@ -957,7 +960,7 @@ def main(app, shots=None):
                       and all(tab["ctx"] == made[key] and tab["color"] for tab in item["tabs"]),
                       f"{name}'s tabs should be restored in {name}'s container")
             check(after, problems, sorted(after["signedIn"]) == ["who:alice", "who:bob"], "restored container tabs should still be signed in")
-            restored = [tab["url"].split("?")[-1] for tab in names.get("Alice", {}).get("tabs", []) if tab.get("temporary")]
+            restored = [urlparse(tab["url"]).query for tab in names.get("Alice", {}).get("tabs", []) if tab.get("temporary")]
             check(after, problems, temporary_before_restart and all(query in restored for query in temporary_before_restart),
                   f"Alice's temporary tabs should still be temporary after a restart ({temporary_before_restart})")
             check(after, problems, after["cleared"][0] >= 1 and after["cleared"][1] == 0 and after["bobProbe"] and not after["bobProbe"]["cookie"]
