@@ -78,8 +78,15 @@ struct SettingsAndDefaultBrowserTests {
         let browser = Browser(defaults: freshDefaults())
         var shown: [String] = []
         router.showYouTube = { shown.append($0.absoluteString) }
+        // Until you turn it on, a YouTube link opens at its own address like any other.
+        let direct = URL(string: "https://www.youtube.com/watch?v=aqz-KE-bpKQ")!
+        #expect(!AppSettings().youTubeLinksInYouTube)
+        #expect(router.openWeb(direct, in: browser) && shown.isEmpty)
+        #expect(router.page == .search && browser.selected.url == direct)
+
+        router.update { $0.youTubeLinksInYouTube = true }
         #expect(router.openWeb(URL(string: "https://youtu.be/aqz-KE-bpKQ?si=abc&t=60")!, in: browser))
-        #expect(router.page == .youtube && !browser.selected.hasPage)
+        #expect(router.page == .youtube && browser.tabs.count == 1)
         #expect(shown == ["https://m.youtube.com/watch?v=aqz-KE-bpKQ&t=60"])
 
         router.openWeb(URL(string: "https://music.youtube.com/watch?v=aqz-KE-bpKQ")!, in: browser)

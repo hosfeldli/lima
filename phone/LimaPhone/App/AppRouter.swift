@@ -72,7 +72,9 @@ struct AppSettings: Codable, Equatable, Sendable {
     /// Links from other apps: in a new page, or a private one.
     var linksOpenIn: LinkOpening = .newPage
     /// YouTube's links, from other apps and from web pages, open in Lima's YouTube.
-    var youTubeLinksInYouTube = true
+    /// Off until you turn it on: Apple has a default browser open every link at
+    /// its own address unless you choose otherwise.
+    var youTubeLinksInYouTube = false
     /// YouTube skips sponsor segments (SponsorBlock).
     var skipSponsors = true
     /// YouTube plays on, from where it was, when the iPhone connects to CarPlay.
