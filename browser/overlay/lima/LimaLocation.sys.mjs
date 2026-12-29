@@ -103,6 +103,20 @@ class MacLocation {
   request() {
     this.sendVoid(this.ensureManager(), this.selector("requestWhenInUseAuthorization"));
   }
+
+  startUpdating() { this.sendVoid(this.ensureManager(), this.selector("startUpdatingLocation")); }
+  stopUpdating() { this.sendVoid(this.ensureManager(), this.selector("stopUpdatingLocation")); }
+
+  /** The last position macOS has for Lima, { latitude, longitude }, or null. */
+  position() {
+    const { ctypes } = lazy;
+    const location = this.sendObject(this.ensureManager(), this.selector("location"));
+    if (location.isNull()) return null;
+    this.coordinate ??= ctypes.StructType("CLLocationCoordinate2D", [{ latitude: ctypes.double }, { longitude: ctypes.double }]);
+    this.sendCoordinate ??= this.lib.declare("objc_msgSend", ctypes.default_abi, this.coordinate, ctypes.voidptr_t, ctypes.voidptr_t);
+    const { latitude, longitude } = this.sendCoordinate(location, this.selector("coordinate"));
+    return Number.isFinite(latitude) && Number.isFinite(longitude) && Math.abs(latitude) <= 90 && Math.abs(longitude) <= 180 ? { latitude, longitude } : null;
+  }
 }
 
 let started = false;
@@ -167,6 +181,42 @@ export const LimaLocation = {
       && !Services.prefs.getBoolPref("geo.provider.testing", false)
       && !Services.prefs.getBoolPref("geo.provider.use_mls", false)
       && !Services.env.get("MOZ_HEADLESS");
+  },
+
+  /**
+   * This Mac's position for Lima itself (Today's weather), straight from
+   * macOS. Gecko's location service never starts for a request from Lima's
+   * own window while macOS hasn't allowed Lima, so nothing would ever answer.
+   * Always settles: { latitude, longitude }, or { reason } (locationReason's
+   * words, with "asking" when you didn't answer macOS's prompt).
+   */
+  async position({ promptMs = 60_000, fixMs = 12_000, stepMs = 250 } = {}) {
+    let mac;
+    try { mac = this.mac ??= new MacLocation(); } catch { return { reason: "unavailable" }; }
+    const state = () => ({ status: mac.status(), servicesEnabled: mac.servicesEnabled?.() ?? true });
+    const wait = async (limit, done) => {
+      for (let waited = 0; waited < limit; waited += stepMs) {
+        if (done()) return true;
+        await new Promise(resolve => lazy.setTimeout(resolve, stepMs));
+      }
+      return done();
+    };
+    let reason = locationReason(state());
+    if (reason === "off" || reason === "denied") return { reason };
+    if (reason === "asking") {
+      mac.request();
+      await wait(promptMs, () => mac.status() !== STATUS.notDetermined);
+      reason = locationReason(state());
+      if (reason !== "unavailable") return { reason };
+    }
+    mac.startUpdating();
+    try {
+      let found = null;
+      await wait(fixMs, () => !!(found = mac.position()));
+      return found ?? { reason: "unavailable" };
+    } finally {
+      mac.stopUpdating();
+    }
   },
 
   /** What macOS says now (never asks), or nothing when it can't be read. */

@@ -57,6 +57,16 @@ export function locationMessage(reason) {
   }
 }
 
+/** What Today says when it can't use your location. A city always works. */
+export function todayLocationMessage(reason) {
+  switch (reason) {
+    case "off": return "Location Services is off for this whole Mac. Turn it on in System Settings, or choose a city.";
+    case "denied": return "macOS is blocking Lima's location. Allow Lima in Location Services, or choose a city.";
+    case "asking": return "macOS is waiting for your answer about Lima's location. Try again once you've answered, or choose a city.";
+    default: return "macOS couldn't find this Mac right now. Try again, or choose a city.";
+  }
+}
+
 /** System Settings → Privacy & Security → Location Services. */
 export const LOCATION_SETTINGS_URL = "x-apple.systempreferences:com.apple.preference.security?Privacy_LocationServices";
 

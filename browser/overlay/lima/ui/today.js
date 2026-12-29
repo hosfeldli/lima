@@ -29,6 +29,22 @@ function row({ glyph, title, detail, onclick, trailing = null, className = "" })
   return el("li", { class: `today-row ${className}`.trim() }, main, trailing);
 }
 
+/** Use My Location: says what's happening in `status`, and when macOS is what's
+ * in the way, puts a button to its setting there. */
+function locateButton(status, done) {
+  const button = el("button", { type: "button", class: "today-locate", onclick: async () => {
+    button.disabled = true;
+    status.textContent = "Finding this Mac. If macOS asks, choose Allow.";
+    try {
+      const result = await ask("todayLocate");
+      if (result.located) { status.textContent = ""; done(); return; }
+      status.replaceChildren(result.message, ...(result.settings
+        ? [" ", el("button", { type: "button", class: "ghost", onclick: () => ask("todayLocationSettings") }, "Open Location Settings")] : []));
+    } catch (error) { status.textContent = errorText(error); } finally { button.disabled = false; }
+  } }, icon("location"), "Use My Location");
+  return button;
+}
+
 function weatherView(state, { onChanged }) {
   const place = state?.place;
   if (!place) {
@@ -36,10 +52,7 @@ function weatherView(state, { onChanged }) {
     return el("div", { class: "today-weather today-weather-empty" },
       el("p", { text: "See the weather here." }),
       el("div", { class: "row" },
-        el("button", { type: "button", onclick: async () => {
-          status.textContent = "Asking macOS…";
-          try { await ask("todayLocate"); onChanged(); } catch (error) { status.textContent = errorText(error); }
-        } }, icon("location"), "Use My Location"),
+        locateButton(status, onChanged),
         el("button", { type: "button", class: "ghost", onclick: () => open(`${SETTINGS.replace("google", "today")}`) }, "Choose a City…")),
       status);
   }
@@ -508,10 +521,7 @@ export function todaySettings() {
         el("small", { class: "muted", text: place ? `For ${place.name}${place.detail ? `, ${place.detail}` : ""}. Lima asks Open-Meteo for the forecast with this place, rounded to about a kilometre.` : "Choose a city or use your location. The forecast comes from Open-Meteo." })),
         place ? el("button", { type: "button", class: "ghost", onclick: () => ask("todayPrefs", { key: "place", value: null }).then(paint) }, "Remove") : null),
       el("div", { class: "row" }, query,
-        el("button", { type: "button", class: "ghost", onclick: async () => {
-          status.textContent = "Asking macOS…";
-          try { await ask("todayLocate"); status.textContent = ""; paint(); } catch (error) { status.textContent = errorText(error); }
-        } }, icon("location"), "Use My Location")),
+        locateButton(status, paint)),
       results,
       el("div", { class: "row" }, el("button", { type: "button", onclick: () => ask("todayShow").catch(() => open("about:lima?view=today")) }, icon("sun"), "Open Today")),
       status);

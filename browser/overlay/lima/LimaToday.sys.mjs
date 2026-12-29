@@ -16,6 +16,7 @@
 import { GOOGLE_PREF, googleEnabled, googleEssentialTabs, googleLatest } from "resource://lima/LimaGoogleEssentials.sys.mjs";
 import { mergeMeetings } from "resource://lima/ui/google-readers.sys.mjs";
 import { LEARNING_PREF } from "resource://lima/ui/learning.sys.mjs";
+import { todayLocationMessage } from "resource://lima/ui/location.sys.mjs";
 import { dayKey, dueToday, forecastURL, glanceLine, greeting, geocodeURL, readForecast, readPlaces, temperatureUnit } from "resource://lima/ui/today.sys.mjs";
 
 const lazy = {};
@@ -24,6 +25,7 @@ ChromeUtils.defineESModuleGetters(lazy, {
   LimaComeBack: "resource://lima/LimaComeBack.sys.mjs",
   LimaFocusGuard: "resource://lima/LimaFocusGuard.sys.mjs",
   LimaGoogleAccount: "resource://lima/LimaGoogleAccount.sys.mjs",
+  LimaLocation: "resource://lima/LimaLocation.sys.mjs",
   LimaLearning: "resource://lima/LimaLearning.sys.mjs",
   LimaTabs: "resource://lima/LimaTabs.sys.mjs",
   LimaZen: "resource://lima/LimaZenAdapter.sys.mjs",
@@ -95,19 +97,6 @@ async function forecast(refresh = false) {
     }
   }
   return { place, forecast: weather?.key === key ? weather.forecast : null, at: weather?.key === key ? weather.at : null };
-}
-
-/** The Mac's location, once, through the browser's location service
- * (macOS asks first). Rounded to about a kilometre before it's kept. */
-function currentPosition(win) {
-  return new Promise((resolve, reject) => {
-    const geolocation = win?.navigator?.geolocation;
-    if (!geolocation) { reject(new Error("Location isn't available.")); return; }
-    geolocation.getCurrentPosition(
-      position => resolve({ latitude: Math.round(position.coords.latitude * 100) / 100, longitude: Math.round(position.coords.longitude * 100) / 100 }),
-      () => reject(new Error("Lima can't see your location. Allow it in System Settings → Privacy & Security → Location Services, or choose a city.")),
-      { enableHighAccuracy: false, timeout: 15000, maximumAge: 30 * 60_000 });
-  });
 }
 
 async function calendarApp() {
@@ -391,11 +380,16 @@ export const LimaToday = {
         try { return readPlaces(await getJSON(geocodeURL(query))); } catch { throw new Error("Lima couldn't search for places. Check your connection."); }
       }
       case "todayLocate": {
-        const position = await currentPosition(win);
-        Services.prefs.setStringPref(TODAY_PREFS.place, JSON.stringify({ name: "Your location", detail: "", ...position, source: "location" }));
+        const found = await lazy.LimaLocation.position();
+        // Not an error: Today shows why, with the way to macOS's setting.
+        if (found.reason) return { located: false, message: todayLocationMessage(found.reason), settings: ["off", "denied"].includes(found.reason) };
+        // Rounded to about a kilometre before it's kept.
+        const round = value => Math.round(value * 100) / 100;
+        Services.prefs.setStringPref(TODAY_PREFS.place, JSON.stringify({ name: "Your location", detail: "", latitude: round(found.latitude), longitude: round(found.longitude), source: "location" }));
         broadcast();
-        return this.prefs();
+        return { located: true };
       }
+      case "todayLocationSettings": await lazy.LimaLocation.openSettings(); return null;
       case "todayShow": show(win, { select: true }); return null;
       // What Lima learned: LimaLearning's real snapshot, with Forget and
       // Undo for each line and the switch when learning is off.

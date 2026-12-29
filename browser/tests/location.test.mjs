@@ -2,7 +2,7 @@
 // and what Lima's bar says.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { ANSWER_MS, GEO_ERROR, LOCATION_SETTINGS_URL, locationDiagnosis, locationError, locationMessage, locationReason, STATUS } from "../overlay/lima/ui/location.sys.mjs";
+import { ANSWER_MS, GEO_ERROR, LOCATION_SETTINGS_URL, locationDiagnosis, locationError, locationMessage, locationReason, STATUS, todayLocationMessage } from "../overlay/lima/ui/location.sys.mjs";
 
 test("a waiting page hears back within 10 seconds", () => {
   assert.ok(ANSWER_MS > 3000 && ANSWER_MS <= 9000, String(ANSWER_MS));
@@ -48,4 +48,9 @@ test("Diagnostics says what stands between a site and a position", () => {
   assert.equal(locationDiagnosis({ mac: { status: STATUS.authorizedAlways, servicesEnabled: false }, fallback: { on: false, ready: true } }).state, "bad");
   assert.match(locationDiagnosis({ mac: allowed, fallback: { on: true, ready: false } }).detail, /no location service/);
   assert.equal(locationDiagnosis({ mac: allowed, last: { used: false, reason: "timed out" }, answer: { reason: "unavailable" } }).state, "warn");
+});
+
+test("Today says what's in the way, and always offers a city", () => {
+  for (const reason of ["off", "denied", "asking", "unavailable"]) assert.match(todayLocationMessage(reason), /choose a city/);
+  assert.match(todayLocationMessage("off"), /whole Mac/);
 });

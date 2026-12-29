@@ -1070,6 +1070,7 @@ export class LimaParent extends JSWindowActorParent {
       case "todayPrefs":
       case "todayPlaces":
       case "todayLocate":
+      case "todayLocationSettings":
       case "todayShow":
       case "todayLearning":
       case "googleAccount":

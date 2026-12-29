@@ -365,6 +365,48 @@ def scenario_problems(scenarios):
     return problems
 
 
+# Today's Use My Location: asked of macOS itself, and always answered.
+TODAY = """
+const done = arguments[arguments.length - 1];
+(async () => {
+  const { LimaLocation } = ChromeUtils.importESModule("resource://lima/LimaLocation.sys.mjs");
+  const { LimaToday } = ChromeUtils.importESModule("resource://lima/LimaToday.sys.mjs");
+  const real = LimaLocation.mac, position = LimaLocation.position, place = "lima.today.place", out = {};
+  const mac = (status, more = {}) => ({ asked: 0, running: 0, status() { return status; }, servicesEnabled: () => true, position: () => null,
+    request() { this.asked++; status = this.answer ?? status; }, startUpdating() { this.running++; }, stopUpdating() { this.running--; }, ...more });
+  LimaLocation.position = options => position.call(LimaLocation, { promptMs: 600, fixMs: 600, stepMs: 50, ...options });
+  try {
+    for (const [name, stand] of Object.entries({
+      off: mac(2, { servicesEnabled: () => false }), denied: mac(2), unanswered: mac(0), allowedNow: mac(0, { answer: 3, position: () => ({ latitude: 51.50071, longitude: -0.12463 }) }),
+      noFix: mac(3), granted: mac(3, { position: () => ({ latitude: 48.85837, longitude: 2.29448 }) }) })) {
+      Services.prefs.clearUserPref(place);
+      LimaLocation.mac = stand;
+      const began = Date.now();
+      const answer = await LimaToday.handle("todayLocate", {}, { win: window });
+      out[name] = { ...answer, ms: Date.now() - began, asked: stand.asked, running: stand.running, place: JSON.parse(Services.prefs.getStringPref(place, "null")) };
+    }
+  } finally { LimaLocation.mac = real; LimaLocation.position = position; Services.prefs.clearUserPref(place); }
+  return out;
+})().then(done, error => done({ error: `${error}\n${error.stack}` }));
+"""
+
+
+def today_problems(today):
+    problems = []
+    for name, words, settings in (("off", "Location Services is off", True), ("denied", "blocking Lima", True), ("unanswered", "waiting for your answer", False), ("noFix", "couldn't find this Mac", False)):
+        got = today.get(name, {})
+        if got.get("located") is not False or words not in got.get("message", "") or got.get("settings") != settings or got.get("place") or got.get("ms", 1e9) > 5000:
+            problems.append(f"Today, {name}: says why and keeps no place: {got}")
+    for name, place in (("allowedNow", (51.5, -0.12)), ("granted", (48.86, 2.29))):
+        got = today.get(name, {})
+        kept = got.get("place") or {}
+        if got.get("located") is not True or (kept.get("latitude"), kept.get("longitude")) != place:
+            problems.append(f"Today, {name}: keeps the place, rounded to about a kilometre: {got}")
+    if today.get("unanswered", {}).get("asked") != 1 or today.get("granted", {}).get("asked") or any(got.get("running") for got in today.values()):
+        problems.append(f"Today: asks macOS only when it hasn't decided, and stops locating after: {today}")
+    return problems
+
+
 def entitlements(app):
     problems, found = [], {}
     for relative in ("Contents/MacOS/lima", "Contents/MacOS/zen"):
@@ -410,6 +452,7 @@ def main(app, shots=None):
                                   " return await window.wrappedJSObject.locate(); })().then(done, error => done({ error: String(error) }));")
             ask = check(chrome(lima, ASK), "asking macOS")
             scenarios = check(chrome(lima, SCENARIOS, [origin]), "answering within 10 s")
+            problems += today_problems(check(chrome(lima, TODAY), "Today's location"))
             panel = check(chrome(lima, PANEL), "site panel")
             blocked = check(chrome(lima, BLOCKED, [None]), "macOS bar")
             if shots:
