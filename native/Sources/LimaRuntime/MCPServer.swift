@@ -81,7 +81,7 @@ public enum MCPServer {
     /// What Lima tells a client about itself in `initialize`.
     static let instructions = """
     Lima is the user's web browser. Start with browser_context to see the current window. You can read the titles and \
-    addresses of tabs, bookmarks, history and Browsing Rewind, read notes, and create or edit notes, canvases and \
+    addresses of tabs, history and Browsing Rewind, read notes, and create or edit notes, canvases and \
     research boards. Lima never shares what a page holds: no page text, DOM or screenshots. When you need a page's \
     contents, ask the user to copy them for you. You can't \
     control the browser: no opening, closing, moving, switching or reloading tabs, organizing folders, Cleanup, Clear \

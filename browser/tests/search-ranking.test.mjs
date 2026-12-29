@@ -37,7 +37,7 @@ test("explicit @targets are stripped from the query wherever they appear", () =>
   assert.deepEqual(parseQuery("  plain  "), { text: "plain", target: null });
   assert.deepEqual(parseQuery("@workspaces decant"), { text: "@workspaces decant", target: null });
   assert.deepEqual(parseQuery("@history capital one"), { text: "capital one", target: "history" });
-  assert.deepEqual(parseQuery("@bookmarks furniture"), { text: "furniture", target: "bookmarks" });
+  assert.deepEqual(parseQuery("@history furniture"), { text: "furniture", target: "history" });
 });
 
 test("> starts a command search and question marks remain in searches", () => {
@@ -46,7 +46,7 @@ test("> starts a command search and question marks remain in searches", () => {
   assert.deepEqual(parseQuery("? what is a heat pump"), { text: "? what is a heat pump", target: null });
   assert.deepEqual(parseQuery("what is it?"), { text: "what is it?", target: null }, "a trailing ? is just a question");
   assert.deepEqual(partialScopes("@no"), ["notes"]);
-  assert.deepEqual(partialScopes("@b"), ["bookmarks"]);
+  assert.deepEqual(partialScopes("@b"), []);
   assert.deepEqual(partialScopes("plain"), []);
   // Recipes have their own scope, the Cookbook.
   assert.deepEqual(parseQuery("@cookbook bread"), { text: "bread", target: "cookbook" });
@@ -75,16 +75,16 @@ test("abbreviations and one-letter slips still match, weaker than real matches",
   for (const word of ["ercpie", "xxcipe", "rcpe", "recipexy"]) assert.ok(!nearly(word, "recipe"), word);
 });
 
-test("tabs, bookmarks and history for one page merge into a single tab row", () => {
+test("tabs, Reading List pages and history for one page merge into a single tab row", () => {
   const merged = dedupe([
     { key: "hist:a", kind: "history", title: "Docs", url: "https://www.example.com/docs/", frecency: 900 },
     { key: "tab:1", kind: "tab", title: "Docs", url: "https://example.com/docs#intro", lastUsed: NOW },
-    { key: "bm:a", kind: "bookmark", title: "Docs", url: "http://example.com/docs" },
+    { key: "bm:a", kind: "reading", title: "Docs", url: "http://example.com/docs" },
     { key: "note:1", kind: "note", title: "Docs" },
   ]);
   assert.equal(merged.length, 2);
   assert.equal(merged[0].key, "tab:1");
-  assert.equal(merged[0].subtitle, "Open tab · Bookmarked");
+  assert.equal(merged[0].subtitle, "Open tab · Reading List");
   assert.equal(merged[0].frecency, 900);
   assert.equal(normalizeURL("HTTPS://www.Example.com/docs/index.html#x"), "example.com/docs");
 });
@@ -104,11 +104,11 @@ test("open tabs, current-workspace items and recent use rank higher", () => {
   assert.ok(ranked.indexOf("h") < ranked.indexOf("old"), "history before an old note");
 });
 
-test("search order: open tab, frequent site, bookmark, history, note", () => {
+test("search order: open tab, frequent site, Reading List page, history, note", () => {
   const ranked = rankLocal("docs", [
     { key: "note", kind: "note", title: "Docs" },
     { key: "hist", kind: "history", title: "Docs", url: "https://a.example/docs", frecency: 20 },
-    { key: "bm", kind: "bookmark", title: "Docs", url: "https://b.example/docs", frecency: 20 },
+    { key: "bm", kind: "reading", title: "Docs", url: "https://b.example/docs", frecency: 20 },
     { key: "freq", kind: "history", title: "Docs", url: "https://c.example/docs", frecency: 90000 },
     { key: "tab", kind: "tab", title: "Docs", url: "https://d.example/docs" },
   ], NOW).map(item => item.key);
@@ -300,7 +300,7 @@ test("an open tab you mean becomes Switch to Tab: by address, by site, or by tit
 
 test("ranking only the rows that can show gives the same top rows as ranking everything", async () => {
   const { rankLocal: rank } = await import("../overlay/lima/ui/search-ranking.sys.mjs");
-  const kinds = ["tab", "bookmark", "history", "note", "command"];
+  const kinds = ["tab", "reading", "history", "note", "command"];
   const items = Array.from({ length: 3000 }, (_, index) => ({
     key: `k${index}`, kind: kinds[index % kinds.length],
     title: `Page ${index % 7 ? "github" : "gitlab"} ${index % 13} notes`,

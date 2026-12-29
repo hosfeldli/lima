@@ -68,7 +68,7 @@ const SOURCE = {
   app: { kind: "app", icon: "app" }, file: { kind: "file", icon: "file" },
 };
 const obsoleteCapability = id => /^(?:ai|chat|workspace)\./.test(id ?? "");
-const SCOPE_ICON = { apps: "app", mcp: "integrations", tabs: "tab", notes: "note", files: "file", history: "history", bookmarks: "bookmark", clipboard: "copy", reading: "bookmark",
+const SCOPE_ICON = { apps: "app", mcp: "integrations", tabs: "tab", notes: "note", files: "file", history: "history", clipboard: "copy", reading: "book",
   web: "globe", page: "web", commands: "bolt", undo: "undo" };
 // What Search may look in by default (Settings → Search → Universal Search).
 export const PREFS = {
@@ -156,9 +156,9 @@ function keycaps(doc, shortcut) {
 }
 
 // Rows whose name is marked where your words match it, and each kind's badge and name.
-const WORD_KINDS = new Set(["tab", "history", "bookmark", "note", "file", "app"]);
-const TYPE_BADGE = { tab: "tab", history: "history", bookmark: "bookmark", note: "note", file: "file" };
-const KIND_NAME = { tab: "Open tab", history: "History", bookmark: "Bookmark", note: "Note", file: "File", app: "App", command: "Command",
+const WORD_KINDS = new Set(["tab", "history", "reading", "note", "file", "app"]);
+const TYPE_BADGE = { tab: "tab", history: "history", reading: "book", note: "note", file: "file" };
+const KIND_NAME = { tab: "Open tab", history: "History", reading: "Reading List", note: "Note", file: "File", app: "App", command: "Command",
   setting: "Setting", tool: "Answer", calculation: "Calculation", suggestion: "Search suggestion", clip: "Clipboard", undo: "Undo" };
 
 function glyph(doc, name, className = "lima-s-glyph") {
@@ -794,14 +794,14 @@ class Panel {
     // Recipes in the Cookbook rank with everything else once it has them.
     if (!target && !this.private && sourceOn("notes") && CookbookAdapter.module()) run(() => this.recipeRows(text, 3).then(local), 1500);
     if (target === "files" || (!target && sourceOn("files"))) run(() => this.fileRows(text).then(local), 2500);
-    if (target === "history" || target === "bookmarks" || (!target && sourceOn("history"))) run(() => this.historyRows(text, { bookmarksOnly: target === "bookmarks", limit: target ? 30 : 12 }).then(local));
+    if (target === "history" || (!target && sourceOn("history"))) run(() => this.historyRows(text, { limit: target ? 30 : 12 }).then(local));
     // History by meaning: pages whose titles use words near yours, below
     // every page that has your words.
     if (target === "history" || (!target && sourceOn("history"))) run(() => this.relatedHistoryRows(text, { limit: target ? 8 : 4 }).then(local), 1500);
     // "github yesterday", "notes from last week": the same places, in that time.
-    const when = !this.private && (!target || ["history", "bookmarks", "notes"].includes(target)) ? parseTimeFilter(text) : null;
+    const when = !this.private && (!target || ["history", "notes"].includes(target)) ? parseTimeFilter(text) : null;
     if (when && target !== "notes" && (target || sourceOn("history"))) {
-      run(() => this.historyRows(when.text, { ...when, bookmarksOnly: target === "bookmarks", limit: target ? 30 : 8 })
+      run(() => this.historyRows(when.text, { ...when, limit: target ? 30 : 8 })
         .then(rows => local(rows.map(row => ({ ...row, key: `when:${row.url}`, score: 900 })))));
     }
     if (when && (target === "notes" || (!target && sourceOn("notes")))) run(() => this.notesInRange(when).then(local));
@@ -834,20 +834,13 @@ class Panel {
   webSubtitle() { return `Search with ${this.engineName ?? "your search engine"}`; }
 
   /** Search engine keywords (@wikipedia, or one you set in Firefox's search
-   * settings) and bookmark keywords, read once per open so Best Match can
+   * settings), read once per open so Best Match can
    * use them synchronously. Your own shortcuts come from Settings. */
   loadKeywords() {
     const generation = this.openGeneration;
     Promise.resolve(lazy.SearchService.getVisibleEngines()).then(engines => {
       this.engineKeywords = engines.flatMap(engine => (engine.aliases ?? []).map(keyword => ({ keyword, engine })));
     }).catch(() => {});
-    if (this.private) { this.bookmarkKeywords = []; return; }
-    lazy.PlacesUtils.promiseDBConnection().then(db => db.executeCached(
-      "SELECT k.keyword, h.url FROM moz_keywords k JOIN moz_places h ON h.id = k.place_id LIMIT 500")).then(rows => {
-      this.bookmarkKeywords = rows.map(row => ({ keyword: String(row.getResultByName("keyword")).toLowerCase(), url: row.getResultByName("url") }))
-        .filter(item => /^https?:/i.test(item.url));
-      if (generation === this.openGeneration && this.isOpen && this.input.value) this.query();
-    }).catch(() => { this.bookmarkKeywords = []; });
   }
 
   shortcutRow(text) {
@@ -856,7 +849,7 @@ class Panel {
     // switch to a tab already on that site.
     const templated = Object.entries(parseSiteShortcuts(Services.prefs.getStringPref(SHORTCUTS_PREF, "{}")))
       .filter(([, url]) => url.includes("%s")).map(([keyword, url]) => ({ keyword, url }));
-    const found = shortcutMatch(text, { shortcuts: templated, bookmarks: this.bookmarkKeywords ?? [], engines: this.engineKeywords ?? [] });
+    const found = shortcutMatch(text, { shortcuts: templated, engines: this.engineKeywords ?? [] });
     if (!found) return null;
     if (found.kind === "engine") {
       return { key: `keyword:${found.keyword}`, icon: "search", title: found.query, subtitle: `Search ${found.engine.name} · “${found.keyword}”`, action: "Search",
@@ -867,7 +860,7 @@ class Panel {
     }
     let host = found.url;
     try { host = new URL(found.url).host.replace(/^www\./, ""); } catch {}
-    return { key: `shortcut:${found.url}`, icon: "globe", title: host, subtitle: `${found.kind === "bookmark" ? "Bookmark keyword" : "Website shortcut"} “${found.keyword}” · ${found.url}`,
+    return { key: `shortcut:${found.url}`, icon: "globe", title: host, subtitle: `Website shortcut “${found.keyword}” · ${found.url}`,
       url: found.url, action: "Open", browser: true, run: () => this.openURL(found.url) };
   }
 
@@ -886,7 +879,7 @@ class Panel {
     }
     if (target === "web") return [this.webRow(text)];
     const rows = [];
-    // Search and bookmark keywords ("w lima") mean exactly what they say.
+    // Search keywords ("w lima") mean exactly what they say.
     const keyword = this.shortcutRow(text);
     if (keyword) return [keyword, this.webRow(text)];
     // A deterministic answer (2100 / 2, 5 km to mi) is the best match.
@@ -967,7 +960,7 @@ class Panel {
       if (tab) return { ...tab, ...taught, key: `taught:${lesson.id}`, switchTo: true, subtitle: `${said} · Switch to tab · ${tab.host || tab.url}` };
       let host = value;
       try { host = new URL(value).host.replace(/^www\./, ""); } catch {}
-      const kind = lesson.source === "bookmark" ? "bookmark" : "history";
+      const kind = "history";
       return { key: `taught:${lesson.id}`, kind, icon: kind, title: lesson.title || value, url: value, subtitle: `${said} · ${host}`,
         action: "Open", browser: true, ...taught, run: () => this.openURL(value) };
     }
@@ -1158,7 +1151,7 @@ class Panel {
         action: "Search", browser: true, run: () => this.webSearch(entry.value) }));
   }
 
-  async historyRows(text, { bookmarksOnly = false, limit = 12, since = null, until = null, label = null } = {}) {
+  async historyRows(text, { limit = 12, since = null, until = null, label = null } = {}) {
     if (this.private) return [];
     const db = await lazy.PlacesUtils.promiseDBConnection();
     // Every word must appear, in the title or the address, in any order
@@ -1174,19 +1167,17 @@ class Panel {
     const timed = Number.isFinite(since) && Number.isFinite(until);
     if (timed) { params.since = since * 1000; params.until = until * 1000; }
     const rows = await db.executeCached(
-      `SELECT h.url, h.title, h.frecency, ${timed ? "MAX(v.visit_date)" : "h.last_visit_date"} AS last_visit_date,
-              (SELECT 1 FROM moz_bookmarks b WHERE b.fk = h.id LIMIT 1) AS bookmarked
+      `SELECT h.url, h.title, h.frecency, ${timed ? "MAX(v.visit_date)" : "h.last_visit_date"} AS last_visit_date
          FROM moz_places h ${timed ? "JOIN moz_historyvisits v ON v.place_id = h.id AND v.visit_date >= :since AND v.visit_date < :until" : ""}
         WHERE h.hidden = 0 AND h.url NOT LIKE :lima ${where.map(clause => `AND ${clause}`).join(" ")}
-          ${bookmarksOnly ? "AND EXISTS (SELECT 1 FROM moz_bookmarks b WHERE b.fk = h.id)" : ""}
-        ${timed ? "GROUP BY h.id ORDER BY last_visit_date DESC" : "ORDER BY bookmarked DESC, h.frecency DESC"} LIMIT ${Math.max(1, Math.min(50, limit))}`, params);
+          AND h.last_visit_date IS NOT NULL
+        ${timed ? "GROUP BY h.id ORDER BY last_visit_date DESC" : "ORDER BY h.frecency DESC"} LIMIT ${Math.max(1, Math.min(50, limit))}`, params);
     return rows.map(row => {
       const url = row.getResultByName("url");
-      const bookmarked = !!row.getResultByName("bookmarked");
       let host = url;
       try { host = new URL(url).host.replace(/^www\./, ""); } catch {}
-      return { key: `hist:${url}`, kind: bookmarked ? "bookmark" : "history", icon: bookmarked ? "bookmark" : "history",
-        title: row.getResultByName("title") || url, url, subtitle: `${label ? `Visited ${label.toLowerCase()}` : bookmarked ? "Bookmark" : "Recent website"} · ${host}`, action: "Visit", browser: true,
+      return { key: `hist:${url}`, kind: "history", icon: "history",
+        title: row.getResultByName("title") || url, url, subtitle: `${label ? `Visited ${label.toLowerCase()}` : "Recent website"} · ${host}`, action: "Visit", browser: true,
         frecency: row.getResultByName("frecency"), lastUsed: (row.getResultByName("last_visit_date") ?? 0) / 1000,
         run: () => this.openURL(url) };
     });
@@ -1228,7 +1219,7 @@ class Panel {
     let rows = [];
     try {
       if (target === "tabs") rows = tabs;
-      else if (target === "history" || target === "bookmarks") rows = (await this.historyRows("", { bookmarksOnly: target === "bookmarks", limit: 8 }))
+      else if (target === "history") rows = (await this.historyRows("", { limit: 8 }))
         .map(row => ({ ...row, when: row.lastUsed || Date.now() - 1000 }));
       else if (target === "files" || target === "page" || target === "web" || target === "apps" || target === "mcp") rows = [];
       else {
@@ -1283,7 +1274,7 @@ class Panel {
     const host = url => { try { return new URL(url).host.replace(/^www\./, ""); } catch { return url; } };
     const read = fraction => Number.isFinite(fraction) && fraction >= 0.05 ? ` · ${Math.round(fraction * 100)}% read` : "";
     this.set.loading = false;
-    this.set.best = list.slice(0, 30).map(item => ({ key: `read:${item.guid}`, kind: "bookmark", icon: "bookmark", title: item.title, url: item.url, browser: true,
+    this.set.best = list.slice(0, 30).map(item => ({ key: `read:${item.guid}`, kind: "reading", icon: "book", title: item.title, url: item.url, browser: true,
       subtitle: `${host(item.url)}${read(item.fraction)}${item.offline ? " · saved for offline" : ""}`, action: "Open", reading: item,
       // No connection: the copy Read Later kept.
       run: () => { if (item.offline && !lazy.LimaReading.online()) { this.close(); lazy.LimaReading.open(this.win, item.url); }
@@ -1295,12 +1286,12 @@ class Panel {
       const tab = this.win.gBrowser?.selectedTab;
       const url = tab?.linkedBrowser?.currentURI?.spec ?? "";
       this.set.best = !text && !this.private && /^https?:/.test(url)
-        ? [{ key: "read:save", icon: "bookmark", title: `Read “${tab.label || host(url)}” Later`, subtitle: "Your Reading List is empty. This saves the page and closes the tab.",
+        ? [{ key: "read:save", icon: "book", title: `Read “${tab.label || host(url)}” Later`, subtitle: "Your Reading List is empty. This saves the page and closes the tab.",
           action: "Read Later", inline: true, run: async () => {
             this.close();
             try { await lazy.LimaReading.readLater(this.win, tab); } catch (error) { console.error("[lima] read later", error); }
           } }]
-        : [{ key: "read:empty", icon: "bookmark", title: text ? "Nothing in your Reading List matches" : "Your Reading List is empty",
+        : [{ key: "read:empty", icon: "book", title: text ? "Nothing in your Reading List matches" : "Your Reading List is empty",
           subtitle: "⌘K → Read Later, or right-click a page, saves it here and closes the tab", inline: true, info: true, run: () => {} }];
     }
     this.paint();
@@ -2634,7 +2625,7 @@ class Panel {
     // Nothing found: what to try instead, searching the web first.
     this.noResults = false;
     if (!this.view && text && this.settled() && sections.every(section => section.items.every(item => item.key === "web"))
-        && (!this.target || ["tabs", "notes", "cookbook", "history", "bookmarks", "files"].includes(this.target))) {
+        && (!this.target || ["tabs", "notes", "cookbook", "history", "files"].includes(this.target))) {
       sections = [{ id: "try", title: "Try instead", items: this.tryRows(text) }];
       headings = true;
       this.noResults = true;
@@ -2732,7 +2723,7 @@ class Panel {
   }
 
   /** Find what you meant, wider than Search looks by default (every open
-   * tab in every window and Space, all history and bookmarks, Browsing
+   * tab in every window and Space, all history, Browsing
    * Rewind, notes by meaning, pages Remember what you read kept, or an
    * address you paste or drop), and choose it to teach Lima that it's what
    * these words mean. The field starts with the words; change them to find

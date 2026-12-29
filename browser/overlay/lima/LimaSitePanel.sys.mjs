@@ -13,7 +13,7 @@
  * The panel, top to bottom:
  *   the site (favicon, host), its connection in plain words, the container
  *   chip; certificate memory's note (H2) when the certificate changed;
- *   Share, Capture, Bookmark, Notebook and Inspect;
+ *   Share, Capture, Notebook and Inspect;
  *   Permissions: what the site was allowed or blocked, each with a switch;
  *   Privacy: tracking protection, uBlock Origin's count (its own switch, in
  *   its own popup), search-page cleanup, fewer protections (site health),
@@ -417,7 +417,6 @@ function actions(win) {
   const privately = isPrivate(win);
   const command = id => { try { return lazy.LimaCommands.get(id); } catch { return null; } };
   const ctx = { win, isPrivate: privately, close() {}, openSearch() {}, context: { url: uriOf(browser)?.spec ?? "" } };
-  const starred = !!win.BookmarkingUI?.star?.hasAttribute("starred");
   const action = (id, icon, label, title, run, { disabled = false, pressed = null, shortcut = null } = {}) =>
     el(doc, "button", { type: "button", id, class: "lima-sp-action", title: shortcut ? `${title} (${shortcut})` : title, "aria-label": title,
       "aria-keyshortcuts": shortcut ? shortcut.replace("⌘", "Meta+").replace("⌥", "Alt+").replace("⇧", "Shift+") : null,
@@ -439,15 +438,11 @@ function actions(win) {
     const result = found ? await found.run(ctx) : null;
     if (result?.notice) lazy.showToast(win, { title: result.notice });
   }), { disabled: !web });
-  // Lima's own Bookmark This Page (LimaBookmarkPage), as ⌘D: a toast with
-  // Undo, or Remove Bookmark when it's already there. No Firefox star panel.
-  const bookmark = action("lima-site-bookmark", "bookmark", starred ? "Bookmarked" : "Bookmark", starred ? "Already bookmarked" : "Bookmark this page",
-    () => { closePanel(win); ChromeUtils.importESModule("resource://lima/LimaBookmarkPage.sys.mjs").LimaBookmarkPage.run(win); }, { disabled: !web, pressed: starred, shortcut: "⌘D" });
   const note = action("lima-site-note", "note", "Notebook", "Save page to Notebook", thenClose(win, "Couldn't save the page", () => lazy.LimaNotebook.capturePage(win)),
     { disabled: !web || privately, shortcut: "⌥⌘S" });
   const inspect = action("lima-site-inspect", "outline", "Inspect", "Inspect page", thenClose(win, "Couldn't inspect the page", () => lazy.LimaPageInspector.open(win)),
     { shortcut: "⌘I" });
-  return el(doc, "div", { class: "lima-sp-actions", role: "toolbar", "aria-label": "This page" }, share, capture, bookmark, note, inspect);
+  return el(doc, "div", { class: "lima-sp-actions", role: "toolbar", "aria-label": "This page" }, share, capture, note, inspect);
 }
 
 // MARK: Permissions

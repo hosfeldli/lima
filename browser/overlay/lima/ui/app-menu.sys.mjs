@@ -36,7 +36,6 @@ export const APP_MENU = [
     { id: "clear-all", label: "Clear All Tabs", icon: "sweep", lima: "clear-all", key: "zen-close-all-unpinned-tabs" },
   ] },
   { group: "library", items: [
-    { id: "bookmarks", label: "Bookmarks", icon: "bookmark", submenu: "bookmarks" },
     { id: "history", label: "History", icon: "clock", submenu: "history" },
     { id: "downloads", label: "Downloads", icon: "download", command: "cmd_limaDownloads", key: "lima-key-downloads" },
     { id: "passwords", label: "Passwords", icon: "key", run: "passwords" },
@@ -66,13 +65,8 @@ export const ZOOM = {
   fullScreen: { label: "Full Screen", icon: "expand", command: "View:FullScreen", key: "key_enterFullScreen" },
 };
 
-/** Fixed parts of the submenus; the rest (recent pages, bookmarks, containers, tools) is filled as each opens. */
+/** Fixed parts of the submenus; the rest (recent pages, containers, tools) is filled as each opens. */
 export const SUBMENUS = {
-  bookmarks: [
-    { id: "bookmark-page", label: "Bookmark This Page", icon: "bookmark", lima: "bookmark" },
-    { id: "manage-bookmarks", label: "Manage Bookmarks", icon: "list", command: "Browser:ShowAllBookmarks" },
-    { id: "import-bookmarks", label: "Import Bookmarks…", icon: "inbox", lima: "import-bookmarks", private: false },
-  ],
   history: [
     { id: "reopen-tab", label: "Reopen Closed Tab", icon: "undo", command: "History:UndoCloseTab", key: "key_undoCloseTab" },
     { id: "reopen-window", label: "Reopen Closed Window", icon: "window", command: "History:UndoCloseWindow", key: "key_undoCloseWindow" },

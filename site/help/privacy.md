@@ -3,7 +3,7 @@
 title: Privacy
 summary: What Lima keeps, where it goes, and the switches that control it.
 ---
-Lima keeps your browsing, notes and bookmarks on your Mac. It has no accounts, no generative AI, cloud models or agents and no telemetry (it sends nothing unless you send a report yourself), and it doesn't record your activity unless you turn on [Remember what you read](#remember-what-you-read). On-device learning is optional and off until you turn it on. The full details are in the [Privacy Policy](/legal/privacy).
+Lima keeps your browsing and notes on your Mac. It has no accounts, no generative AI, cloud models or agents and no telemetry (it sends nothing unless you send a report yourself), and it doesn't record your activity unless you turn on [Remember what you read](#remember-what-you-read). On-device learning is optional and off until you turn it on. The full details are in the [Privacy Policy](/legal/privacy).
 
 ## What Lima keeps on your Mac
 | What | For how long | Where to change it |
@@ -116,7 +116,7 @@ Private windows (⇧⌘P) leave nothing behind: no History, no Browsing Rewind e
 The lime button at the end of the address field opens the site panel for the page you're on. Click it, or press Return or Space when it has focus; the arrow keys move through the panel and Esc closes it. The button shows a small amber dot when the page isn't secure, a red one when its certificate looks wrong, and a breathing red dot while the page uses your camera, microphone, screen or location. VoiceOver reads the same.
 
 - **The site and its connection**: **Secure** (and who verified it, with **Certificate** to see it), **Not secure** for a page without encryption, or **Certificate changed** when certificate memory noticed something, with **Details…** and **It's Expected**. A tab in a container shows the container's chip.
-- **Share**, **Capture** (the whole page, ready to mark up), **Bookmark**, **Notebook** (Save Page to Notebook, ⌥⌘S) and **Inspect** (⌘I).
+- **Share**, **Capture** (the whole page, ready to mark up), **Notebook** (Save Page to Notebook, ⌥⌘S) and **Inspect** (⌘I).
 - **Permissions**: what you allowed or blocked for this site (camera, microphone, location, notifications, pop-ups, autoplay and the rest), each with a switch. Turning one off blocks it, and stops a camera or microphone in use. Reload the page for a change to apply.
 - **Privacy**: **Tracking protection** for this site (turning it off reloads the page), what uBlock Origin blocked on the page with **uBlock Origin…** for its own switch for the site, **Hide on Pages** (what Lima hid on a search page, with a switch to show it on this site), **Fewer protections on this site** after a site needed them, **Forget when closed**, and **Remember what you read** when you use it (off means Lima never keeps this site's pages).
 - **This page**: **Translate**, **Pop Out Part…** and **Watch Part…**.

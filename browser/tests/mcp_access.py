@@ -402,10 +402,10 @@ def main(app):
 
             # The stdio server names the app; its catalog stays on browsing.
             process, tools = mcp_process(lima)
-            assert {"tabs_list", "cleanup_preview", "notes_get", "bookmarks_search", "utils_calculate", "browser_context"} <= tools
+            assert {"tabs_list", "cleanup_preview", "notes_get", "utils_calculate", "browser_context"} <= tools
             assert not tools & {"page_read", "page_find", "page_screenshot", "lima_screenshot_region", "automation_run", "briefing_get", "context_recent", "tabs_analyze",
                                 "tabs_open", "tabs_close", "tabs_switch", "tabs_navigate",
-                                "cleanup_apply", "bookmarks_add", "timeline_reopen"}
+                                "cleanup_apply", "bookmarks_add", "bookmarks_search", "timeline_reopen"}
             # Arranging's tools are listed, and refused until its switch is on (checked above).
             assert {"tabs_move", "folders_create", "folders_rename", "files_move", "files_trash", "pages_summary"} <= tools
 

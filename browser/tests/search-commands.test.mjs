@@ -30,10 +30,8 @@ test("website shortcuts open a site or fill in what you type", () => {
   const engine = { name: "Wikipedia" };
   assert.deepEqual(shortcutMatch("@wikipedia lima", { engines: [{ keyword: "@wikipedia", engine }] }), { kind: "engine", keyword: "@wikipedia", engine, query: "lima" });
   assert.equal(shortcutMatch("@wikipedia", { engines: [{ keyword: "@wikipedia", engine }] }), null);
-  // Yours win over a bookmark keyword, which wins over an engine's.
-  const bookmarks = [{ keyword: "gh", url: "https://gitlab.com" }, { keyword: "d", url: "https://duckduckgo.com/?q=%s" }];
-  assert.equal(shortcutMatch("gh", { shortcuts, bookmarks }).url, "https://github.com");
-  assert.equal(shortcutMatch("d cats", { shortcuts, bookmarks, engines: [{ keyword: "d", engine }] }).url, "https://duckduckgo.com/?q=cats");
+  // Yours win over an engine's.
+  assert.equal(shortcutMatch("gh cats", { shortcuts: [{ keyword: "gh", url: "https://github.com/search?q=%s" }], engines: [{ keyword: "gh", engine }] }).url, "https://github.com/search?q=cats");
 });
 
 test("a time at either end of a query narrows history and notes", () => {

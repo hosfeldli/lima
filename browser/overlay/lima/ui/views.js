@@ -169,10 +169,10 @@ export async function renderIntegrations(app, section) {
         ["Find next", "⌘G"], ["Find previous", "⇧⌘G"], ["Close tab", "⌘W"], ["Restore closed tab", "⇧⌘T"],
         ["Back", "⌘["], ["Forward", "⌘]"], ["Reload", "⌘R"], ["Quick Note", "⌥⌘N"], ["Save to Notebook", "⌥⌘S"], ["Censor Mode", "⌃⌘H"],
         ["Paste as plain text", "⇧⌘V"], ["Clipboard history, in Lima or any app", "⌃⌘V"], ["Downloads", "⌘J"],
-        ["Bookmark This Page", "⌘D"], ["History, in Lima Search", "⌘Y"],
+        ["History, in Lima Search", "⌘Y"],
       ].flatMap(([label, key]) => [el("dt", { text: label }), el("dd", {}, el("kbd", { text: key }))])),
         el("p", { class: "muted", text: "⇧⌘V pastes without formatting, Markdown or hidden characters, on any page. ⌃⌘V opens clipboard history in Lima and, while it's on (Settings → Privacy), from any app. ⌥⌘V is Zen's vertical split." }),
-        el("p", { class: "muted", text: "No shortcut opens Firefox's bookmark or Library windows. ⌘D bookmarks the page at once, with Undo, and ⌘Y opens Lima Search in your history; ⌘B, ⇧⌘B, ⇧⌘O and ⇧⌘H do nothing. Find bookmarks by typing in Lima Search." }),
+        el("p", { class: "muted", text: "⌘Y opens Lima Search in your history. No shortcut opens Firefox's Library window." }),
         el("button", { class: "ghost", onclick: () => bridge.openTab("about:keyboard") }, "Change shortcuts…")),
       extractionSettings(),
       grammarSettings(),
@@ -196,9 +196,7 @@ export async function renderIntegrations(app, section) {
     sync: () => [card("Sync between your Macs", ...syncSettings())],
     data: () => {
       drawStorage().catch(error => fail(storage, error));
-      return [card("Import", el("p", { class: "muted", text: "Bring your bookmarks from Safari, Chrome, Arc, Firefox and other browsers." }),
-        link("Import Bookmarks…", "about:lima?view=import")),
-      card("Move a Notebook by hand", ...notebookMoveSettings()),
+      return [card("Move a Notebook by hand", ...notebookMoveSettings()),
       card("Backups & export", backupSettings()), card("Before updates", reliabilitySnapshotSettings()), card("Free Up Space", ...storageCleanupSettings()), card("Delete data", dataDeletionSettings()), containerStorage(card), card("Encrypted storage", storage,
         policyLinks([["Data Retention", "retention"], ["Security Policy", "security"], ["Incident Response", "incident-response"]]))];
     },
@@ -339,7 +337,7 @@ function tabSizeSettings() {
   const PRESETS = [["Compact", 22], ["Balanced", 28], ["Comfortable", 34]];
   const slider = el("input", { type: "range", min: 22, max: 40, step: 1, value: 28, "aria-label": "Tab height" });
   const readout = el("span", { class: "muted tab-size-readout" });
-  const sample = [["web", "Lima — Release notes"], ["note", "Trip ideas"], ["globe", "Weather · San Francisco"], ["bookmarks", "Reading list"]];
+  const sample = [["web", "Lima — Release notes"], ["note", "Trip ideas"], ["globe", "Weather · San Francisco"], ["book", "Reading list"]];
   const preview = el("div", { class: "tab-size-preview", "aria-hidden": "true" },
     sample.map(([glyph, label], index) => el("div", { class: index === 1 ? "tab-size-row selected" : "tab-size-row" }, icon(glyph), el("span", { text: label }))));
   const presets = el("div", { class: "row tab-size-presets" }, PRESETS.map(([label, value]) =>
@@ -560,7 +558,7 @@ function searchSettings() {
   }
   // Universal Search: where it looks, what it shows, and what leaves the Mac.
   const sources = [
-    ["searchTabs", "Search open tabs"], ["searchHistory", "Search bookmarks and history"], ["searchNotes", "Search notes and note contents"],
+    ["searchTabs", "Search open tabs"], ["searchHistory", "Search history"], ["searchNotes", "Search notes and note contents"],
     ["searchFiles", "Search local files", "Files on this Mac that Spotlight can see, in every search. @files always searches them."],
     ["searchTools", "Show native tool results", "Calculations, conversions, time zones, colors and generators, computed on your Mac."],
     ["searchRecent", "Show recent items when Search opens"],
@@ -597,7 +595,7 @@ function searchSettings() {
     card("Universal Search", ...sources.map(([, , row]) => row), suggestRow,
       el("label", { class: "row" }, "Search suggestions to show", webCount),
       el("label", { class: "row" }, "Background dimming", dimming, dimValue),
-      el("p", { class: "muted", text: "Type > for commands, or @tabs, @notes, @history, @bookmarks, @files, @clipboard, @web or @page to search one place. Add a time to search history and notes then: “github yesterday”, “recipes last week”." }),
+      el("p", { class: "muted", text: "Type > for commands, or @tabs, @notes, @history, @files, @clipboard, @web or @page to search one place. Add a time to search history and notes then: “github yesterday”, “recipes last week”." }),
       el("div", { class: "row" }, restore)),
     card("Lima Search", el("p", { class: "muted", text: "⌘T, ⌘K, ⌘L and ⌘Space open the same Lima Search. ⌘L opens it with this page's address, and a page you choose opens in this tab; the others open a new tab." }),
       policyLinks([["Search and Commercial Data", "commercial-data"]]),

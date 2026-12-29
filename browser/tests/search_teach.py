@@ -157,8 +157,8 @@ run(async () => {
   const p = panel();
   await type("budget");
   // History answers after the quick sources; wait for its rows.
-  await until(() => rows().some(row => row.kind === "history" || row.kind === "bookmark"));
-  const pick = rows().find(row => row.kind === "history" || row.kind === "bookmark");
+  await until(() => rows().some(row => row.kind === "history"));
+  const pick = rows().find(row => row.kind === "history");
   const item = p.items.find(entry => entry.key === pick?.key);
   const action = item && p.previewActions(item).find(entry => entry.key === "act:not-this");
   if (action) await p.runPreviewAction(action);

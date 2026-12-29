@@ -162,7 +162,7 @@ const TAB_MENU = [
     "context_zen-add-essential", "context_zen-remove-essential", "lima-tabctx-shelf", "lima-tabctx-move", "lima-tabctx-container", "lima-tabctx-group",
     "context_zenSplitTabs", "context_moveTabToSplitView", "context_separateSplitView", "context_reverseSplitView", "context_openTabInWindow"],
   ["context_zen-edit-pinned-page", "context_zen-reset-pinned-tab", "context_zen-edit-tab-title", "context_zen-edit-tab-icon"],
-  ["lima-tabctx-copy", "lima-tabctx-save-tabs", "context_bookmarkTab", "context_bookmarkSelectedTabs"],
+  ["lima-tabctx-copy", "lima-tabctx-save-tabs"],
   ["context_closeTab", "context_closeTabOptions", "context_undoCloseTab", "lima-delete-selected-tab"],
   ["context_fullscreenAutohide", "context_fullscreenExit"],
 ];
@@ -442,7 +442,7 @@ function installMenus(win) {
       item("lima-page-save", "Save to Notebook", "note", event => lazy.LimaNotebook.captureFromMenu(win,
         { browser: browser(), selection: selection(), image: image(), pdf: pdf(), append: !!event?.shiftKey })),
       item("lima-page-save-article", "Save Readable Article", "note", () => lazy.LimaNotebook.captureFromMenu(win, { browser: browser(), article: true })),
-      item("lima-page-read-later", "Read Later", "bookmark", () => {
+      item("lima-page-read-later", "Read Later", "book", () => {
         const tab = win.gBrowser.getTabForBrowser(browser());
         if (tab) lazy.LimaReading.readLater(win, tab).catch(error => failed(win, "Read Later", error));
       }),
@@ -1217,9 +1217,9 @@ function attachServices(win, dock, rail, spotify, hideSpotify) {
   const more = control("More", "more", () => {
     const { hidden } = layout();
     const showing = id => (!hidden.has(id) || !!lazy.LimaCustomizeDrag.placedShortcut(doc, id));
-    const allowed = id => !privateMode || ["downloads", "history", "more", "bookmarks"].includes(id);
+    const allowed = id => !privateMode || ["downloads", "history", "more"].includes(id);
     const away = Object.keys(CORE_ICONS).filter(id => allowed(id) && !showing(id));
-    openUtilities(more, [...Object.keys(extra).filter(id => !privateMode || id === "bookmarks")
+    openUtilities(more, [...Object.keys(extra).filter(() => !privateMode)
       .map(id => [UTILITY_SHORTCUTS[id], extra[id][0], extra[id][1], id]),
     // Automations, a tool of its own (round 7).
     ...(!privateMode ? [["Automations", "bolt", () => launch("about:lima?view=automations")]] : []),
@@ -1232,7 +1232,6 @@ function attachServices(win, dock, rail, spotify, hideSpotify) {
   more.setAttribute("aria-haspopup", "menu");
   const extra = {
     integrations: ["integrations", () => launch("about:lima?view=integrations&section=connections")],
-    bookmarks: ["bookmark", () => win.PlacesCommandHook.showPlacesOrganizer("AllBookmarks")],
     screenshot: ["studio", () => launch("about:lima?tool=screenshot.region")],
     scan: ["screen", () => { lazy.scanScreenText(win).catch(error => failed(win, "Scan Text", error)); }],
     clipboard: ["copy", () => lazy.LimaSearchPanel.open(win, "", { target: "clipboard" })],
@@ -1283,7 +1282,7 @@ function attachServices(win, dock, rail, spotify, hideSpotify) {
 
   function paintRail() {
     const { order, hidden } = layout();
-    const allowed = id => !privateMode || ["downloads", "history", "more", "bookmarks"].includes(id);
+    const allowed = id => !privateMode || ["downloads", "history", "more"].includes(id);
     // A shortcut dragged to the top of the sidebar or the toolbar lives in a
     // CustomizableUI item there (LimaCustomizeDrag); the bar keeps the rest.
     const placed = id => lazy.LimaCustomizeDrag.placedShortcut(doc, id);

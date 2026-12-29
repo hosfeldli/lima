@@ -220,11 +220,6 @@ const requests = {
   // Undo from Settings → Integrations for a Cleanup run an app made in Lima 6.0:
   // your click, not the app's.
   "mcp.undo.cleanup": (win, { run }) => lazy.LimaTabCleanup.undo(win, run),
-  "mcp.bookmarks.search": async (win, { query }) => {
-    const found = await lazy.PlacesUtils.bookmarks.search(String(query ?? ""));
-    return found.filter(item => web(item.url?.href ?? item.url)).slice(0, 200)
-      .map(item => ({ guid: item.guid, title: item.title ?? "", url: String(item.url?.href ?? item.url) }));
-  },
   "mcp.history.search": (win, { query, since, until }) => searchHistory(query ?? "", since, until),
   // Undo of a note an app created (your click in Settings).
   "mcp.notes.trash": (win, { noteId }) => lazy.LimaNotesBookmarks.trashNote(noteId).then(() => ({ trashed: true })),

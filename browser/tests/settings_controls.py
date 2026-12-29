@@ -6,7 +6,7 @@ checked from the browser: the preference or runtime value it writes, and,
 for every Universal Search setting, what Search then does:
 
   Search open tabs           a background tab is (not) a result
-  Search bookmarks/history   a visited page is (not) a result
+  Search history             a visited page is (not) a result
   Search notes               a note is (not) a result
   Search local files         Search does (not) ask Spotlight (files.search)
   Native tool results        12*12 does (not) answer inline
@@ -133,13 +133,13 @@ const done = arguments[arguments.length - 1];
   const [name] = arguments;
   switch (name) {
     case "tabs": return (await p.query("zebra tab", { until: kinds => kinds.includes("tab") })).includes("tab");
-    case "history": return (await p.query("zebra history", { until: kinds => kinds.includes("history") || kinds.includes("bookmark") }))
-      .some(kind => kind === "history" || kind === "bookmark");
+    case "history": return (await p.query("zebra history", { until: kinds => kinds.includes("history") }))
+      .some(kind => kind === "history");
     case "notes": return (await p.query("zebra note", { settle: 2500, until: kinds => kinds.includes("note") })).includes("note");
     case "files": return (await p.calls(() => p.query("zebra file", { settle: 600 }))).includes("files.search");
     case "tools": return (await p.query("12*12", { settle: 400 })).includes("tool");
     // Recent places only: the empty panel's first steps and commands show either way.
-    case "recent": { const place = kind => ["tab", "history", "bookmark", "note", "web"].includes(kind);
+    case "recent": { const place = kind => ["tab", "history", "note", "web"].includes(kind);
       return (await p.query("", { settle: 1200, until: kinds => kinds.some(place) })).some(place); }
     case "suggest": return await p.suggestions("zebra");
     case "dimming": {
@@ -260,7 +260,7 @@ def search(run):
     run.open("browsing", "Search open tabs")
     behaviour = {
         "Search open tabs": ("lima.search.sources.tabs", "tabs"),
-        "Search bookmarks and history": ("lima.search.sources.history", "history"),
+        "Search history": ("lima.search.sources.history", "history"),
         "Search notes and note contents": ("lima.search.sources.notes", "notes"),
         "Show native tool results": ("lima.search.tools", "tools"),
         "Show recent items when Search opens": ("lima.search.recent", "recent"),

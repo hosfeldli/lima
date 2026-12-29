@@ -11,7 +11,6 @@ import { renderCleanup } from "./cleanup.js";
 import { renderIndex, renderNote, renderNotebookGraph, renderNotesHelp } from "./notes.js";
 import { renderCapture, renderExtract } from "./extract.js";
 import { renderWelcome } from "./welcome.js";
-import { renderImport } from "./import.js";
 import { renderWhatsNew } from "./whatsnew.js";
 import { renderMini } from "./mini.js";
 import { renderAudio, renderIntegrations } from "./views.js";
@@ -45,7 +44,7 @@ function renderRemovedStudio(root) {
     status));
 }
 
-/* Pages earlier versions had. A saved tab, bookmark or link to one says
+/* Pages earlier versions had. A saved tab or link to one says
  * where that work lives now, with the one button that goes there. */
 const RETIRED = {
   workspaces: ["Workspaces are folders now", "Your workspaces became folders in the sidebar, with their tabs. Connect an AI app in Settings → Integrations to work with them.",
@@ -86,7 +85,6 @@ const routes = [
   [() => params.get("view") === "offline" && params.has("url"), () => renderOffline(app, params.get("url"))],
   [() => params.get("view") === "blocked", () => renderBlocked(app)],
   [() => params.get("view") === "qr", () => renderQR(app)],
-  [() => params.get("view") === "import", () => renderImport(app)],
   [() => params.get("view") === "whats-new", () => renderWhatsNew(app)],
   [() => params.get("view") === "mini", () => renderMini(app)],
   [() => params.get("view") === "notes-help", () => renderNotesHelp(app)],

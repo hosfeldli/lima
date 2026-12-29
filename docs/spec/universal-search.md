@@ -84,7 +84,7 @@ This revision wins over the sections below where they conflict.
   top edge sits in the upper third and never moves; the panel grows downward with its content. Background
   dimming is off by default (Settings → Search, up to 30%).
 - **No scope bar.** Scopes are an inline token before the query: `@tabs`, `@notes`, `@files`, `@workspaces`,
-  `@history`, `@bookmarks`, `@web`, `@page`, `>` for commands and `?` for an AI question. Tab and ⇧Tab cycle
+  `@history`, `@web`, `@page`, `>` for commands and `?` for an AI question. Tab and ⇧Tab cycle
   scopes, Backspace at the start of the query removes the token, ⌘K toggles commands.
 - **Sections.** Best match (a native tool answer, the address or the tab already showing it, a strongly
   matching tab, else web search) · In Lima (tabs, notes, workspaces, bookmarks, history, files, commands)

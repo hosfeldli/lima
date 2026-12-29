@@ -218,6 +218,6 @@ struct LimaAppShortcuts: AppShortcutsProvider {
                     shortTitle: "Append to Note", systemImageName: "text.append")
         AppShortcut(intent: CleanUpTabsIntent(), phrases: ["Clean up \(.applicationName) tabs"], shortTitle: "Clean Up Tabs", systemImageName: "sparkles")
         AppShortcut(intent: ClearAllTabsIntent(), phrases: ["Clear all \(.applicationName) tabs"], shortTitle: "Clear All Tabs", systemImageName: "xmark.circle")
-        AppShortcut(intent: SavePageIntent(), phrases: ["Save \(.applicationName) page"], shortTitle: "Save Page", systemImageName: "bookmark")
+        AppShortcut(intent: SavePageIntent(), phrases: ["Save \(.applicationName) page"], shortTitle: "Save Page", systemImageName: "square.and.arrow.down")
     }
 }

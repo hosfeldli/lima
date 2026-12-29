@@ -376,12 +376,6 @@ const BUILTINS = [
     run: open("about:lima?view=rewind") },
   { id: "find", title: "Find in Page", description: "Search the text of this page", icon: "search", shortcut: "⌘F", group: "Window", private: true, contexts: ["page"],
     aliases: ["search page", "find text", "find on page"], run: ctx => { ctx.win.gLazyFindCommand?.("onFindCommand") ?? ctx.win.gBrowser.getFindBar().then(bar => bar.onFindCommand()); } },
-  { id: "bookmark", title: "Bookmark This Page", description: "Add the current page to your bookmarks, with Undo", icon: "bookmark", shortcut: "⌘D", group: "Window", contexts: ["page"],
-    aliases: ["add bookmark", "save bookmark", "favorite"], available: ctx => /^https?:/.test(ctx?.context?.url ?? "https:"),
-    run: ctx => { ChromeUtils.importESModule("resource://lima/LimaBookmarkPage.sys.mjs").LimaBookmarkPage.run(ctx.win); } },
-  { id: "import-bookmarks", title: "Import Bookmarks", description: "Bring bookmarks from Safari, Chrome, Arc, Firefox and others", icon: "bookmark",
-    group: "Window", aliases: ["import", "import from chrome", "import from safari", "import from arc", "move from another browser"],
-    run: open("about:lima?view=import") },
   { id: "downloads", title: "Show Downloads", description: "Files you downloaded", icon: "download", group: "Window", private: true,
     aliases: ["downloads", "downloaded files"], leadsFor: ["downloads"], run: open("about:downloads") },
   { id: "mini", title: "Open Mini Lima", description: "A small floating browser window", icon: "web", group: "Window",
@@ -878,7 +872,7 @@ function registerConnectionTools(connection, tools) {
  * serves (`capabilities.typed`): one description per capability, so Lima Search and
  * apps connected to Lima never keep separate lists. Only reads come here;
  * creating notes and canvases keeps its own commands. */
-const LIMA_DATA = ["history_search", "timeline_search", "bookmarks_search"];
+const LIMA_DATA = ["history_search", "timeline_search"];
 let limaDataLoaded = null;
 const forYou = text => String(text ?? "").replace(/\bthe user's\b/g, "your").replace(/\bthe user\b/g, "you");
 

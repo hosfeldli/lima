@@ -10,7 +10,7 @@ ChromeUtils.defineESModuleGetters(lazy, {
   LimaWebNotes: "resource://lima/LimaWebNotes.sys.mjs",
   LimaRecipes: "resource://lima/LimaRecipes.sys.mjs",
   LimaToday: "resource://lima/LimaToday.sys.mjs",
-  LimaBookmarkImport: "resource://lima/LimaBookmarkImport.sys.mjs",
+  LimaNoBookmarks: "resource://lima/LimaNoBookmarks.sys.mjs",
   LimaTips: "resource://lima/LimaTips.sys.mjs",
   LimaWebSurface: "resource://lima/LimaWebSurface.sys.mjs",
   LimaSiteInfo: "resource://lima/LimaSiteInfo.sys.mjs",
@@ -116,7 +116,8 @@ export const LimaWindow = {
     guard("web notes", () => { lazy.LimaWebNotes.install(win); });
     guard("recipe chip", () => { lazy.LimaRecipes.install(win); });
     guard("today", () => { lazy.LimaToday.install(win); });
-    guard("import menu", () => { lazy.LimaBookmarkImport.installMenu(win); });
+    // Lima has no bookmarks: Firefox's menu items, toolbar and star for them stay away.
+    guard("no bookmarks", () => { lazy.LimaNoBookmarks.install(win); });
     guard("tips", () => { lazy.LimaTips.install(win); });
     guard("site info", () => { lazy.LimaSiteInfo.install(win); lazy.LimaGlanceLinks.install(win); });
     guard("site security", () => { ChromeUtils.importESModule("resource://lima/LimaSiteSecurity.sys.mjs").LimaSiteSecurity.install(win); });

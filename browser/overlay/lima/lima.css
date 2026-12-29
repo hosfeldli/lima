@@ -100,7 +100,7 @@
   --tab-min-height: var(--lima-tab-height, 28px) !important;
   --tab-margin-block: 1px !important;
 }
-#navigator-toolbox :is(.tab-label, .tab-group-label, .bookmark-item) { font-size: var(--lima-tab-font, var(--lima-text-label)); }
+#navigator-toolbox :is(.tab-label, .tab-group-label) { font-size: var(--lima-tab-font, var(--lima-text-label)); }
 
 /* The sidebar: 248 px to start, and resizable from 200 to 360 px. Compact
    mode and Mini Lima size it themselves. */
@@ -232,7 +232,6 @@
 }
 #navigator-toolbox .tab-group-label-container[lima-drop-target] > .tab-group-label { opacity: .65; }
 .lima-s-sub mark { background: transparent; color: inherit; font-weight: 750; text-decoration: underline; }
-#navigator-toolbox .bookmark-item { padding-block: 2px; }
 /* The shared icon set strokes with context-stroke (graphite when nothing
    passes a colour), so Note and Image tabs and search results take the
    chrome's own ink in light and dark from one file. Masks use currentColor. */
@@ -2217,3 +2216,7 @@
   @keyframes lima-censor-card-in { from { opacity: 0; } }
   @keyframes lima-today-rise { from { opacity: 0; } }
 }
+
+/* No bookmarks in Lima (LimaNoBookmarks). */
+:is(#PersonalToolbar, #personal-bookmarks, #wrapper-personal-bookmarks, #bookmarks-menu-button, #wrapper-bookmarks-menu-button,
+  #star-button-box, #zen-site-data-header-bookmark, #appMenu-bookmarks-button, #appMenu-library-bookmarks-button) { display: none !important; }

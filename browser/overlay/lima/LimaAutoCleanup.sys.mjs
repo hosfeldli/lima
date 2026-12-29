@@ -9,7 +9,7 @@
  *  - in the runtime (AutoCleanup.swift): expired Browsing Rewind pages,
  *    unused thumbnails and attachment files, orphaned files, the store's log.
  *
- * It never touches tabs, notes, bookmarks, history, cookies, sign-ins, saved
+ * It never touches tabs, notes, history, cookies, sign-ins, saved
  * sessions or backups. The idle signal comes from macOS through Gecko's idle
  * service and the run goes through LimaBackground (idle, on power): nothing polls. "Free Up Space Now" runs the same thing at once. */
 import { storageCleanupDue, CLEANUP_AUTOMATIC_PREF, CLEANUP_IDLE_SECONDS, CLEANUP_LAST_PREF, THUMBNAIL_MAX_AGE_MS } from "resource://lima/ui/auto-cleanup.sys.mjs";

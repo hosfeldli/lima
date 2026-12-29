@@ -300,11 +300,11 @@ const webPage = ctx => /^https?:/.test(ctx?.win?.gBrowser?.selectedBrowser?.curr
 
 export function readingCommands() {
   return [
-    { id: "read-later", title: "Read Later", description: "Save this page to your Reading List and close the tab", icon: "bookmark", group: "Tabs", order: 4.8,
+    { id: "read-later", title: "Read Later", description: "Save this page to your Reading List and close the tab", icon: "book", group: "Tabs", order: 4.8,
       contexts: ["page"], aliases: ["reading list", "save for later", "add to reading list", "read it later"],
       available: ctx => webPage(ctx) && !ctx.isPrivate,
       run: async ctx => { await readLater(ctx.win); } },
-    { id: "reading-list", title: "Open Reading List", description: "Pages you saved to read later, and pages you're partway through", icon: "bookmark",
+    { id: "reading-list", title: "Open Reading List", description: "Pages you saved to read later, and pages you're partway through", icon: "book",
       group: "Tabs", order: 4.9, aliases: ["reading list", "read later", "saved articles", "reading history", "continue reading"],
       available: ctx => !ctx?.isPrivate,
       run: ctx => { ctx.openSearch("reading", ""); return { keepOpen: true }; } },

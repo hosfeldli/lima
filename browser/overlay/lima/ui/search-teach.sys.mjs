@@ -18,7 +18,7 @@ export const MATCH = Object.freeze({ exact: 1, words: 0.95, slip: 0.8, typing: 0
 export const PIN_AT = MATCH.typing;
 export const SINK_AT = MATCH.slip;
 /** Kinds of result Search can be taught. */
-const TEACHABLE = new Set(["tab", "history", "bookmark", "note", "recipe", "file", "app", "command", "setting"]);
+const TEACHABLE = new Set(["tab", "history", "reading", "note", "recipe", "file", "app", "command", "setting"]);
 const STOP = new Set(["a", "an", "the", "my", "of", "for", "to", "in", "on", "and", "at", "by", "with", "from", "is"]);
 
 /** The words of a query: lower case, without accents, letters and numbers. */

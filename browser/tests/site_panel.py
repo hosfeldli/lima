@@ -526,7 +526,7 @@ def main(app):
             r = step(lima, HEADER, {"url": http_url}, "http")
             check(r, problems, r["open"] and r["kind"] == "not-secure" and r["tone"] == "caution" and "Not secure" in r["words"], "http should say Not secure")
             check(r, problems, r["mark"] == "caution" and "Not secure" in (r["label"] or ""), "http should put an amber dot on the button and say so")
-            check(r, problems, r["actions"] == ["Share this page", "Capture the whole page", "Bookmark this page", "Save page to Notebook", "Inspect page"],
+            check(r, problems, r["actions"] == ["Share this page", "Capture the whole page", "Save page to Notebook", "Inspect page"],
                   "the quick actions should be labelled")
 
             r = step(lima, HEADER, {"url": https_url}, "https first visit")

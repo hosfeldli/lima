@@ -50,7 +50,7 @@ Right-click a container for **New Tab in Container**, **Rename**, **Change Iconâ
 | Site data (local storage, databases) | Yes |
 | Cache | Yes |
 | Passwords you typed into a site's sign-in box (HTTP sign-in) | Yes |
-| History and bookmarks | No, they're shared |
+| History | No, it's shared |
 | Saved passwords | Shared, but each container fills its own accounts first |
 | Camera, microphone and location permissions | No, a site you allowed is allowed everywhere |
 

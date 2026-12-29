@@ -14,7 +14,7 @@ If Lima receives payments from a search provider, that arrangement will be discl
 | Data | Policy |
 | --- | --- |
 | Browser history | Never collected or commercialized |
-| Notes and bookmarks | Never collected or commercialized |
+| Notes | Never collected or commercialized |
 | Data you let connected apps read | Never collected or commercialized by us |
 | Local source code and files | Never collected or commercialized |
 | Screenshots and documents | Never collected or commercialized |

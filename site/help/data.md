@@ -22,7 +22,7 @@ Once a day, while you're away from your Mac, Lima removes things it no longer ne
 - Backups that were cut short, damaged copies older than 30 days, and Lima's own temporary files.
 - Cache entries the browser already discarded, and page thumbnails nobody opened in 30 days.
 
-It never removes tabs, notes, bookmarks, history, sign-ins, saved sessions or backups. Settings → Data & Backup → **Free Up Space** shows how much space it last reclaimed and the total so far. Click **Free Up Space Now** to run it at once, or turn off **Free up space automatically**.
+It never removes tabs, notes, history, sign-ins, saved sessions or backups. Settings → Data & Backup → **Free Up Space** shows how much space it last reclaimed and the total so far. Click **Free Up Space Now** to run it at once, or turn off **Free up space automatically**.
 
 ## Sync
 To have your Notebook, your Cookbook and the pages in containers you link on your other Macs, see [Sync between your Macs](/help/sync).

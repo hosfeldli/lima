@@ -6,8 +6,7 @@ or browser action: a closed tab comes back in the same folder, with a toast
 saying so; Clear All comes back; ⌘⇧Z closes the reopened tab again. While
 you type in a web page's field, ⌘Z is the page's own undo and reopens
 nothing. Lima Search's undo history lists the same actions in the same
-order. ⌘D bookmarks the page with Lima's toast (no Firefox dialog or
-window) and ⌘Z takes the bookmark away; ⌘Y opens Lima Search in History.
+order. ⌘D does nothing (Lima has no bookmarks); ⌘Y opens Lima Search in History.
 
     python3 browser/tests/undo_shortcut.py build/Lima.app
 """
@@ -150,7 +149,7 @@ run(async () => {
 });
 """
 
-BOOKMARK = COMMON + r"""
+NO_BOOKMARK = COMMON + r"""
 const [root] = arguments;
 function cmd(letter) {
   const meta = new KeyboardEvent("", { key: "Meta", code: "MetaLeft" });
@@ -168,14 +167,11 @@ run(async () => {
   out.windowsBefore = windows();
   focusSidebar();
   cmd("d");
-  out.bookmarked = !!(await until(() => PlacesUtils.bookmarks.fetch({ url }), 5000));
-  out.toast = await until(() => /Bookmarked/.test(toast()) && toast(), 3000);
+  await wait(1200);
+  out.bookmarked = !!(await PlacesUtils.bookmarks.fetch({ url }));
   const panel = document.getElementById("editBookmarkPanel");
   out.firefoxPanel = !!panel && panel.state !== "closed";
   out.windowsAfter = windows();
-  focusSidebar();
-  cmdZ();
-  out.unbookmarked = await until(async () => !(await PlacesUtils.bookmarks.fetch({ url })), 5000);
   // ⌘Y: Lima Search, looking in History.
   focusSidebar();
   cmd("y");
@@ -218,12 +214,11 @@ def main():
             cleared = chrome(CLEAR, root)
             expect("Clear All, then ⌘Z brings the tabs back", cleared.get("cleared") and cleared.get("restored"), cleared)
 
-            mark = chrome(BOOKMARK, root)
+            mark = chrome(NO_BOOKMARK, root)
             if "error" in mark:
                 raise RuntimeError(mark)
-            expect("⌘D bookmarks the page, with Lima's toast", mark["bookmarked"] and "Bookmarked" in (mark["toast"] or ""), mark)
+            expect("⌘D does nothing: Lima has no bookmarks", mark["bookmarked"] is False, mark)
             expect("…and opens no Firefox dialog or window", not mark["firefoxPanel"] and mark["windowsAfter"] == mark["windowsBefore"], mark)
-            expect("⌘Z takes the bookmark away", mark["unbookmarked"], mark)
             expect("⌘Y opens Lima Search in History", mark["history"] == "history" and mark["windowsEnd"] == mark["windowsBefore"], mark)
 
             typed = chrome(TYPED, root)

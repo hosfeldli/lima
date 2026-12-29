@@ -2087,9 +2087,8 @@ img.ProseMirror-separator { display: inline !important; border: none !important;
 .welcome-progress li[data-state="done"] { background: color-mix(in srgb, var(--lima-fg) 35%, var(--lima-border)); }
 .welcome-progress li[data-state="current"] { width: 28px; background: var(--lima-fg); }
 
-.welcome-import .import-chooser { width: 100%; margin-top: 22px; }
 
-.welcome-choices { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; margin-inline-end: 8px; }
+.welcome-choices { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin-top: 18px; }
 .welcome-default[hidden] { display: none; }
 .welcome-default { display: inline-flex; align-items: center; gap: 6px; margin-inline-end: 8px; color: var(--lima-muted); font-size: var(--lima-text-sm); }
 .welcome-default input { width: 14px; height: 14px; margin: 0; accent-color: var(--lima-accent); }
@@ -2101,107 +2100,8 @@ img.ProseMirror-separator { display: inline !important; border: none !important;
 @keyframes welcome-fade { from { opacity: 0; } }
 @media (max-width: 560px) {
   .welcome-title { font-size: var(--lima-text-title); }
-  .welcome-import .welcome-actions { flex-wrap: wrap; }
+  .welcome-setup .welcome-actions { flex-wrap: wrap; }
 }
-
-/* ── Import Bookmarks (its own page and the walkthrough's second step) ─ */
-.import-page { max-width: 600px; padding-top: 40px; }
-.import-page h1 { margin: 0 0 6px; font: var(--lima-text-title-weight) var(--lima-text-title)/1.2 var(--lima-font); letter-spacing: -.018em; }
-.import-lede { max-width: 56ch; margin: 0 0 22px; line-height: 1.5; }
-.import-list { margin: 0; padding: 0; list-style: none; border-block: 1px solid var(--lima-hairline); }
-.import-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 12px; min-height: 48px; padding: 8px 2px; }
-.import-row + .import-row[data-first] { border-top: 1px solid var(--lima-hairline); }
-.import-row + .import-row:not([data-first]) { min-height: 40px; padding-top: 0; }
-.import-loading, .import-empty { grid-template-columns: 1fr; }
-.import-name { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
-.import-name strong { min-width: 4.5em; font-size: var(--lima-text-md); font-weight: 620; }
-.import-profile { overflow: hidden; color: var(--lima-secondary); text-overflow: ellipsis; white-space: nowrap; }
-.import-count { font-size: var(--lima-text-sm); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.import-actions { display: flex; justify-content: flex-end; gap: 6px; }
-.import-go { min-width: 84px; justify-content: center; }
-.import-go.done { border-color: transparent; background: transparent; color: var(--lima-secondary); opacity: 1; }
-.import-access { grid-template-columns: minmax(0, 1fr) auto; align-items: start; padding-block: 12px; }
-.import-access .import-name { flex-direction: column; gap: 3px; }
-.import-access .import-name span { max-width: 46ch; font-size: var(--lima-text-sm); line-height: 1.4; }
-.import-access .import-actions { flex-direction: column; align-items: stretch; }
-.import-outcome:empty { display: none; }
-.import-outcome { display: flex; align-items: center; gap: 12px; margin-top: 14px; font-size: var(--lima-text-sm); line-height: 1.45;
-  animation: welcome-in var(--lima-motion-open) var(--lima-ease) both; }
-.import-outcome p { flex: 1; margin: 0; }
-.import-outcome strong { font-weight: 620; }
-/* Undo is the one Lima action here, so it carries the signature accent. */
-button.import-undo { flex: none; border-color: color-mix(in srgb, var(--lima-signal) 45%, transparent); background: var(--lima-signal-fill); color: var(--lima-signal-ink); }
-button.import-undo:hover { background: color-mix(in srgb, var(--lima-signal) 26%, transparent); }
-@media (max-width: 480px) {
-  .import-row { grid-template-columns: minmax(0, 1fr) auto; }
-  .import-count { grid-column: 1; grid-row: 2; }
-  .import-actions { grid-column: 2; grid-row: 1 / span 2; }
-}
-
-/* Notes: a reading page. About 70 characters to a line at 16 px, leading
- * a little looser in dark, and a heading scale with more room above each
- * heading than below it. Applies to both editors (the .page-sheet). */
-.page-sheet { --note-measure: 68ch; max-width: calc(var(--note-measure) + 2 * var(--lima-space-5)); font-size: var(--lima-text-lg); }
-.page-sheet .page-title { font: var(--lima-text-title-weight) var(--lima-text-title)/1.2 var(--lima-font); letter-spacing: -0.012em; text-wrap: balance; }
-.page-sheet .page-body { font-size: 1rem; line-height: 1.6; text-wrap: pretty; }
-:root[lima-theme="dark"] .page-sheet .page-body { line-height: 1.66; letter-spacing: .006em; }
-.page-sheet .page-body p { margin: .55em 0; }
-.page-sheet .page-body :is(ul, ol) { margin: .45em 0; }
-.page-sheet .page-body li + li { margin-top: .15em; }
-.page-sheet .page-body :is(h1, h2, h3, h4, h5, h6) { font-family: var(--lima-font); text-wrap: balance; color: var(--lima-fg); }
-.page-sheet .page-body h1 { font-size: 1.6em; font-weight: 700; line-height: 1.22; letter-spacing: -0.01em; margin: 1.35em 0 .35em; }
-.page-sheet .page-body h2 { font-size: 1.3em; font-weight: 650; line-height: 1.28; margin: 1.3em 0 .3em; }
-.page-sheet .page-body h3 { font-size: 1.1em; font-weight: 650; line-height: 1.35; margin: 1.2em 0 .25em; }
-.page-sheet .page-body :is(h4, h5, h6) { font-size: 1em; font-weight: 650; line-height: 1.4; margin: 1.1em 0 .2em; }
-.page-sheet .page-body h6 { color: var(--lima-secondary); }
-.page-sheet .page-body > :is(h1, h2, h3, h4, h5, h6):first-child { margin-top: 0; }
-.page-sheet .page-body code { font-size: .875em; border-radius: 4px; }
-.page-sheet .page-body pre { font-size: .8125rem; line-height: 1.55; border-radius: var(--lima-radius); }
-.page-sheet .page-body blockquote { padding-left: 14px; }
-.page-sheet .page-body a { text-underline-offset: .18em; text-decoration-thickness: 1px; }
-.page-sheet .page-body ::selection { background: color-mix(in srgb, var(--lima-accent) 24%, transparent); }
-.page-sheet .page-body table { font-size: .9375em; font-variant-numeric: tabular-nums; }
-
-/* An image in the new editor: drag the corner to size it. */
-.pm-note .note-image { position: relative; display: inline-block; max-width: 100%; line-height: 0; vertical-align: bottom; }
-.pm-note .note-image > img { width: 100%; }
-.pm-note .note-image.selected-image > img { outline: 2px solid var(--lima-accent); outline-offset: 2px; }
-.pm-note .note-image-handle { position: absolute; right: -5px; bottom: -5px; width: 12px; height: 12px; border: 2px solid var(--lima-bg); border-radius: 4px;
-  background: var(--lima-accent); cursor: nwse-resize; touch-action: none; opacity: 0; transition: opacity var(--lima-duration-fast) var(--lima-ease); }
-.pm-note .note-image:is(:hover, .selected-image, .resizing) .note-image-handle { opacity: 1; }
-.pm-note .note-image.resizing { user-select: none; }
-
-/* The quiet foot of a note: word count, then the notes that link here. */
-.note-footer { margin: var(--lima-space-6) 0 0; color: var(--lima-muted); font: var(--lima-text-xs)/1.4 var(--lima-font); font-variant-numeric: tabular-nums; }
-.note-backlinks { margin-top: var(--lima-space-5); padding-top: var(--lima-space-3); border-top: 1px solid var(--lima-border); }
-.note-backlinks[hidden] { display: none; }
-.note-backlinks-title { margin: 0 0 6px; color: var(--lima-secondary); font: 650 var(--lima-text-sm)/1.3 var(--lima-font); }
-.note-backlinks-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
-.note-backlink { display: grid; gap: 1px; padding: 5px 8px; margin-inline: -8px; border-radius: var(--lima-radius); color: var(--lima-fg); text-decoration: none; }
-.note-backlink:hover { background: var(--lima-surface); }
-.note-backlink:focus-visible { outline: 2px solid var(--lima-accent); outline-offset: -2px; }
-.note-backlink-title { font: 600 var(--lima-text-md)/1.35 var(--lima-font); }
-.note-backlink-context { color: var(--lima-muted); font: var(--lima-text-sm)/1.4 var(--lima-font); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-
-/* A calculator row or chart value that can't be computed says why, beside it. */
-.calc-value[data-error]::after { content: attr(data-reason); margin-left: 8px; color: var(--lima-secondary); font: 400 var(--lima-text-xs)/1.3 var(--lima-font); white-space: normal; }
-.chart-problems { margin: 6px 0 0; color: var(--lima-secondary); font-size: var(--lima-text-xs); }
-.chart-problems[hidden] { display: none; }
-
-/* Settings → Notes → Advanced: today's note template. */
-.notes-template { display: block; width: 100%; min-height: 120px; padding: 8px 10px; border: 1px solid var(--lima-border); border-radius: var(--lima-radius);
-  background: var(--lima-bg); color: var(--lima-fg); font: var(--lima-text-sm)/1.55 var(--lima-font-mono); resize: vertical; }
-
-@media print {
-  .note-footer, .note-backlinks, .note-image-handle, .note-find { display: none !important; }
-  .page-sheet { max-width: none; }
-  .page-sheet .page-title { font-size: 24pt; }
-}
-/* A PDF saved with the note: ⌘-click (or click when not editing) downloads it. */
-.pm-note a.note-attachment { padding: 1px 6px; border: 1px solid var(--lima-border); border-radius: var(--lima-radius-inner); color: var(--lima-fg); text-decoration: none; }
-.pm-note a.note-attachment:hover { background: var(--lima-surface); }
-/* The note is the page: no focus ring around the whole of it (the caret shows focus). */
-.pm-note:focus-visible { outline: none; }
 
 /* ── Automations (Settings → Integrations) ──────────────────────────── */
 .automation-list li { cursor: default; }

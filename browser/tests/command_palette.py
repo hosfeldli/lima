@@ -445,7 +445,7 @@ def main(app):
                 expect(f"first results under {first:.0f} ms", (out["firstMs"] or 999) < first, f"{out['firstMs']:.1f} ms")
                 expect("780 px panel with the preview", out["width"] == 780, out["width"])
                 expect("empty panel shows at most eight rows", out["emptyRows"] <= 8, out["emptyRows"])
-                expect("a new profile's first Search offers first steps", {"cmd:import-bookmarks", "cmd:welcome-tour", "cmd:settings"} <= set(out["starters"]), out["starters"])
+                expect("a new profile's first Search offers first steps", {"cmd:welcome-tour", "cmd:settings"} <= set(out["starters"]), out["starters"])
                 expect("clear all puts Clear All first", out["clearAll"] == "cmd:clear-all", out["clearAll"])
                 for word in ("tutorial", "tour", "onboarding", "welcome", "help"):
                     key = out["tutorial"] if word == "tutorial" else out[f"lead-{word}"]
@@ -475,7 +475,7 @@ def main(app):
                 expect("all-windows clear: no question, one Undo", not checks["allWindows"]["asked"] and checks["allWindows"]["closed"] and checks["allWindows"]["undo"], checks["allWindows"])
                 expect(f"search panel visible under {visible:.0f} ms", (checks["searchOpenMs"] or 999) < visible, f"{checks['searchOpenMs']:.1f} ms")
                 expect(f"search first results under {first:.0f} ms", (checks["searchFirstMs"] or 999) < first, f"{checks['searchFirstMs']:.1f} ms")
-                expect("@ shows the scopes", checks["scopes"][:9] == ["@tabs", "@notes", "@cookbook", "@history", "@bookmarks", "@files", "@apps", "@clipboard", "@mcp"], checks["scopes"])
+                expect("@ shows the scopes", checks["scopes"][:8] == ["@tabs", "@notes", "@cookbook", "@history", "@files", "@apps", "@clipboard", "@mcp"], checks["scopes"])
                 expect("settings searchable from Search", checks["settingInSearch"], checks["settingInSearch"])
                 expect("the footer names ⌘↩ new tab and ⌘L this tab", all(part in checks["pageFoot"] for part in ("⌘↩ new tab", "⌘L this tab", "→ actions")), checks["pageFoot"])
                 expect("undo puts Undo History first", checks["undoFirst"] == "cmd:undo-history", checks["undoFirst"])

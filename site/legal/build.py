@@ -136,7 +136,7 @@ def page(slug, meta, body):
 
 
 NOTICES = [
-    ("Your data stays on your Mac.", "Notes, bookmarks and the timeline are kept on your Mac. Lima has no accounts and no cloud copy."),
+    ("Your data stays on your Mac.", "Notes and the timeline are kept on your Mac. Lima has no accounts and no cloud copy."),
     ("No tracking.", "Lima collects no usage statistics, analytics or telemetry, and doesn't record your activity."),
     ("No built-in AI.", "AI apps reach Lima only if you connect them, and only with the access you grant."),
     ("Google is the default search engine.", "For new installs. Change it in Settings; Lima never changes your choice."),

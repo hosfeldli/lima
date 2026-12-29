@@ -16,7 +16,7 @@ import LimaStorage
 //    copies older than 30 days, Lima's temporary files older than a day;
 //  - the store's write-ahead log, folded back into the database.
 //
-// Nothing you can see is removed: no note, tab, bookmark, saved session or
+// Nothing you can see is removed: no note, tab, saved session or
 // backup. The result and the running total are kept (store meta) for
 // Settings → Data.
 

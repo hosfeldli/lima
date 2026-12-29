@@ -1,11 +1,11 @@
 ---
 title: Getting started
-summary: Install Lima, bring your bookmarks and find your way around in a few minutes.
+summary: Install Lima and find your way around in a few minutes.
 ---
 ## Install Lima
 1. [Download Lima](/download) and open Lima.dmg.
 2. Drag Lima to Applications, then open it. It's signed and notarized by Apple, and there's no account to create.
-3. On the Welcome page, choose **Get Started**, bring your bookmarks over if you like, then **Start Browsing**. Two boxes beside it, both unticked, make Lima your default browser and show [Today](/help/today-and-google) each morning. You can import later (see [Import bookmarks](/help/import-bookmarks)).
+3. On the Welcome page, choose **Get Started**, then **Start Browsing**. Two boxes above it, both unticked, make Lima your default browser and show [Today](/help/today-and-google) each morning.
 4. A short tour then shows five things on the real controls, one per card: Lima Search, keeping a tab, the broom and Clear All, Save to Notebook and Browsing Rewind. **Try It** opens or does the thing for real; when you do it yourself (pin a tab, save a note), the card ticks itself off and moves on. **More to try** lists the rest (Glance and split view, Mini Lima, containers, Sync, Lock Lima and Automations), each a button that opens it in Lima Search. **Skip** ends it; search for `tutorial` to see it again.
 
 Lima needs a Mac with Apple Silicon and macOS 14 or later.
@@ -31,7 +31,7 @@ The button with Lima's mark at the top right of the toolbar opens the **Lima Men
 
 - **New**: New Tab, New Window, New Private Window, New Mini Lima and **New Tab in Container** (your containers, and New Container…).
 - **Lima**: Lima Search, Notebook, Browsing Rewind, Clean Up Tabs… and Clear All Tabs.
-- **Library**: Bookmarks and History (each with your recent pages), Downloads, Passwords, and Extensions and Themes.
+- **Library**: History (with your recent pages), Downloads, Passwords, and Extensions and Themes.
 - **This page**: Find in Page…, Translate Page, a **Zoom** row (−, the zoom, + and full screen; the menu stays open while you zoom), Print…, Save Page As… and Inspect Page.
 - **Lima itself**: More Tools (Task Manager, Web Developer Tools, Browser Console, Responsive Design Mode, Page Source), Settings…, Help (Lima Help, Welcome Tour, Report Issue…, Troubleshooting Information, About Lima) and Quit Lima.
 

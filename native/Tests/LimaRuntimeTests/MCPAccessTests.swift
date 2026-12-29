@@ -225,7 +225,7 @@ private let browserReadKinds: Set<String> = MCPTools.browserReads
     defer { try? FileManager.default.removeItem(at: dir) }
     let app = try await TestApp.connect(runtime, name: "Claude")
     // Every kind is read or create, and only create kinds change anything.
-    #expect(Set(MCPCapability.allCases.map(\.rawValue)) == ["tabs.read", "notes.read", "notes.write", "bookmarks", "history", "clipboard.read", "utilities",
+    #expect(Set(MCPCapability.allCases.map(\.rawValue)) == ["tabs.read", "notes.read", "notes.write", "history", "clipboard.read", "utilities",
                                                              "arrange.folders", "arrange.files", "pages.summary"])
     #expect(MCPCapability.allCases.filter { $0.kind == .create } == [.notesWrite])
     #expect(MCPCapability.allCases.filter { $0.kind == .arrange } == [.arrangeFolders, .arrangeFiles])
@@ -364,12 +364,12 @@ private let browserReadKinds: Set<String> = MCPTools.browserReads
                                                                            "kinds": .array([.string("tabs.read"), .string("notes.read"), .string("tabs.manage")])]).result)
     #expect(saved["kinds"]?.arrayValue == [.string("tabs.read"), .string("notes.read")], "kinds Lima doesn't offer are left out")
     #expect(await call(runtime, "mcp.access.applyKinds", ["id": .string("claude"), "preset": saved["id"] ?? .null]).ok)
-    #expect(try await app.quiet("bookmarks_search", ["query": .string("x")]).0.error?.code == .notAuthorized)
+    #expect(try await app.quiet("history_search", ["query": .string("x")]).0.error?.code == .notAuthorized)
     #expect(await call(runtime, "mcp.access.deletePreset", ["id": .string("read-only")]).error?.code == .badRequest)
     #expect(await call(runtime, "mcp.access.deletePreset", ["id": saved["id"] ?? .null]).ok)
     // Everything again is the same as no limit.
     #expect(await call(runtime, "mcp.access.applyKinds", ["id": .string("claude"), "preset": .string("everything")]).ok)
-    #expect(try await app.quiet("bookmarks_search", ["query": .string("x")]).0.ok)
+    #expect(try await app.quiet("history_search", ["query": .string("x")]).0.ok)
     #expect(await call(runtime, "mcp.access.applyKinds", ["id": .string("claude"), "kinds": .array([])]).error?.code == .badRequest)
     // Only Lima's own windows change presets.
     #expect(await call(runtime, "mcp.access.applyKinds", ["id": .string("claude"), "preset": .string("everything")], origin: .mcp, session: app.session).error?.code == .notAuthorized)
@@ -484,6 +484,6 @@ private let browserReadKinds: Set<String> = MCPTools.browserReads
     // shell, settings or image tools.
     let names = Set(MCPTools.catalog.map(\.name))
     #expect(names.isDisjoint(with: ["lima_screenshot_region", "lima_canvas_new", "automation_run", "image_convert", "files_read", "lima_github_inbox"]))
-    #expect(names.isSuperset(of: ["tabs_list", "browser_context", "cleanup_preview", "notes_get", "bookmarks_search", "history_search"]))
+    #expect(names.isSuperset(of: ["tabs_list", "browser_context", "cleanup_preview", "notes_get", "history_search"]))
     #expect(names.isDisjoint(with: MCPTools.removed) && names.isDisjoint(with: MCPTools.removedPageTools))
 }

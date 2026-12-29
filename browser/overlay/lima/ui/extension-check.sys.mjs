@@ -27,7 +27,7 @@ const SEES = [
   ["history", "Can read and delete your browsing history"],
   ["topSites", "Sees the sites you visit most"],
   ["sessions", "Sees the tabs you closed recently"],
-  ["bookmarks", "Can read and change your bookmarks"],
+  ["bookmarks", "Can read and change your Reading List and Notebook folders"],
   ["cookies", "Can read the cookies sites keep, which can keep you signed in"],
   ["webRequest", "Can watch the requests pages make"],
   ["webRequestBlocking", "Can block or change the requests pages make"],

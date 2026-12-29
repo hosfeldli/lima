@@ -298,7 +298,7 @@ enum MCPTools {
     /// as arranging tools, under their own switch.
     static let removed: Set<String> = [
         "tabs_open", "tabs_close", "tabs_switch", "tabs_navigate",
-        "cleanup_apply", "bookmarks_add", "timeline_reopen",
+        "cleanup_apply", "bookmarks_add", "bookmarks_search", "timeline_reopen",
         // Lima 5
         "automation_run", "automation_list", "lima_media_playpause", "lima_media_next", "lima_media_previous", "lima_audio_output",
         "lima_audio_volume", "lima_screenshot_display", "lima_screenshot_region", "lima_screenshot_window", "lima_workspace_new",
@@ -309,7 +309,7 @@ enum MCPTools {
     /// removed on 2026-12-08.
     static let removedPageTools: Set<String> = ["page_read", "page_find", "page_screenshot"]
 
-    static let readOnlyPromise = "Apps connected to Lima can read your tab, history and bookmark titles and addresses, notes and Browsing Rewind, "
+    static let readOnlyPromise = "Apps connected to Lima can read your tab and history titles and addresses, notes and Browsing Rewind, "
         + "and create or edit notes, canvases and research boards. When the user allows it, they can also arrange folders and files. "
         + "They can't control the browser (open, close, switch or reload tabs), run Cleanup, or see what a page holds."
 
@@ -323,10 +323,10 @@ enum MCPTools {
     }
 
     /// Everything a tool can ask the browser for: reads of titles, addresses,
-    /// folders, bookmarks and history. Never a page's contents.
+    /// folders and history. Never a page's contents.
     static let browserReads: Set<String> = [
         "mcp.context", "mcp.tabs.list", "mcp.tabs.describe", "mcp.folders.list",
-        "mcp.cleanup.preview", "mcp.bookmarks.search", "mcp.history.search", "notesOutline", "utils.transform",
+        "mcp.cleanup.preview", "mcp.history.search", "notesOutline", "utils.transform",
     ]
     /// The one browser request that carries a page's text: Reader View's
     /// article, for pages_summary alone (KeySentences picks from it).

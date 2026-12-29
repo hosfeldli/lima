@@ -11,7 +11,7 @@ One rule governs every change: nothing may make ordinary browsing more complicat
 3. **Tabs, folders, Clear All and Cleanup.** One sidebar: Essentials, pinned tabs, folders (with optional Folder Rules), and temporary tabs and groups. Clear All closes temporary tabs and Cleanup tidies them; both protect work in progress, preview where it matters and offer one Undo.
 4. **The Notebook and the timeline.** A local Notebook with a structured editor, Save to Notebook (⌥⌘S) and Quick Note (⌥⌘N). Browsing Rewind keeps closed and cleared pages, with thumbnails, for 30 days.
 5. **One front door.** Lima Search: ⌘T, ⌘K, ⌘L and ⌘Space (once Spotlight has another shortcut) open the same panel with one ranked list of places, tabs, notes, commands, settings, utilities and connected tools. ⌘L opens what you choose in this tab; the others open a new tab.
-6. **Lightweight extras.** Search-page cleanup, Apple Passwords and passkeys, bookmark import, small utilities (calculator, formatter, password generator, emoji, audio), deterministic Automations (from ⌘K, a shortcut, a schedule, a site or coming back to the Mac), Today (an opt-in page for the start of the day that never takes focus), and MCP connections that stay out of sight until someone turns them on.
+6. **Lightweight extras.** Search-page cleanup, Apple Passwords and passkeys, small utilities (calculator, formatter, password generator, emoji, audio), deterministic Automations (from ⌘K, a shortcut, a schedule, a site or coming back to the Mac), Today (an opt-in page for the start of the day that never takes focus), and MCP connections that stay out of sight until someone turns them on.
 
 ## Not in Lima
 

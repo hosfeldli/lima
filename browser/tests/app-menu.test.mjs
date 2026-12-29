@@ -11,7 +11,7 @@ test("the Lima Menu is five calm groups, with the items Liam kept", () => {
   assert.deepEqual(APP_MENU.map(group => group.group), ["new", "lima", "library", "page", "app"]);
   const labels = APP_MENU.flatMap(group => group.items.map(item => item.label));
   for (const label of ["New Tab", "New Window", "New Private Window", "New Mini Lima", "New Tab in Container", "Lima Search", "Notebook",
-    "Browsing Rewind", "Clean Up Tabs…", "Clear All Tabs", "Bookmarks", "History", "Downloads", "Passwords", "Extensions and Themes",
+    "Browsing Rewind", "Clean Up Tabs…", "Clear All Tabs", "History", "Downloads", "Passwords", "Extensions and Themes",
     "Find in Page…", "Translate Page", "Zoom", "Print…", "Save Page As…", "Inspect Page", "More Tools", "Settings…", "Help", "Quit Lima"]) {
     assert.ok(labels.includes(label), `${label} is in the menu`);
   }
@@ -29,7 +29,7 @@ test("every item does exactly one thing, with a Lima icon and a Title Case label
     assert.ok(isTitleCase(item.label), `${item.label} is Title Case`);
     if (item.icon) assert.ok(icons[item.icon], `${item.label}'s icon ${item.icon} is in icons.json`);
   }
-  assert.deepEqual(Object.keys(SUBMENUS).sort(), ["bookmarks", "help", "history"]);
+  assert.deepEqual(Object.keys(SUBMENUS).sort(), ["help", "history"]);
   assert.deepEqual(TOOLS.map(tool => tool.label), ["Task Manager", "Web Developer Tools", "Browser Console", "Responsive Design Mode", "Page Source"]);
   for (const tool of TOOLS) assert.ok(tool.menu && tool.key && isTitleCase(tool.label), tool.label);
 });

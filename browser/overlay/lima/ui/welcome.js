@@ -1,20 +1,17 @@
 import { bridge, el, errorText, limaMark, setPage } from "./lib.js";
 import { companion } from "./companion.js";
-import { importChooser } from "./import.js";
 
 /* The walkthrough: two screens, under a minute. Welcome (with Pip) and
- * Import (bookmarks, skippable, with quiet default-browser and Today
- * checkboxes, both unticked).
+ * Make it yours (the default-browser and Today checkboxes, both unticked).
  * Start Browsing then shows the Welcome Tour as coach marks on the real
  * sidebar, broom and Lima Search (LimaTour), instead of more pages. */
 
-const STEPS = ["welcome", "bookmarks"];
+const STEPS = ["welcome", "setup"];
 
 export function renderWelcome(app) {
   setPage("Welcome to Lima");
   document.documentElement.classList.add("welcome-page");
   let index = 0;
-  let imported = false;
 
   const status = el("p", { class: "welcome-status", role: "status" });
   const progress = el("ol", { class: "welcome-progress", "aria-label": "Steps" },
@@ -36,7 +33,7 @@ export function renderWelcome(app) {
       lede("A calm Mac browser, built on Zen, that keeps your tabs in order."),
       actions(next("Get Started"))),
 
-    bookmarks: () => {
+    setup: () => {
       const makeDefault = el("input", { type: "checkbox", id: "welcome-default" });
       const defaultRow = el("label", { class: "welcome-default", for: "welcome-default", hidden: true }, makeDefault, "Make Lima your default browser");
       bridge.browser("welcomeDefaultStatus", {}).then(isDefault => { defaultRow.hidden = !!isDefault; }).catch(() => {});
@@ -49,13 +46,11 @@ export function renderWelcome(app) {
         try { await bridge.browser("finishWelcome", { makeDefault: makeDefault.checked, showToday: showToday.checked }); }
         catch (error) { status.textContent = errorText(error); start.disabled = false; }
       } }, "Start Browsing");
-      const chooser = importChooser({ onImported: result => { if (result.added) imported = true; } });
-      chooser.addEventListener("import-undone", () => { imported = false; });
-      return el("section", { class: "welcome-screen welcome-import" },
-        heading("Bring your bookmarks"),
-        lede("Each browser's bookmarks go into a folder of their own. Nothing changes in the other browser. You can skip this."),
-        chooser,
-        actions(back(), el("span", { class: "spacer" }), el("div", { class: "welcome-choices" }, defaultRow, todayRow), start));
+      return el("section", { class: "welcome-screen welcome-setup" },
+        heading("Make it yours"),
+        lede("You can change this in Settings whenever you like."),
+        el("div", { class: "welcome-choices" }, defaultRow, todayRow),
+        actions(back(), start));
     },
   };
 

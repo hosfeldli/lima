@@ -22,14 +22,14 @@ For any other app that supports MCP, choose **Copy setup for another app** and p
 
 ## What apps can do
 Apps connected to Lima **read** and **create**, nothing more. Any connected app can:
-- **read** the titles and addresses of your open tabs and tab folders, your notes, canvases and research boards, bookmarks, history, Browsing Rewind (tabs you closed) and, if it's on, clipboard history;
+- **read** the titles and addresses of your open tabs and tab folders, your notes, canvases and research boards, history, Browsing Rewind (tabs you closed) and, if it's on, clipboard history;
 - see what Cleanup suggests, without applying it;
 - **create and edit** notes, canvases and research boards (each change is one step you can undo);
 - use Lima's calculators and formatters.
 
 It **never** sees what a page holds: not its text, what you selected or a picture of it. If you want an app to work with a page, copy the text into the app yourself.
 
-It can **never** control the browser: it can't open, close, move, switch or reload tabs, organize tab folders, run Cleanup, Clear All or automations, add bookmarks, reopen closed tabs or change your settings. When you ask it for one of those, it tells you what to do in Lima instead. An app that tries a tool Lima no longer offers is refused, and the try is listed under Activity.
+It can **never** control the browser: it can't open, close, move, switch or reload tabs, organize tab folders, run Cleanup, Clear All or automations, reopen closed tabs or change your settings. When you ask it for one of those, it tells you what to do in Lima instead. An app that tries a tool Lima no longer offers is refused, and the try is listed under Activity.
 
 Some things no app can ever have, whatever it asks: your **passwords** and **passkeys**, **cookies**, **private windows**, **shell commands** and files on your Mac, Lima's **settings** and **updates**. While Lima is locked with a PIN, apps wait until you unlock it.
 

@@ -29,7 +29,7 @@ public struct SearchLesson: Codable, Equatable, Sendable {
     public var title: String
     /// Where it lives, in words ("Notes ▸ 2026 taxes", "irs.gov ▸ Get transcript").
     public var place: String
-    /// The kind of result it was: tab, history, bookmark, page, note, command, setting, file, app.
+    /// The kind of result it was: tab, history, reading, page, note, command, setting, file, app.
     public var source: String
     /// Seconds since 1970.
     public var at: Double
@@ -55,7 +55,7 @@ public struct SearchLesson: Codable, Equatable, Sendable {
     }
 
     static let targets = ["url:", "note:", "command:", "file:", "app:"]
-    static let sources: Set<String> = ["tab", "history", "bookmark", "page", "note", "recipe", "command", "setting", "file", "app"]
+    static let sources: Set<String> = ["tab", "history", "bookmark", "reading", "page", "note", "recipe", "command", "setting", "file", "app"]
 }
 
 extension LearningEngine {

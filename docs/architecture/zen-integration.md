@@ -1,12 +1,12 @@
 # How Lima integrates with Zen
 
 Every Lima surface is a page at `about:lima?…` that opens in an ordinary Zen tab, so tabs, folders,
-Essentials/pinning, split view, Glance, session restore, history and bookmarks apply to it unchanged.
+Essentials/pinning, split view, Glance, session restore and history apply to it unchanged.
 
 | URL | Surface |
 |---|---|
 | `about:lima?note=<id>` | A note (classic editor or canvas, by the note's kind) |
-| `about:lima?view=notes` | Notes index, organized by bookmark folders, plus trash |
+| `about:lima?view=notes` | Notes index, organized in folders, plus trash |
 | `about:lima?view=rewind` | Browsing Rewind |
 | `about:lima?view=today` | Today |
 | `about:lima?view=cleanup&scope=` | Review Cleanup |
@@ -15,7 +15,8 @@ Essentials/pinning, split view, Glance, session restore, history and bookmarks a
 | `about:lima?view=tools|audio|activity|welcome|import|whats-new|mini` | Lima tools, audio, Command History, onboarding, What's New, Mini Lima |
 | `?view=workspaces|agents|terminal|studio|image`, `?terminal=`, `?view=chat|schedules` | Lima 5 addresses: a page that says where that work lives now, Data & Backup (conversation export) or Automations. `consolidation.py` checks each |
 
-## Notes are bookmarks
+## Notes are kept as bookmarks
+Lima has no bookmarks you can see (`LimaNoBookmarks`); this is only where the Notebook keeps its folders.
 `LimaNotesBookmarks.sys.mjs` keeps every note as a bookmark to `about:lima?note=<id>`. The bookmark tree is
 the organization: folders are note folders, the bookmark title is the note title (both directions), moving
 the bookmark moves the note. Deleting a note's last bookmark moves the note to Lima's trash (content kept,

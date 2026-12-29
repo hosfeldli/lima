@@ -196,9 +196,9 @@ test("commands rank with tabs, history and notes by how well their name matches"
 test("a new Lima Search offers first steps until you've run something", () => {
   const command = id => ({ id, title: id, contexts: [] });
   const commands = [...STARTER_COMMANDS, "note", "clear-all"].map(command);
-  assert.deepEqual(starterRows({ commands }).map(item => item.id), ["import-bookmarks", "make-default", "welcome-tour", "settings"]);
+  assert.deepEqual(starterRows({ commands }).map(item => item.id), ["make-default", "welcome-tour", "settings"]);
   // Already the default browser: that row isn't offered, the others are.
-  assert.deepEqual(starterRows({ commands: commands.filter(item => item.id !== "make-default") }).map(item => item.id), ["import-bookmarks", "welcome-tour", "settings"]);
+  assert.deepEqual(starterRows({ commands: commands.filter(item => item.id !== "make-default") }).map(item => item.id), ["welcome-tour", "settings"]);
   // Anything recent, pinned or fitting the selection replaces them.
   assert.deepEqual(starterRows({ commands, recent: ["note"] }), []);
   assert.deepEqual(starterRows({ commands, pinned: ["clear-all"] }), []);

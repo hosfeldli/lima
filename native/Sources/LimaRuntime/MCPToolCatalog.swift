@@ -6,7 +6,7 @@ import LimaProtocol
 /// docs/architecture/mcp-server.md lists them for people and AI developers.
 extension MCPTools {
     /// No tool returns what a page holds (its text, DOM or a picture of it):
-    /// apps see tab, history and bookmark titles and addresses only
+    /// apps see tab and history titles and addresses only
     /// (decided 2026-12-08). page_read, page_find and page_screenshot are
     /// refused with MCPTools.removedPageMessage.
     static let catalog: [MCPToolDefinition] = contextTools + tabTools + organizeTools + arrangeTools + summaryTools + noteTools + noteBlockTools + canvasTools + placesTools + utilityTools
@@ -395,7 +395,7 @@ extension MCPTools {
         },
     ]
 
-    // MARK: Bookmarks, history and the timeline
+    // MARK: History and the timeline
 
     static let timelineEntry = out(["id": type("string"), "title": type("string"), "url": type("string"), "closedAt": type("string"),
                                     "reason": .object(["type": .string("string"), "description": .string("closed, cleanup, clear (Clear All), folder or dismissed.")]),
@@ -403,23 +403,6 @@ extension MCPTools {
                                    required: ["id", "title", "url", "closedAt", "reason"])
 
     static let placesTools: [MCPToolDefinition] = [
-        MCPToolDefinition(
-            name: "bookmarks_search", grant: .bookmarks, title: "Search bookmarks",
-            description: "Search the user's bookmarks by title or address (web addresses only).",
-            properties: ["query": string("Words to find.", maxLength: 500)].merging(paging(limit: 50)) { $1 }, required: ["query"], hints: .read,
-            output: out(["bookmarks": array(out(["id": type("string"), "title": type("string"), "url": type("string")], required: ["id", "title", "url"]))]
-                .merging(pageOutput) { $1 }, required: ["bookmarks", "total", "nextCursor"])
-        ) { call in
-            let query = call.string("query") ?? ""
-            call.target = "bookmarks matching " + quoted(query)
-            try await call.require(.bookmarks, "search your bookmarks")
-            let found = (try await call.browser("mcp.bookmarks.search", ["query": .string(query)]).arrayValue ?? []).map { item -> JSONValue in
-                .object(["id": item["guid"] ?? .string(""), "title": item["title"] ?? .string(""), "url": item["url"] ?? .string("")])
-            }
-            let page = try page(found, call)
-            return MCPResult(found.isEmpty ? "No bookmarks match \(quoted(query))." : "\(plural(found.count, "bookmark")) match \(quoted(query))\(page.range).",
-                             ["bookmarks": .array(page.items)].merging(page.fields) { $1 })
-        },
         MCPToolDefinition(
             name: "history_search", grant: .history, title: "Search history",
             description: "Search pages the user visited, newest first, by words in the title or address and/or a time range. Private windows are never included. For tabs the user closed or cleared, timeline_search is better.",

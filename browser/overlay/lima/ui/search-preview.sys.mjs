@@ -37,7 +37,7 @@ export function previewKind(item) {
   if (kind === "command" || item.cmd) return "command";
   if (kind === "tool" || kind === "calculation") return "answer";
   if (kind === "suggestion" || item.key === "web" || item.key === "try:web") return "search";
-  if (kind === "history" || kind === "bookmark" || (item.browser && item.url)) return "page";
+  if (kind === "history" || kind === "reading" || (item.browser && item.url)) return "page";
   return "other";
 }
 
@@ -62,7 +62,7 @@ export function previewButtons(item, { isPrivate = false } = {}) {
   }
 }
 
-const KIND_META = { tab: "Tab", history: "History", bookmark: "Bookmark", note: "Note", file: "File", app: "App", recipe: "Recipe",
+const KIND_META = { tab: "Tab", history: "History", reading: "Reading List", note: "Note", file: "File", app: "App", recipe: "Recipe",
   clip: "Clipboard", undo: "Undo", suggestion: "", calculation: "", tool: "", setting: "Setting", command: "" };
 
 /** The short label at the right of a row in the wide panel: the folder or
@@ -196,4 +196,4 @@ export const KEYS = Object.freeze([
 export const FOOT_KEYS = Object.freeze([["↑↓", "move"], ["↩", "open"], ["⌘↩", "new tab"], ["⌘L", "this tab"], ["⇥", "scope"], ["→", "actions"]]);
 
 /** The scopes the @ preview offers as chips, in order (no "All"). */
-export const CHIP_SCOPES = Object.freeze(["tabs", "notes", "cookbook", "history", "files", "bookmarks", "commands"]);
+export const CHIP_SCOPES = Object.freeze(["tabs", "notes", "cookbook", "history", "files", "commands"]);

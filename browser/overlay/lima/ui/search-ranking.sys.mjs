@@ -6,7 +6,7 @@
  *   the open tab already showing it), a strongly matching open tab, a native
  *   tool answer, otherwise "Search the web". Slower sources never take row
  *   one, so Enter is predictable.
- * - "In Lima" holds tabs, notes, bookmarks, history, files, commands and
+ * - "In Lima" holds tabs, notes, history, files, commands and
  *   settings, ranked together; at most three search suggestions come last.
  * - Rows pointing at the same page merge into one row.
  * - Once the user moves the selection, the visible rows are frozen: later
@@ -30,7 +30,6 @@ export const SCOPES = [
   { id: "notes", label: "Notes", aliases: ["note"] },
   { id: "cookbook", label: "Cookbook", aliases: ["recipes", "recipe"] },
   { id: "history", label: "History" },
-  { id: "bookmarks", label: "Bookmarks", aliases: ["bookmark"] },
   { id: "files", label: "Files", aliases: ["file"] },
   { id: "apps", label: "Apps", aliases: ["app"] },
   { id: "clipboard", label: "Clipboard", aliases: ["clip", "copied"] },
@@ -257,11 +256,11 @@ function normalizeOnce(url) {
 }
 
 // Search order (Lima 6 brief): exact URL or domain (Best Match), open tab,
-// frequent site, bookmark, history, note. A site's frecency lifts history
-// toward bookmarks; only a very frequent one passes them.
-const KIND_BONUS = { tab: 18, workspace: 12, bookmark: 10, command: 7, app: 7, setting: 6, chat: 5, history: 4, note: 3, file: 3, other: 0 };
-const KIND_RANK = { tab: 3, note: 2, chat: 2, bookmark: 2, history: 1 };
-const KIND_LABEL = { tab: "Open tab", bookmark: "Bookmarked", history: "History" };
+// frequent site, Reading List page, history, note. A site's frecency lifts history
+// toward those; only a very frequent one passes them.
+const KIND_BONUS = { tab: 18, workspace: 12, reading: 10, command: 7, app: 7, setting: 6, chat: 5, history: 4, note: 3, file: 3, other: 0 };
+const KIND_RANK = { tab: 3, note: 2, chat: 2, reading: 2, history: 1 };
+const KIND_LABEL = { tab: "Open tab", reading: "Reading List", history: "History" };
 const DAY = 86_400_000;
 
 /** One local candidate's score. `item.score` (from the native index) counts
@@ -288,7 +287,7 @@ function scoreWithMatch(relevance, item, now) {
   return Math.round(score * 10) / 10;
 }
 
-/** Merges tabs, bookmarks and history for the same page into one row:
+/** Merges tabs, Reading List pages and history for the same page into one row:
  * the open tab wins, and its subtitle names every source. */
 export function dedupe(items) {
   const byURL = new Map();
@@ -394,16 +393,16 @@ export function parseShortcuts(text) {
 export const formatShortcuts = list => (list ?? []).map(({ keyword, url }) => `${keyword} ${url.replace(/^https:\/\//, "")}`).join("\n");
 
 /** What a typed keyword means. `shortcuts` are yours ({ keyword, url }),
- * then bookmark keywords (same shape, `kind: "bookmark"`), then search
+ * then search
  * engine keywords ({ keyword, engine }). A shortcut alone opens its site; a
  * keyword and words fill %s or search that engine. Returns { kind, keyword,
  * url } or { kind: "engine", keyword, engine, query }, or null. */
-export function shortcutMatch(text, { shortcuts = [], bookmarks = [], engines = [] } = {}) {
+export function shortcutMatch(text, { shortcuts = [], engines = [] } = {}) {
   const typed = String(text ?? "").trim();
   const match = typed.match(/^(\S+)(?:\s+([\s\S]+))?$/);
   if (!match) return null;
   const keyword = match[1].toLowerCase(), rest = match[2]?.trim() ?? "";
-  for (const [list, kind] of [[shortcuts, "site"], [bookmarks, "bookmark"]]) {
+  for (const [list, kind] of [[shortcuts, "site"]]) {
     const found = list.find(item => item.keyword === keyword);
     if (!found) continue;
     const filled = found.url.includes("%s");
@@ -473,7 +472,7 @@ export function parseTimeFilter(raw, now = new Date()) {
 // MARK: Intent
 
 const QUESTION = /^(?:who|what|when|where|why|how|which|is|are|can|could|does|do|did|should|will|would)\b.*\s\S/i;
-const COMMAND_VERBS = /^(?:new|open|close|clear|clean|show|hide|turn|toggle|set|use|change|save|copy|paste|format|convert|generate|make|reopen|import|export|mute|play|pause|lock|start|stop|run|add|remove|move|group|bookmark|find|compare|count|hash|encode|decode|sort|test)\b/i;
+const COMMAND_VERBS = /^(?:new|open|close|clear|clean|show|hide|turn|toggle|set|use|change|save|copy|paste|format|convert|generate|make|reopen|import|export|mute|play|pause|lock|start|stop|run|add|remove|move|group|find|compare|count|hash|encode|decode|sort|test)\b/i;
 
 /** What someone typing `text` most likely wants, without any model:
  * "navigate" (an address), "calculate" (a sum or conversion, `answer`

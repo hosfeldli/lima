@@ -60,7 +60,7 @@
   width: 16px;
   height: 16px;
 }
-/* Pages from History and Bookmarks keep their own favicons. */
+/* Pages from History keep their own favicons. */
 :root[lima-window] #lima-app-menu .lima-app-menu-page :is(.menu-icon, .menu-iconic-icon) { -moz-context-properties: none; }
 
 /* Zoom: − 100% + and full screen, in one row. */

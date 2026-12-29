@@ -591,7 +591,7 @@ extension Runtime {
             workspaces.isEmpty ? nil : "workspaces.json    Lima 5 AI workspaces, without their access tokens.",
             "",
             "Not included: clipboard history, Browsing Rewind and connected apps' access, which stay on this Mac.",
-            "Bookmarks and passwords: export them from the browser (Bookmarks → Manage Bookmarks, and Passwords).",
+            "Passwords: export them from Passwords in Lima's menu.",
         ].compactMap { $0 }.joined(separator: "\n")
         try Data((readme + "\n").utf8).write(to: root.appendingPathComponent("README.txt"))
         return (count, workspaces.count, saved.count)

@@ -6,7 +6,7 @@ Lima is a calm Mac browser built on [Zen](https://zen-browser.app) and Firefox. 
 - **⌘K for everything.** Every command and setting in one palette, and search with instant answers and a calculator.
 - **A Notebook in the browser.** A structured editor, Save to Notebook (⌥⌘S) and Quick Note (⌥⌘N).
 - **Browsing Rewind.** A timeline of closed and cleared pages, with thumbnails, kept on your Mac for 30 days.
-- **Everyday browsing, done right.** Search-page cleanup (hide AI answers, ads and Shorts), Apple Passwords and passkeys, bookmark import from Safari, Chrome, Arc, Brave, Edge, Firefox and Zen, Firefox add-ons, and small utilities (calculator, formatter, password generator, emoji, audio).
+- **Everyday browsing, done right.** Search-page cleanup (hide AI answers, ads and Shorts), Apple Passwords and passkeys, Firefox add-ons, and small utilities (calculator, formatter, password generator, emoji, audio).
 - **Automations.** Deterministic steps you set up once. No AI.
 - **MCP, when you want it.** AI apps you choose can connect to Lima with per-app, per-scope permissions, hard denials, an activity log and Undo. Lima can also connect to MCP servers and run their tools as forms. Off until you turn it on in Settings → Integrations.
 

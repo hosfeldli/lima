@@ -219,7 +219,7 @@ public final class CapabilityRegistry: @unchecked Sendable {
         func open(_ url: String) -> CapabilityHandler { { _, _, _ in CapabilityResult.open(url) } }
 
         // Navigate: every Lima surface (rail order is bottom-up by rank)
-        add("open.notes", "Notes", "All notes, organized by your bookmark folders", category: "navigate", icon: "note", keywords: ["notebook"], rank: 1, handler: open("about:lima?view=notes"))
+        add("open.notes", "Notes", "All notes, organized in folders", category: "navigate", icon: "note", keywords: ["notebook"], rank: 1, handler: open("about:lima?view=notes"))
         add("open.activity", "Command History", "Commands Lima ran since it started", category: "navigate", icon: "activity", keywords: ["history", "log", "timeline"], rank: 5, handler: open("about:lima?view=activity"))
         add("open.audio", "Audio", "Output device, volume and now playing", category: "navigate", icon: "audio", rank: 8, handler: open("about:lima?view=audio"))
         add("open.integrations", "Integrations & Settings", "Connected apps, grants and storage", category: "navigate", icon: "integrations", keywords: ["settings", "preferences"], rank: 9, handler: open("about:lima?view=integrations"))

@@ -35,7 +35,7 @@ test("each result kind gets its preview and buttons, ↩ first", () => {
   assert.deepEqual(labels({ key: "recipe:r", kind: "recipe", recipe: { id: "r" } }), ["Open in Cookbook", "Start Cook along", "Add to shopping list"]);
   assert.deepEqual(labels({ key: "file:/a.pdf", kind: "file" }), ["Open in Lima", "Open in its own app", "Show in Finder"]);
   assert.deepEqual(labels({ key: "hist:x", kind: "history", url: "https://a.com/" }), ["Open", "Open in new tab"]);
-  assert.deepEqual(labels({ key: "hist:x", kind: "bookmark", url: "https://a.com/" }), ["Open", "Open in new tab"]);
+  assert.deepEqual(labels({ key: "hist:x", kind: "reading", url: "https://a.com/" }), ["Open", "Open in new tab"]);
   assert.deepEqual(labels({ key: "cmd:x", kind: "command", cmd: {} }), ["Run"]);
   assert.deepEqual(labels({ key: "set:x", kind: "setting", action: "Turn On" }), ["Turn On"]);
   assert.equal(previewKind({ key: "web", browser: true }), "search");

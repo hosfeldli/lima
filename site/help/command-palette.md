@@ -6,7 +6,7 @@ summary: One place to go anywhere and do anything. ⌘T, ⌘K, ⌘L and ⌘Space
 **⌘T**, **⌘K**, **⌘L** and **⌘Space** all open Lima Search, the same panel with the same list. Start typing. Lima looks through:
 - addresses and the sites you visit most;
 - your open tabs (choose one to switch to it);
-- bookmarks, history and notes;
+- history and notes;
 - every command, setting and tool, and the tools of apps you connected;
 - suggestions from your search engine, if suggestions are on.
 
@@ -14,7 +14,7 @@ Everything is in one list, best first. A command ranks by how well its name matc
 - **⌘L** starts with the address of the page you're on, selected, and opens what you choose in this tab.
 - **⌘T**, **⌘K** and **⌘Space** open it in a new tab. (macOS keeps ⌘Space for Spotlight until you change Spotlight's shortcut; see [Search from any app](#search-from-any-app-space).)
 
-With nothing typed, Lima Search shows your recent places and recent commands together, at most eight. If you've selected text, the commands that suit it come first. Until you've run a command, it suggests a few first steps instead: **Import Bookmarks**, **Make Lima the Default Browser**, **Show the Welcome Tour** and **Open Settings**.
+With nothing typed, Lima Search shows your recent places and recent commands together, at most eight. If you've selected text, the commands that suit it come first. Until you've run a command, it suggests a few first steps instead: **Make Lima the Default Browser**, **Show the Welcome Tour** and **Open Settings**.
 
 ## The list and the preview
 Lima Search shows your results on the left and the one you've selected on the right, so you can see what you'd get before you open it. Move with **↑** and **↓** and the preview follows:
@@ -22,7 +22,7 @@ Lima Search shows your results on the left and the one you've selected on the ri
 - **A note:** its first lines, its folder, when you last edited it and what links to it. **Open note**, **Open beside this tab** or **Copy link**.
 - **A recipe:** its picture, time and servings, and what goes in it. **Open in Cookbook**, **Start Cook along** or **Add to shopping list**.
 - **A file:** a Quick Look picture, its folder, kind, size and when it changed. **Open in Lima**, **Open in its own app** or **Show in Finder**.
-- **A page from history or a bookmark:** Browsing Rewind's picture of it, where there is one. **Open** or **Open in new tab**.
+- **A page from history:** Browsing Rewind's picture of it, where there is one. **Open** or **Open in new tab**.
 - **A command:** what it does and its shortcut. **Run**.
 
 The first button always does what **↩** does. Press **→** to move to the buttons, and **←** or **esc** to come back to the list. **⌘↩** opens the selected page in a new tab and **⌘L** in this tab; **⇧↩** opens it in split view beside this page. **esc** closes Lima Search and leaves the page as it was, as the address field does (with the buttons or a form open, it goes back to the list first). **⌘⌫** clears what you typed.
@@ -30,7 +30,7 @@ The first button always does what **↩** does. Press **→** to move to the but
 If nothing matches, Lima Search offers what to try instead: searching the web, searching inside your open tabs (**⌥⌘F**), searching older history and, with [Remember what you read](/help/privacy#remember-what-you-read) on, pages you read, by meaning.
 
 ## Teach Search what you meant
-When what you were looking for isn't in the list, or is far down it, go to the end of the results: the last row asks **Not what you're looking for?** Choose it (or arrow down to it and press **↩**) and Lima Search looks wider for the words you typed: every open tab in every window and Space, all your history and bookmarks, [Browsing Rewind](/help/timeline), your notes by meaning and, with [Remember what you read](/help/privacy#remember-what-you-read) on, pages you read. Change the words if you need to, or paste or drop the page's address. With nothing typed it lists your open tabs to pick from.
+When what you were looking for isn't in the list, or is far down it, go to the end of the results: the last row asks **Not what you're looking for?** Choose it (or arrow down to it and press **↩**) and Lima Search looks wider for the words you typed: every open tab in every window and Space, all your history, [Browsing Rewind](/help/timeline), your notes by meaning and, with [Remember what you read](/help/privacy#remember-what-you-read) on, pages you read. Change the words if you need to, or paste or drop the page's address. With nothing typed it lists your open tabs to pick from.
 
 Choose the one you meant and press **↩** (**Teach Lima**). You're back at your results with it first, marked **taught**, so **↩** opens it. From then on, searching those words puts it first: the same words in any order, plurals (`taxes` for `tax`), one slip in a longer word, and the words while you're still typing them. An address you type or an answer like `2 + 2` still comes first. The notice says what Lima was taught ("Taught: “tax” → Notes ▸ 2026 taxes") and has **Undo**.
 
@@ -56,14 +56,14 @@ The top row answers simple questions right away:
 
 Press **→** on an answer for **Save to note**, which keeps the answer with what you typed. If exchange rates haven't loaded yet (you're offline, or search suggestions are off), Search says so rather than guessing; once loaded, the answer shows the date of the rate.
 
-To narrow a search, type `@` and pick a scope such as `@tabs`, `@notes`, `@cookbook`, `@history`, `@bookmarks`, `@reading` or `@undo`, or press **⇥** (and **⇧⇥**) to step through them. While you type `@`, the preview shows the scopes and the keys. The chosen scope shows in the field, and the list says how many it found ("Notes · 3"). Type `>` first to see only commands and settings. Neither is ever needed. Private windows search tabs, the web, this page and commands, without history, notes or recipes.
+To narrow a search, type `@` and pick a scope such as `@tabs`, `@notes`, `@cookbook`, `@history`, `@reading` or `@undo`, or press **⇥** (and **⇧⇥**) to step through them. While you type `@`, the preview shows the scopes and the keys. The chosen scope shows in the field, and the list says how many it found ("Notes · 3"). Type `>` first to see only commands and settings. Neither is ever needed. Private windows search tabs, the web, this page and commands, without history, notes or recipes.
 
 Search matches every word you type, in any order, so `lima github` finds "GitHub - lima". In notes, it also finds words inside longer words (`script` finds JavaScript) and words with one slip (`recipie`), after the exact matches. Add a time to the start or end to search history and notes from then too: `github yesterday`, `recipes last week`, `invoice 3 days ago`, `this morning`. With [Remember what you read](/help/privacy#remember-what-you-read) on, Search also finds pages you read by what they said (`that article about Postgres vacuum from last month`) and words inside your open tabs, and choosing one opens it at that passage.
 
 ## Website shortcuts and keywords
 A website shortcut is a keyword that opens a site: type `gh` and Return opens github.com, or `gh/hosfeldli/lima` for a page on it (on search sites the part after the slash is a search). Put `%s` in the address and the words after the keyword fill it in: `w lima` with `w en.wikipedia.org/wiki/%s` opens Wikipedia's page for Lima. Add them in Settings → Browsing → Universal Search, one per line, or with **Add Website Shortcut…** in Lima Search. Search engine keywords (such as `@wikipedia lima`) and keywords you gave bookmarks work too. Your own shortcuts come first.
 
-Settings → Browsing → Universal Search chooses where Search looks (tabs, bookmarks and history, notes, files on this Mac), whether it shows calculations, recent places and search suggestions, and how much it dims the page behind it.
+Settings → Browsing → Universal Search chooses where Search looks (tabs, history, notes, files on this Mac), whether it shows calculations, recent places and search suggestions, and how much it dims the page behind it.
 
 ## Search from any app (⌘Space)
 Press **⌘Space** in any app while Lima is open, and Lima Search comes up in your Lima window. What you pick opens in Lima; **Esc** takes you back to the app you were in.
@@ -112,7 +112,7 @@ Lima never takes you away from the app you're using. Updates, tips, downloads, a
 Type a sum and see the answer as you type; your recent calculations show underneath. Start with an operator to continue from the last answer: `+ 15`, `× 2`, `/ 4`. Or write `ans` anywhere: `ans^2 + 1`. Whole numbers show exactly up to 9,007,199,254,740,991; everything else rounds away floating-point noise (`0.1 + 0.2` is `0.3`).
 
 ## Reading
-- **Read Later** (⌘K, or right-click a page) saves the page to your **Reading List**, a bookmarks folder, and closes the tab. **Open Reading List** in ⌘K, or `@reading` in Search, shows it, with the pages you're partway through underneath. Press **→** on an item for **Mark as Read**. While the list is empty, Return saves the page you're on to it.
+- **Read Later** (⌘K, or right-click a page) saves the page to your **Reading List** and closes the tab. **Open Reading List** in ⌘K, or `@reading` in Search, shows it, with the pages you're partway through underneath. Press **→** on an item for **Mark as Read**. While the list is empty, Return saves the page you're on to it.
 - **Saved for offline:** Read Later also keeps a readable copy of the page, with its pictures, on your Mac. With no connection (on a plane), opening it from the Reading List shows that copy, with **Open Original** for when you're back online; **→ Read Saved Copy** opens it any time. Mark as Read deletes the copy, and clearing history deletes them all.
 - **Continue reading:** when you open a long page you'd read part of before, a notice offers **Continue Reading** and takes you back to where you were. Lima keeps only the place and title, on your Mac, never for private windows, and forgets them when you clear history.
 - **Go to Heading…** lists the page's headings; pick one to jump there.
@@ -163,7 +163,7 @@ Type `translate` and choose **Translate This Page**, or choose **Translate from�
 Type `tutorial`, `tour`, `onboarding`, `welcome` or `help`, and **Show the Welcome Tour** is the first row. It's also in Settings → About Lima → Help. The tour points at the real controls, one at a time: Lima Search (with a chance to type one thing), the sidebar's Shelf, pinned tabs and folders, the broom and Clear All, and Save to Notebook. **Next**, **Back** and **Skip** move through it, and it skips anything that isn't on screen. It never changes a setting.
 
 ## Tools from connected apps
-Type **search history**, **search closed tabs** or **search bookmarks** for Lima's own data as a table, the same read-only searches connected AI apps use.
+Type **search history** or **search closed tabs** for Lima's own data as a table, the same read-only searches connected AI apps use.
 
 If you added MCP servers in an earlier version of Lima (see [Connect an AI app](/help/connect-an-ai-app)), their tools still appear in Lima Search as plain forms, with the server's name after them. Lima checks what you enter against the tool's own description before sending it, shows lists and tables as tables, and offers **Save to Notebook** for the result.
 

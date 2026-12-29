@@ -707,7 +707,7 @@ export const LimaMini = {
       const main = mainWindow();
       return menu(anchor, popup => {
         popup.id = "lima-mini-save-menu";
-        popup.append(menuItem("Read Later", () => readLater(), { key: "⌘S", image: "bookmark" }));
+        popup.append(menuItem("Read Later", () => readLater(), { key: "⌘S", image: "book" }));
         // Your folders, nested as in the sidebar.
         const folders = doc.createXULElement("menu");
         folders.setAttribute("label", "Save to Folder");

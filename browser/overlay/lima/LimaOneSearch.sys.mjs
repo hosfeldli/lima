@@ -34,13 +34,13 @@ const RETIRED = ["lima.search.zenAddressBar", "lima.search.replaceAddressBar", "
  * "told" once Lima has said that something else has its keys. */
 const SHORTCUT_STATE = "lima.search.globalShortcut";
 /** Firefox's one-character scopes ("% " in List All Tabs), as Lima's. */
-const SCOPES = { "%": "tabs", "*": "bookmarks", "^": "history" };
+const SCOPES = { "%": "tabs", "^": "history" };
 const SUMMONS = new Set(["ui.clipboardOpen", "ui.extractOpen", "ui.searchOpen"]);
 
 /** "% words" → { text: "words", target: "tabs" }. */
 export function scopedText(value) {
   const text = String(value ?? "");
-  const target = /^\s*[%*^](?:\s|$)/.test(text) ? SCOPES[text.trim()[0]] : null;
+  const target = /^\s*[%^](?:\s|$)/.test(text) ? SCOPES[text.trim()[0]] : null;
   return target ? { text: text.trim().slice(1).trim(), target } : { text: text.trim(), target: null };
 }
 

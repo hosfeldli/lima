@@ -13,7 +13,7 @@
  * as the menu bar and shortcuts (so Lima's versions answer: ⌘F's find pill,
  * ⌘J's Downloads panel, ⌘I's Inspect Page, Settings), or Lima Search's
  * commands. Shortcuts are read from the window's <key>s as it opens, so a
- * shortcut changed in about:keyboard shows as changed. Submenus (Bookmarks,
+ * shortcut changed in about:keyboard shows as changed. Submenus (
  * History, New Tab in Container, More Tools, Help) fill as they open.
  *
  * Arrow keys, Return and Escape work as in any menu. It opens with a short
@@ -159,7 +159,7 @@ function submenu(doc, item) {
   return menu;
 }
 
-/** A page from History or Bookmarks: opens in a new tab, as Lima opens pages. */
+/** A page from History: opens in a new tab, as Lima opens pages. */
 function pageItem(doc, { title, url }, index, prefix) {
   const node = doc.createXULElement("menuitem");
   node.id = `${MENU_ID}-${prefix}-${index}`;
@@ -213,19 +213,6 @@ function recentHistory(limit) {
 
 /** Each submenu, filled as it opens. */
 const FILL = {
-  bookmarks(win, popup) {
-    fixed(win, popup, SUBMENUS.bookmarks);
-    const doc = win.document;
-    const marker = separator(doc, `${MENU_ID}-bookmarks-recent-sep`);
-    marker.hidden = true;
-    popup.append(marker);
-    lazy.PlacesUtils.bookmarks.getRecent(RECENT).then(items => {
-      const pages = items.filter(item => item.url && /^https?:/.test(item.url.href)).map(item => ({ title: item.title, url: item.url.href }));
-      if (!pages.length || !popup.contains(marker)) return;
-      marker.hidden = false;
-      popup.append(...pages.map((page, index) => pageItem(doc, page, index, "bookmark")));
-    }).catch(error => log(`recent bookmarks: ${error}`));
-  },
   history(win, popup) {
     fixed(win, popup, SUBMENUS.history);
     const doc = win.document;

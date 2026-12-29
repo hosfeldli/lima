@@ -267,7 +267,7 @@ export const BROWSER_SETTINGS = [
 
   // Data & Backup → Firefox Sync (Advanced)
   bool("firefox-accounts", "identity.fxaccounts.enabled", "Firefox Account and Sync", "Sign in with a Mozilla account to sync with Firefox and Zen", sync, { default: true, aliases: ["mozilla account", "fxa"] }),
-  bool("sync-bookmarks", "services.sync.engine.bookmarks", "Sync Bookmarks", "With Firefox Sync", sync, { default: true }),
+  bool("sync-bookmarks", "services.sync.engine.bookmarks", "Sync Reading List", "With Firefox Sync, along with your Notebook folders", sync, { default: true }),
   bool("sync-history", "services.sync.engine.history", "Sync History", "With Firefox Sync", sync, { default: true }),
   bool("sync-tabs", "services.sync.engine.tabs", "Sync Open Tabs", "With Firefox Sync", sync, { default: true }),
   bool("sync-passwords", "services.sync.engine.passwords", "Sync Passwords", "With Firefox Sync", sync, { default: true }),

@@ -155,7 +155,7 @@ Inventory: Zen 1.25.1b (Firefox 161.0.1), 306 preferences. **153** have a new co
 | `identity.fxaccounts.enabled` | Zen | Data & Backup → Firefox Sync | Firefox Account and Sync (Switch) | Yes |
 | `services.sync.engine.addons` | Firefox, Zen | Data & Backup → Firefox Sync | Sync Add-ons (Switch) | Yes |
 | `services.sync.engine.addresses` | Firefox | Data & Backup → Firefox Sync | Sync Addresses (Switch) | Yes |
-| `services.sync.engine.bookmarks` | Firefox, Zen | Data & Backup → Firefox Sync | Sync Bookmarks (Switch) | Yes |
+| `services.sync.engine.bookmarks` | Firefox, Zen | Data & Backup → Firefox Sync | Sync Reading List (Switch) | Yes |
 | `services.sync.engine.creditcards` | Firefox | Data & Backup → Firefox Sync | Sync Payment Methods (Switch) | Yes |
 | `services.sync.engine.history` | Firefox, Zen | Data & Backup → Firefox Sync | Sync History (Switch) | Yes |
 | `services.sync.engine.passwords` | Firefox, Zen | Data & Backup → Firefox Sync | Sync Passwords (Switch) | Yes |

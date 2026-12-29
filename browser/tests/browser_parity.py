@@ -127,7 +127,7 @@ BINDINGS = [
     ("⌘J", "j", ["meta"], "cmd_limaDownloads"),
     # No key opens Firefox's bookmark dialogs, sidebar, toolbar or Library
     # window (Liam, round 7): these run nothing.
-    ("⌘D (Lima's Bookmark This Page, no dialog)", "d", ["meta"], "cmd_limaBookmark"),
+    ("⌘D (nothing: Lima has no bookmarks)", "d", ["meta"], None),
     ("⌘B (no bookmarks sidebar)", "b", ["meta"], None),
     ("⇧⌘B (no bookmarks toolbar)", "b", ["meta", "shift"], None),
     ("⇧⌘O (no Library)", "o", ["meta", "shift"], None),
@@ -198,7 +198,7 @@ run(async () => {
     if (twins.length) failures.push(`${own.id} shares its shortcut with ${twins.join(", ")}`);
   }
   const menus = [...document.querySelectorAll("#main-menubar > menu")].filter(menu => !menu.hidden).map(menu => menu.getAttribute("label"));
-  for (const name of ["File", "Edit", "View", "History", "Bookmarks", "Window", "Help"]) {
+  for (const name of ["File", "Edit", "View", "History", "Window", "Help"]) {
     if (!menus.includes(name)) failures.push(`menu bar lacks ${name} (has ${menus.join(", ")})`);
   }
   return failures.length ? { failures } : true;

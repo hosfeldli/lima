@@ -1,6 +1,6 @@
 /* Live Lima data in a note: a block that shows read-only data from Lima's
  * capability registry (open tabs, tabs in a folder, notes matching a search,
- * recent history for a site, bookmarks, tabs you closed). It never updates on
+ * recent history for a site, tabs you closed). It never updates on
  * its own: the data you see is the last time you pressed Refresh, kept on
  * this Mac only (not in the note's text). Pure functions, so
  * `browser/tests/live-data.test.mjs` runs them in Node.
@@ -14,7 +14,6 @@ export const LIVE_SOURCES = {
   tabs: { label: "Open tabs", capability: "tabs_list", list: "tabs" },
   notes: { label: "Notes matching", capability: "notes_search", list: "notes", needs: "query" },
   history: { label: "History", capability: "history_search", list: "visits" },
-  bookmarks: { label: "Bookmarks matching", capability: "bookmarks_search", list: "bookmarks", needs: "query" },
   rewind: { label: "Tabs you closed", capability: "timeline_search", list: "pages" },
 };
 

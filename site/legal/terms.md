@@ -17,7 +17,7 @@ Lima is a free macOS browser built on Zen and Firefox, with a local Notebook, ta
 Search engines, websites, apps you connect to Lima, MCP servers you add and other services you reach through Lima are governed by their own terms. You are responsible for complying with them, including any limits on automated use. We are not responsible for third-party services.
 
 ## 5. Your content and connected apps
-Your notes, bookmarks, files and browsing stay yours. You decide which apps may connect to Lima and what each may do, and you are responsible for the access you grant and for the actions you approve, including what connected apps do with that access and what you send to MCP servers. Output from AI apps can be wrong; check it before you rely on it.
+Your notes, files and browsing stay yours. You decide which apps may connect to Lima and what each may do, and you are responsible for the access you grant and for the actions you approve, including what connected apps do with that access and what you send to MCP servers. Output from AI apps can be wrong; check it before you rely on it.
 
 ## 6. Acceptable use
 You must follow the Acceptable Use Policy.

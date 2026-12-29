@@ -56,7 +56,7 @@ const page = index => {
 
 const tabs = Array.from({ length: TABS }, (_, index) => ({ key: `tab:${index}`, kind: "tab", ...page(index),
   lastUsed: NOW - random() * 30 * 86_400_000, inCurrentWorkspace: random() < 0.2 }));
-const history = Array.from({ length: HISTORY }, (_, index) => ({ key: `hist:${index}`, kind: random() < 0.1 ? "bookmark" : "history",
+const history = Array.from({ length: HISTORY }, (_, index) => ({ key: `hist:${index}`, kind: random() < 0.1 ? "reading" : "history",
   ...(random() < 0.05 ? tabs[Math.floor(random() * tabs.length)] : page(index + TABS)), frecency: Math.floor(random() * 5000),
   lastUsed: NOW - random() * 365 * 86_400_000 }));
 const lima = Array.from({ length: 18 }, (_, index) => ({ key: `lima:${index}`, kind: pick(["note", "chat", "command", "file"]),

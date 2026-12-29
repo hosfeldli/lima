@@ -179,7 +179,7 @@
 :root[lima-window] .lima-sp-card .lima-sp-pills { padding: 0; }
 :root[lima-window] #lima-site-connection { margin-block-start: 6px; }
 
-/* Share, Capture, Bookmark, Notebook, Inspect: labelled, never bare squares. */
+/* Share, Capture, Notebook, Inspect: labelled, never bare squares. */
 :root[lima-window] .lima-sp-actions {
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));

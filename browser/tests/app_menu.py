@@ -13,7 +13,7 @@ The check proves:
 - items run: New Tab, Zoom In, Zoom Out and Actual Size (the menu stays
   open and shows the zoom), Find in Page (Lima's find pill, not Firefox's
   find bar), Downloads, History (recent pages, Reopen Closed Tab), Settings
-  (Lima's Settings), Lima Help, More Tools → Task Manager; Bookmarks, New Tab
+  (Lima's Settings), Lima Help, More Tools → Task Manager; New Tab
   in Container and Help fill their submenus;
 - keyboard: Return opens it, arrows move through it, Escape closes it and
   leaves focus on the button;
@@ -174,7 +174,6 @@ const sub = async id => {
   return list;
 };
 result.history = await sub("history");
-result.bookmarks = await sub("bookmarks");
 result.containers = await sub("new-container-tab");
 result.tools = await sub("more-tools");
 result.help = await sub("help");
@@ -393,7 +392,7 @@ def session(app, theme, base, folder, full):
 
 EXPECTED = ["new-tab", "new-window", "new-private-window", "new-mini", "new-container-tab",
             "search", "notebook", "rewind", "cleanup", "clear-all",
-            "bookmarks", "history", "downloads", "passwords", "extensions",
+            "history", "downloads", "passwords", "extensions",
             "find", "translate", "lima-app-menu-zoom", "print", "save-page", "inspect",
             "more-tools", "settings", "help", "quit"]
 SHORTCUTS = {"new-tab": "⌘T", "new-window": "⌘N", "new-private-window": "⇧⌘P", "search": "⌘K", "downloads": "⌘J",
@@ -456,9 +455,7 @@ def main(app):
           f"History has Reopen Closed Tab, Reopen Closed Window and Clear Recent History ({list(history)})")
     check(failures, any(url.startswith(base) for url in out["historyRecent"]), f"History lists recent pages ({out['historyRecent'][:3]})")
     check(failures, out["reopenEnabled"] and bool(out["reopened"]), "History → Reopen Closed Tab brings the tab back")
-    bookmarks = [item["id"] for item in out["bookmarks"] or []]
-    check(failures, {"lima-app-menu-bookmark-page", "lima-app-menu-manage-bookmarks", "lima-app-menu-import-bookmarks"} <= set(bookmarks),
-          f"Bookmarks has Bookmark This Page, Manage Bookmarks and Import ({bookmarks})")
+    check(failures, not out.get("bookmarks") and not any("bookmark" in str(item).lower() for item in out.get("history") or []), "nothing in the menu is about bookmarks")
     containers = [item["label"] for item in out["containers"] or []]
     check(failures, "New Container…" in containers, f"New Tab in Container lists containers and New Container… ({containers})")
     help_items = [item["label"] for item in out["help"] or []]

@@ -448,7 +448,7 @@ const compiled = COMPILED;
       const side = document.getElementById("lima-sidebar-menu");
       const tab = document.getElementById("tabContextMenu");
       const ok = !!side?.querySelector("#lima-sidebar-new-folder") && !tab?.querySelector("#lima-tabctx-more")
-        && tab?.querySelector(":scope > #context_bookmarkTab") !== null && tab.querySelector(":scope > #context_closeTab") !== null;
+        && tab?.querySelector(":scope > #context_bookmarkTab")?.getAttribute("collapsed") === "true" && tab.querySelector(":scope > #context_closeTab") !== null;
       return ok || { side: !!side, more: !!tab?.querySelector("#lima-tabctx-more") };
     })(),
     shortsHidden: (() => {

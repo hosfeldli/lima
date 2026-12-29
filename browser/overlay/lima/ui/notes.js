@@ -1,4 +1,4 @@
-/* Notes: index (organized by the bookmark tree), classic editor and canvas. */
+/* Notes: index (organized in folders), classic editor and canvas. */
 import { bar, bridge, call, debounce, el, errorText, hydrateEmbeds, imageCache, icon, installEmbedActions, markdown, noteEmbed, onEvent, prefs, relativeTime, setPage, viewTransition } from "./lib.js";
 import { openShareSheet } from "./note-share.js";
 import { BOARD_TEMPLATES, COLLECTIONS, DAILY_TEMPLATE, boardLanes, fillTemplate, graphNeighbors, lineDiff, matchesSmart, meaningEdges, parseFilter, showsNote, sortNotes, TEMPLATES } from "./notebook.sys.mjs";
@@ -542,7 +542,7 @@ function trashedNotice(note, rerender) {
     el("button", { onclick: async () => { await bridge.browser("restoreNote", { noteId: note.id }); rerender(); } }, "Restore"));
 }
 
-/** A bookmark move and its inverse use the same authoritative folder tree. */
+/** A note move and its inverse use the same authoritative folder tree. */
 function placement(noteId, status, onLocation = () => {}) {
   const path = el("span", { class: "muted", text: "Notebook" });
   const directories = el("select", { "aria-label": "Move note to folder", hidden: true });

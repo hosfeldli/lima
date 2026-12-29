@@ -8,7 +8,7 @@ import LimaStorage
 /// session or always (docs/architecture/lima-6-brief.md, "Trust and permissions").
 ///
 /// Apps read and create (decided 2026-12-04): they read tab titles and
-/// addresses, notes, bookmarks, history and Rewind (never what a page holds,
+/// addresses, notes, history and Rewind (never what a page holds,
 /// decided 2026-12-08), and create or edit notes, canvases
 /// and research boards. Since 2026-12-18 they may also arrange, under their
 /// own switch in Settings → Integrations (off by default): the Notebook's
@@ -24,7 +24,6 @@ enum MCPCapability: String, Codable, CaseIterable, Sendable {
     case tabsRead = "tabs.read"
     case notesRead = "notes.read"
     case notesWrite = "notes.write"
-    case bookmarks
     case history
     case clipboard = "clipboard.read"
     case utilities
@@ -54,7 +53,7 @@ enum MCPCapability: String, Codable, CaseIterable, Sendable {
 
     /// Grant kinds earlier versions stored that Lima no longer offers.
     /// `page.read` went on 2026-12-08: apps no longer see page contents.
-    static let retired: Set<String> = ["tabs.manage", "navigation", "organize", "page.read"]
+    static let retired: Set<String> = ["tabs.manage", "navigation", "organize", "page.read", "bookmarks"]
 
     /// How Settings names it: "Claude can …".
     var label: String {
@@ -62,7 +61,6 @@ enum MCPCapability: String, Codable, CaseIterable, Sendable {
         case .tabsRead: "See your open tabs and tab folders"
         case .notesRead: "Read notes, canvases and research boards"
         case .notesWrite: "Create and edit notes, canvases and research boards"
-        case .bookmarks: "Search bookmarks"
         case .history: "Search history and Browsing Rewind"
         case .clipboard: "Search clipboard history"
         case .utilities: "Use calculators and formatters"
@@ -76,7 +74,7 @@ enum MCPCapability: String, Codable, CaseIterable, Sendable {
     var allowedByDefault: Bool { self == .utilities }
 
     /// What the disclaimer and Advanced list, in the order people read it.
-    static let signOffOrder: [MCPCapability] = [.tabsRead, .notesRead, .notesWrite, .bookmarks, .history, .clipboard]
+    static let signOffOrder: [MCPCapability] = [.tabsRead, .notesRead, .notesWrite, .history, .clipboard]
 
     /// What "Allow for This …" covers: a folder for notes,
     /// and the whole capability otherwise.
@@ -254,7 +252,7 @@ struct MCPPreset: Codable, Sendable, Equatable {
         MCPPreset(id: "everything", name: "Read and create", kinds: MCPCapability.signOffOrder, builtIn: true),
         MCPPreset(id: "read-only", name: "Read only", kinds: MCPCapability.signOffOrder.filter { $0.kind == .read }, builtIn: true),
         MCPPreset(id: "notes", name: "Notes only", kinds: [.notesRead, .notesWrite], builtIn: true),
-        MCPPreset(id: "research", name: "Research", kinds: [.tabsRead, .notesRead, .notesWrite, .bookmarks, .history], builtIn: true),
+        MCPPreset(id: "research", name: "Research", kinds: [.tabsRead, .notesRead, .notesWrite, .history], builtIn: true),
     ]
 
     var json: JSONValue {

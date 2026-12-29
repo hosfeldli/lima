@@ -44,10 +44,6 @@ function isWelcomePage(spec) {
   return spec === "about:lima?view=welcome";
 }
 
-function isImportPage(spec) {
-  return isWelcomePage(spec) || spec === "about:lima?view=import";
-}
-
 /** Opens a macOS privacy pane through the runtime (no "open this link?"
  * prompt); falls back to the external-protocol handler if it is offline. */
 async function openPrivacyPane(pane, anchor) {
@@ -80,7 +76,7 @@ function ensureEventPump() {
 
 }
 
-/** Browser-side events for open about:lima pages (e.g. bookmark changes). */
+/** Browser-side events for open about:lima pages (e.g. note folder changes). */
 export function broadcastToLimaPages(event, data = null) {
   for (const actor of actors) {
     try {
@@ -245,7 +241,7 @@ export class LimaParent extends JSWindowActorParent {
     return null;
   }
 
-  /** Browser-profile operations the UI needs (bookmark folders for notes). */
+  /** Browser-profile operations the UI needs (folders for notes). */
   async #browserRequest(kind, payload) {
     const win = this.browsingContext.topChromeWindow;
     const browser = this.browsingContext.top.embedderElement;
@@ -330,20 +326,6 @@ export class LimaParent extends JSWindowActorParent {
         const { LimaWelcome } = ChromeUtils.importESModule("resource://lima/LimaWelcome.sys.mjs");
         if (kind === "welcomeMakeDefault") return LimaWelcome.makeDefaultBrowser();
         return LimaWelcome.isDefaultBrowser();
-      }
-      // Lima's bookmark import, from the walkthrough or its own page.
-      case "importSources":
-      case "importPreview":
-      case "importBookmarks":
-      case "importUndo":
-      case "importFullDiskAccess": {
-        if (lazy.PrivateBrowsingUtils.isWindowPrivate(win) || !isImportPage(pageSpec)) throw new Error("Open Import Bookmarks in Lima.");
-        const { LimaBookmarkImport } = ChromeUtils.importESModule("resource://lima/LimaBookmarkImport.sys.mjs");
-        if (kind === "importSources") return LimaBookmarkImport.sources();
-        if (kind === "importPreview") return LimaBookmarkImport.preview(String(payload?.browser ?? ""), String(payload?.profile ?? ""));
-        if (kind === "importUndo") return LimaBookmarkImport.undo();
-        if (kind === "importFullDiskAccess") return LimaBookmarkImport.openFullDiskAccess();
-        return LimaBookmarkImport.import(win, String(payload?.browser ?? ""), String(payload?.profile ?? ""));
       }
       // The What's New page reads this release's notes, and can close itself.
       case "whatsNew": {

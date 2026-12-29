@@ -14,7 +14,7 @@ Lima's data lives only on your Mac and stays until you delete it or it expires a
 | Connected apps: grants and activity log | Encrypted store on your Mac | Grants until you revoke them; the activity log for 30 days | Revoke in Settings → Privacy & Security; the log expires on its own |
 | Credentials for MCP servers you add, and sign-ins | Lima's encrypted secrets file on your Mac (never the Keychain) | Until you remove the connection | Remove the connection in Settings → Integrations |
 | Daily backups of the encrypted store | Your Mac, in Lima's data folder (snapshots) | One week | Replaced automatically |
-| Bookmarks, history, open tabs, site permissions | Your browser profile on your Mac | As in Firefox | Clear them in History or Settings, as in Firefox |
+| History, open tabs, site permissions | Your browser profile on your Mac | As in Firefox | Clear them in History or Settings, as in Firefox |
 | AI conversations from earlier versions | Encrypted store on your Mac, unchanged | Until you delete Lima's data | Export them first in Settings → Data & Backup if you want a copy |
 | Activity history and weekly reports from earlier versions | Encrypted store on your Mac | Until the one-time upgrade notice | Deleted on upgrade to Lima 6, after the notice offers a Markdown export |
 | Previous app version (for rollback) | Your Mac, in Lima's update folder | Until the next update | Replaced at the next update |
