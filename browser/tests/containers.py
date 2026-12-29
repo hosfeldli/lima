@@ -528,6 +528,42 @@ const [folderId, done] = [arguments[0], arguments[arguments.length - 1]];
 })().then(done, error => done({ error: `${error}\n${error.stack}` }));
 """
 
+# Searching from a container: the page joins its temporary tabs, from a tab in
+# its folder or one outside it, in front or behind; a search from an ordinary
+# tab stays ordinary.
+SEARCHED = COMMON + r"""
+const [origin, folderId, done] = [arguments[0], arguments[1], arguments[arguments.length - 1]];
+(async () => {
+  const { LimaSearchPanel } = ChromeUtils.importESModule("resource://lima/LimaSearchPanel.sys.mjs");
+  const { LimaContainers } = ChromeUtils.importESModule("resource://lima/LimaContainers.sys.mjs");
+  const folder = document.getElementById(folderId), id = LimaContainers.containerOfFolder(folder), out = { id };
+  const inside = await load(origin + "/links?searchfrom", id);
+  folder.addTabs([inside]);
+  const outside = await load(origin + "/links?outside", id);
+  const plain = await load(origin + "/links?plain", 0);
+  // One of Lima's own pages, kept in the container's folder.
+  const own = await load("about:lima?view=today", 0);
+  folder.addTabs([own]);
+  for (const [name, from, mode, background, closed] of [["front", inside, "tab", false, true], ["here", inside, "here", false, false], ["behind", inside, "tab", true, false], ["outside", outside, "tab", false, false], ["own", own, "here", false, false], ["plain", plain, "tab", false, false]]) {
+    gBrowser.selectedTab = from;
+    if (closed) folder.collapsed = true;
+    await wait(300);
+    const before = new Set(gBrowser.tabs);
+    LimaSearchPanel.open(window, "", { mode });
+    const panel = LimaSearchPanel.panelFor(window);
+    panel.background = background;
+    panel.openURL(origin + "/whoami?search-" + name);
+    panel.close({ restoreFocus: false });
+    await wait(900);
+    const made = gBrowser.tabs.filter(tab => !before.has(tab));
+    out[name] = { count: made.length, ctx: ctx(made[0]), temporary: LimaContainers.isTemporary(made[0]), inFolder: folder.contains(made[0]), selected: made[0]?.selected, open: !folder.collapsed };
+    for (const tab of made) gBrowser.removeTab(tab, { animate: false });
+  }
+  for (const tab of [inside, outside, own, plain]) gBrowser.removeTab(tab, { animate: false });
+  return out;
+})().then(done, error => done({ error: `${error}\n${error.stack}` }));
+"""
+
 # What a container's temporary tabs do next: Glance expanded, Keep, a drag
 # above the kept tabs, ⌘W and middle-click, Clear All and its Undo, a closed
 # folder, a site rule for another container, and Sync's tree.
@@ -553,7 +589,7 @@ const [origin, folderId, done] = [arguments[0], arguments[1], arguments[argument
   const expanded = byQuery("blank");
   out.glance = { found: !!glance, temporary: temp(expanded), inFolder: !!expanded && folder.contains(expanded), glance: expanded?.hasAttribute("zen-glance-tab") ?? null };
   out.label = { first: [...folder.tabs].filter(tab => tab.hasAttribute("lima-container-temp-first")).length,
-    text: (() => { const first = folder.querySelector("[lima-container-temp-first]"); return first ? getComputedStyle(first, "::before").content : null; })(),
+    header: (() => { const bar = folder.querySelector("[lima-container-temp-first]")?.previousElementSibling; return bar?.matches(".lima-container-tabs") ? bar.querySelector(".lima-tabs-head-title").textContent : null; })(),
     close: (() => { const tab = byQuery("meta"); const button = tab?.querySelector(".tab-close-button"); return button ? getComputedStyle(button).display : null; })() };
   gBrowser.selectedTab = page;
   await wait(200);
@@ -686,9 +722,9 @@ const [origin, done] = [arguments[0], arguments[arguments.length - 1]];
   }
   await wait(1500);
   const first = alice.folder.querySelector("[lima-container-temp-first]");
-  const style = first && getComputedStyle(first, "::after");
+  const bar = first?.previousElementSibling, style = bar && getComputedStyle(bar);
   return { rows: [...alice.folder.tabs].map(tab => tab.label + (tab.hasAttribute("lima-container-temp") ? " (temporary)" : "")),
-    line: style ? [style.content, style.width, style.backgroundColor, style.display] : null };
+    header: style ? [bar.textContent, style.width, style.display] : null };
 })().then(done, error => done({ error: `${error}\n${error.stack}` }));
 """
 
@@ -742,6 +778,21 @@ def run_links(lima, origin, where="container"):
 
 def run_links_after(lima, origin, folder):
     return run_script(lima.send, "chrome", LINKS_AFTER, [origin, folder])
+
+
+def searched_problems(got):
+    if "error" in got:
+        return [f"searching from a container: {got['error']}"]
+    problems = []
+    for name in ("front", "here", "behind", "outside", "own"):
+        tab = got[name]
+        if tab["count"] != 1 or tab["ctx"] != got["id"] or not tab["temporary"] or not tab["inFolder"] or tab["selected"] != (name != "behind"):
+            problems.append(f"a search from a container ({name}) opens in its temporary tabs: {tab}")
+    if not got["front"]["open"]:
+        problems.append(f"the container opens to show the page you searched for: {got['front']}")
+    if got["plain"]["count"] != 1 or got["plain"]["ctx"] or got["plain"]["inFolder"]:
+        problems.append(f"a search from an ordinary tab stays out of containers: {got['plain']}")
+    return problems
 
 
 def check(result, problems, test, message):
@@ -827,14 +878,17 @@ def main(app, shots=None):
                 return marks == sorted(marks)
             check(links, problems, section(links["order"]) and "container" in links["order"] and links["order"][-1].endswith("*"),
                   "the temporary tabs should follow the tabs Alice keeps")
+            searched = run_script(lima.send, "chrome", SEARCHED, [origin, links["folder"]])
+            print(json.dumps(searched, indent=1))
+            problems += searched_problems(searched)
             after_links = run_links_after(lima, origin, links["folder"])
             print(json.dumps(after_links, indent=1))
             if "error" in after_links:
                 raise RuntimeError(after_links["error"])
             check(after_links, problems, after_links["glance"] == {"found": True, "temporary": True, "inFolder": True, "glance": False},
                   "a Glance from Alice's tab, expanded, should join her temporary tabs")
-            check(after_links, problems, after_links["label"]["first"] == 1 and "Temporary" in (after_links["label"]["text"] or "")
-                  and after_links["label"]["close"] == "block", "the temporary tabs should carry one Temporary label and a close button")
+            check(after_links, problems, after_links["label"]["first"] == 1 and (after_links["label"]["header"] or "").startswith("Tabs")
+                  and after_links["label"]["close"] == "block", "the temporary tabs should sit under one Tabs header, each with a close button")
             check(after_links, problems, not after_links["keep"]["temporary"] and after_links["keep"]["pinned"] and after_links["keep"]["inFolder"]
                   and section(after_links["keep"]["rows"]) and after_links["keep"]["rows"].index("meta") == after_links["keep"]["rows"].index("container") + 1, "Keep should make a temporary tab one Alice keeps, above the temporary ones")
             check(after_links, problems, not after_links["dragged"]["temporary"] and section(after_links["dragged"]["rows"])

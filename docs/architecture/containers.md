@@ -30,8 +30,11 @@ palette for the account chip, the learned chip and the toolbar tint.
 ## Temporary tabs
 
 Tabs opened from a container stay in it, as its temporary tabs: the last
-rows of its folder, inside its panel, under a 10 px "Temporary" label with
-a hairline (`lima-container-temp-first` on the first of them). Zen's folders
+rows of its folder, inside its panel, under the window's own Tabs header
+(`win.limaContainerTabsBar` in `LimaSidebar`, placed by
+`LimaContainers.layout` above the first of them) and above a New Tab row.
+Both carry Zen's `zen-tab-group-start` class, which Zen leaves out of a
+folder's rows. Zen's folders
 hold pinned tabs only, so they are pinned there, as Zen's own
 `zen.folders.owned-tabs-in-folder` does for every folder (Lima leaves that
 off, so other folders behave as Zen's do); the `lima-container-temp`
@@ -72,10 +75,12 @@ what makes them temporary. Nothing about the container's kept tabs changes.
   switch to shows as Zen shows a closed folder's current tab.
 - **Clean Up and Clear All** treat them like loose temporary tabs
   (`plainTab` sets `temporary` and `containerTemp`; `isTemporary` in
-  `LimaBrowsingRewind`): Clear All closes them and its count includes
-  them; the broom and Review close duplicates, unused new tabs and idle
-  ones, and never group, file or rename them, which would take them out of
-  the container. Undo and Reopen bring them back in place, still temporary
+  `LimaBrowsingRewind`). The container's own header passes its folder as
+  `within`: the broom then closes that container's duplicates and groups its
+  tabs in the folder (no folder rules or learned filing), and Clear All and
+  Archive reach only them. From the window's header, Clear All closes them
+  and its count includes them; the broom and Review close duplicates, unused
+  new tabs and idle ones, and never group, file or rename them. Undo and Reopen bring them back in place, still temporary
   (the mark is in their session state; `restoreMark` on `SSTabRestoring`,
   `TabPinned` and `TabGrouped`). The container's kept tabs stay.
 - **Sync** leaves them out of a linked container's tree (`walk` in
@@ -84,7 +89,13 @@ what makes them temporary. Nothing about the container's kept tabs changes.
 - **Glance and split view** are Zen's: a Glance over a container tab is
   untouched until you expand it, and a split view inside the folder keeps
   working (a link from either side joins the temporary tabs).
-- **Restarts** keep them temporary.
+- **Search.** A page opened from Lima Search while you're in a container
+  (`containerOf`: the container the tab in front runs in, or whose folder
+  holds it) joins its temporary tabs (`adoptSearch`).
+- **Restarts** keep them temporary. Zen restores a tab group outside the
+  folder it was in, so each grouped tab carries a note of its group
+  (`lima-container-group`: name, colour, folded, place) and `regroup` puts
+  it back.
 
 ## Routing
 

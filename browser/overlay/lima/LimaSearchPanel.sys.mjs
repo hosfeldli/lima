@@ -25,6 +25,7 @@ ChromeUtils.defineESModuleGetters(lazy, {
   LimaBridge: "resource://lima/LimaBridge.sys.mjs",
   LimaRecall: "resource://lima/LimaRecall.sys.mjs",
   LimaContainerRules: "resource://lima/LimaContainerRules.sys.mjs",
+  LimaContainers: "resource://lima/LimaContainers.sys.mjs",
   preconnect: "resource://lima/LimaSpeculative.sys.mjs",
   LimaAppearance: "resource://lima/LimaAppearance.sys.mjs",
   LimaCommands: "resource://lima/LimaCommands.sys.mjs",
@@ -535,7 +536,7 @@ class Panel {
   /** The container a page opened from here goes in: the tab's. */
   containerHere() {
     if (this.private) return 0;
-    return Number(this.win.gBrowser.selectedTab?.getAttribute("usercontextid")) || 0;
+    return lazy.LimaContainers.containerOf(this.win, this.win.gBrowser.selectedTab);
   }
 
   /** After the panel shows: the context commands rank by (the selection,
@@ -1985,11 +1986,17 @@ class Panel {
     // it, so it runs in the container (LimaContainers).
     const blankInContainer = Number(current.getAttribute("usercontextid")) > 0 && current.linkedBrowser?.currentURI?.spec === "about:blank";
     const sameContainer = container === (Number(current.getAttribute("usercontextid")) || 0);
+    const inContainer = !!container && container === this.containerHere();
     if (where === "here" && !background && sameContainer && (blankInContainer || !current.pinned && !current.hasAttribute("zen-essential"))) {
       return this.win.openTrustedLinkIn(url, "current", { postData });
     }
-    return this.win.openTrustedLinkIn(url, "tab", { postData, inBackground: background, ...container ? { userContextId: container } : {} });
-
+    // Searched from a container, the page joins that container's temporary tabs.
+    const tabs = this.win.gBrowser.tabContainer;
+    const joins = event => lazy.LimaContainers.adoptSearch(this.win, event.target, current);
+    if (inContainer) tabs.addEventListener("TabOpen", joins, { once: true });
+    try {
+      return this.win.openTrustedLinkIn(url, "tab", { postData, inBackground: background, ...container ? { userContextId: container } : {} });
+    } finally { tabs.removeEventListener("TabOpen", joins); }
   }
 
   async webSearch(text) {

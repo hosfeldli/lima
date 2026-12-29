@@ -310,7 +310,7 @@ export function analyze(tabs, { now = Date.now(), inactiveDays = INACTIVE_DAYS, 
   // The copy that stays has no change of its own, but can still be grouped.
   const keepers = new Set();
   for (const tab of open) {
-    if (tab.blank || (tab.grouped && !tab.automatic && !tab.containerTemp && !scoped(tab)) || saved(tab) && !scoped(tab) || tab.renamed || !/^https?:/.test(tab.url ?? "")) continue;
+    if (tab.blank || (tab.grouped && !tab.automatic && !scoped(tab)) || saved(tab) && !scoped(tab) || tab.renamed || !/^https?:/.test(tab.url ?? "")) continue;
     const key = identity(tab);
     if (!byPage.has(key)) byPage.set(key, []);
     byPage.get(key).push(tab);
@@ -361,7 +361,7 @@ export function analyze(tabs, { now = Date.now(), inactiveDays = INACTIVE_DAYS, 
   // are and are only unloaded.
   const days = tab => Math.floor((now - tab.lastAccessed) / DAY);
   const unused = open.filter(tab => !taken.has(tab.id) && now - (tab.lastAccessed || now) > inactiveDays * DAY);
-  const archived = archive ? unused.filter(tab => tab.temporary && (!tab.grouped || tab.containerTemp) && !tab.renamed)
+  const archived = archive ? unused.filter(tab => tab.temporary && !tab.grouped && !tab.renamed)
     .map(tab => take(tab, { action: "archive", reason: `Not used for ${plural(days(tab), "day")}` })) : [];
   suggest("archive", "Unused tabs", `${plural(archived.length, "open tab")} you haven't used for ${inactiveDays} days. Archived tabs are in History for 30 days.`, archived);
 
@@ -466,7 +466,7 @@ export function folderSuggestions(tabs, folders, { matches = () => false, limit 
   return scored.sort((a, b) => b.score - a.score || a.label.localeCompare(b.label)).slice(0, limit).map(({ score, ...rest }) => rest);
 }
 /** A temporary tab Cleanup may tidy: loose, or in a group the broom made. */
-export const isLoose = tab => !!tab.temporary && (!tab.grouped || !!tab.automatic || !!tab.containerTemp) && !tab.renamed && !tab.arranged;
+export const isLoose = tab => !!tab.temporary && (!tab.grouped || !!tab.automatic) && !tab.renamed && !tab.arranged;
 export function automaticChanges(tabs, options) {
   const loose = new Set(tabs.filter(isLoose).map(tab => tab.id));
   // Every tab is looked at, so a loose copy of a page you kept can close.

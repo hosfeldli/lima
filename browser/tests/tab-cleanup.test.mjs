@@ -241,7 +241,7 @@ test("reviewing one folder finds its duplicates and its sites, and the preview s
 test("a container's temporary tabs are tidied like loose tabs, and never leave the container", () => {
   // In Alice's folder: a kept page, then tabs opened from it (its temporary section).
   const inAlice = { folder: "Alice", folderId: "alice", keptFolder: true, grouped: true, containerId: 3 };
-  const temp = (id, url, extra = {}) => tab(id, url, { ...inAlice, temporary: true, containerTemp: true, ...extra });
+  const temp = (id, url, extra = {}) => tab(id, url, { ...inAlice, grouped: false, temporary: true, containerTemp: true, ...extra });
   const tabs = [
     tab("kept", "https://mail.example/inbox", { ...inAlice }),
     temp("copy-of-kept", "https://mail.example/inbox"),

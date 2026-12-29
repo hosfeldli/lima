@@ -56,6 +56,7 @@ ui-test: browser
 	python3 browser/tests/ad_blocking.py build/Lima.app
 	python3 browser/tests/documents.py build/Lima.app
 	python3 browser/tests/reading_focus.py build/Lima.app
+	python3 browser/tests/web_markdown.py build/Lima.app
 	python3 browser/tests/browse_migration.py build/Lima.app
 	python3 browser/tests/clear_restart.py build/Lima.app
 	python3 browser/tests/clear_crash.py build/Lima.app
@@ -101,6 +102,7 @@ ui-test: browser
 	python3 browser/tests/location_access.py build/Lima.app
 	python3 browser/tests/forget_on_close.py build/Lima.app
 	python3 browser/tests/containers.py build/Lima.app
+	python3 browser/tests/container_tabs.py build/Lima.app
 	python3 browser/tests/containers_rules.py build/Lima.app
 	python3 browser/tests/vault_container.py build/Lima.app
 	python3 browser/tests/hang_watchdog.py build/Lima.app

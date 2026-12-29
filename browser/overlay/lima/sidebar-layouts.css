@@ -65,11 +65,29 @@
 #navigator-toolbox zen-folder[lima-container] > .tab-group-label-container::after {
   content: "";
   flex: none;
-  width: 14px;
-  height: 14px;
-  margin-inline: 4px 8px;
+  /* Over the folders' arrow, which this row has no room for. */
+  width: 18px;
+  height: 22px;
+  margin-inline: auto 6px;
+  border: 0;
+  transform: none !important;
   background-color: var(--lima-folder-color);
-  mask: url("resource://lima-ui/icons/container.svg") center / contain no-repeat;
+  /* A sealed box. Open, its lid comes off and a spark rises out of it. */
+  mask-image: url("resource://lima-ui/icons/container-lid.svg"), url("resource://lima-ui/icons/container-spark.svg"), url("resource://lima-ui/icons/container-box.svg");
+  mask-repeat: no-repeat;
+  mask-size: 16px 16px, 0 0, 16px 16px;
+  mask-position: 50% 5px, 50% 15px, 50% 5px;
+  transition: mask-position var(--lima-duration-spring) var(--lima-ease-spring), mask-size var(--lima-duration-spring) var(--lima-ease-spring);
+}
+/* Pointed at, the lid lifts a crack. */
+#navigator-toolbox zen-folder[lima-container] > .tab-group-label-container:hover::after { mask-position: 50% 3.5px, 50% 15px, 50% 5px; }
+#navigator-toolbox zen-folder[lima-container]:not([collapsed]) > .tab-group-label-container::after {
+  mask-size: 16px 16px, 14px 14px, 16px 16px;
+  mask-position: 50% -3px, 50% 3px, 50% 6px;
+}
+#navigator-toolbox zen-folder[lima-container]:not([collapsed]) > .tab-group-label-container:hover::after { mask-position: 50% -1.5px, 50% 4px, 50% 6px; }
+@media (prefers-reduced-motion: reduce) {
+  #navigator-toolbox zen-folder[lima-container] > .tab-group-label-container::after { transition: none; }
 }
 :root:not([zen-sidebar-expanded="true"]) #navigator-toolbox zen-folder[lima-container] > .tab-group-label-container::after { display: none; }
 .lima-container-item[lima-container-color] > .menu-icon { stroke: var(--lima-folder-color); }
@@ -78,38 +96,23 @@
    the end of its folder, inside its panel. They're pinned only because Zen's
    folders hold pinned tabs, so they look and close like temporary tabs: a
    close button, not Zen's reset, and no "changed from its pinned page"
-   line. The first carries a small "Temporary" label, on a hairline that
-   separates them from the tabs the container keeps. The label is part of
-   the row's own margin, so a folder closing or opening (Zen's motion, or a
-   crossfade under Reduce Motion) carries it with the rows. */
-:root[zen-sidebar-expanded="true"] #navigator-toolbox zen-folder[lima-container]:not([collapsed]) .tabbrowser-tab[lima-container-temp-first] {
-  position: relative;
-  margin-top: 20px;
+   line. Above them is the window's own Tabs header (sidebar-cleanup.css) with
+   buttons for this container only, and below them New Tab, drawn as the
+   window's is. */
+.lima-container-newtab {
+  appearance: none; display: flex; align-items: center; gap: 10px; box-sizing: border-box; inline-size: calc(100% - 20px);
+  min-block-size: var(--lima-tab-height, 28px); margin: 2px 6px 4px 14px; padding: 0 10px; border: 0; border-radius: var(--lima-radius-row);
+  background: transparent; color: var(--lima-muted); font: var(--lima-text-label) var(--lima-font); text-align: start;
+  transition: background-color var(--lima-duration-fast) var(--lima-ease), color var(--lima-duration-fast) var(--lima-ease);
+
+  &:hover { background: var(--lima-state-hover); color: var(--lima-fg); }
+  &:active { background: var(--lima-state-pressed); }
+  &:focus-visible { outline: none; box-shadow: var(--lima-focus-ring); }
+  & .lima-glyph { flex: none; inline-size: 16px; block-size: 16px; background: currentColor; opacity: .8; mask: center / contain no-repeat; }
 }
-:root[zen-sidebar-expanded="true"] #navigator-toolbox zen-folder[lima-container]:not([collapsed]) .tabbrowser-tab[lima-container-temp-first]::before {
-  content: "Temporary";
-  position: absolute;
-  inset-inline: 10px 8px;
-  top: -16px;
-  height: 12px;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--lima-muted);
-  font: 600 10px/12px var(--lima-font);
-  letter-spacing: .02em;
-  pointer-events: none;
-}
-/* The hairline, after the word. */
-:root[zen-sidebar-expanded="true"] #navigator-toolbox zen-folder[lima-container]:not([collapsed]) .tabbrowser-tab[lima-container-temp-first]::after {
-  content: "";
-  position: absolute;
-  inset-inline: 74px 10px;
-  top: -10px;
-  height: 1px;
-  background-color: color-mix(in srgb, var(--lima-muted) 35%, transparent);
-  pointer-events: none;
-}
+/* Closed, or in the narrow sidebar, a container shows neither. */
+#navigator-toolbox zen-folder[collapsed] > .tab-group-container > :is(.lima-container-tabs, .lima-container-newtab),
+:root:not([zen-sidebar-expanded="true"]) #navigator-toolbox :is(.lima-container-tabs, .lima-container-newtab) { display: none; }
 #navigator-toolbox #tabbrowser-tabs .tabbrowser-tab[lima-container-temp][pinned] .tab-reset-button,
 #navigator-toolbox #tabbrowser-tabs .tabbrowser-tab[lima-container-temp][pinned] .tab-reset-pin-button,
 #navigator-toolbox #tabbrowser-tabs .tabbrowser-tab[lima-container-temp][pinned] .zen-tab-sublabel { display: none !important; }

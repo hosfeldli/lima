@@ -782,7 +782,9 @@ function plainTab(win, tab, includeState = false) {
     isLoaded(copy) && copy.linkedBrowser?.browsingContext?.mediaController?.isPlaying === true);
   const calls = copies.map(copy => callProtection(copy));
   return {
-    id: tabId(tab), url, title: tab.label || url, lastAccessed: Math.max(...copies.map(copy => copy.lastAccessed || 0)), pinned: tab.pinned && !folder, essential: tab.hasAttribute("zen-essential"),
+    id: tabId(tab), url, title: tab.label || url, lastAccessed: Math.max(...copies.map(copy => copy.lastAccessed || 0)),
+    // (A container's temporary tabs are pinned only so its folder can hold them.)
+    pinned: tab.pinned && !folder && !(isContainerTemporary(tab) && !tab.group?.hasAttribute("split-view-group")), essential: tab.hasAttribute("zen-essential"),
     synced: copies.length > 1, selected: copies.some(copy => copy.selected), playing, sharing: calls.includes("active"),
     recentCall: calls.includes("recent"), busy: has("busy"),
     split: !!tab.group?.hasAttribute("split-view-group"), live: !!folder?.isLiveFolder || tab.hasAttribute("zen-live-folder-item-id"),
@@ -803,7 +805,8 @@ function plainTab(win, tab, includeState = false) {
     temporary: isContainerTemporary(tab) ? !tab.splitView : !tab.pinned && !tab.hasAttribute("zen-essential") && !tab.splitView &&
       (!tab.group || (!tab.group.isZenFolder && !tab.group.hasAttribute("split-view-group"))),
     containerTemp: isContainerTemporary(tab),
-    grouped: !!tab.group,
+    // In a group; a container's temporary tab straight in its folder is loose.
+    grouped: !!tab.group && !(tab.group.isZenFolder && isContainerTemporary(tab)),
     // A group the broom made (and you haven't renamed) is the broom's to tidy.
     automatic: !!tab.group && !tab.group.isZenFolder && tab.group.getAttribute("lima-automatic-group") === tab.group.label,
     arranged: isArranged(tab),
@@ -1173,6 +1176,19 @@ function isTemporary(tab) {
   return true;
 }
 
+/** Which tabs (as plainTab gives them) a broom tidies: a container's own
+ * (its temporary tabs in the folder `within`), or the ones below the Tabs
+ * header, never a container's. */
+function reach(win, within) {
+  if (!within) return tab => !tab.containerTemp;
+  const ids = new Set(spaceTabs(win).filter(tab => within.contains(tab) && isContainerTemporary(tab)).map(tabId));
+  return tab => !!tab.containerTemp && ids.has(tab.id);
+}
+
+/** The temporary groups there: a container's, or those below the header. */
+const groupsIn = (win, within, selector = "") => within
+  ? [...within.querySelectorAll(`tab-group:not([split-view-group])${selector}`)] : LimaZen.temporaryGroups(win, selector);
+
 export const LimaTabCleanup = {
   /** Review cleanup for the selected folder or the current window. */
   analyze(win, scope, { layout = false } = {}) {
@@ -1192,21 +1208,24 @@ export const LimaTabCleanup = {
    * more related temporary tabs into named groups, and removes temporary
    * groups left empty. Tabs you arranged by hand, saved tabs and protected
    * tabs stay. Every change is checked again just before it's made, and the
-   * whole run, in one motion, is one Undo. */
-  async tidy(win, { groupOnly = false } = {}) {
+   * whole run, in one motion, is one Undo. `within` (a container's folder)
+   * keeps it to that container's temporary tabs, which never leave it: no
+   * folder rules, no learned filing. */
+  async tidy(win, { groupOnly = false, within = null } = {}) {
     notPrivate(win);
     const all = (state = false) => spaceTabs(win).map(tab => plainTab(win, tab, state));
+    const mine = reach(win, within);
     // How alike the loose tabs are, and where what Lima learned would file
     // them (Settings → Privacy, off until you turn it on), asked once,
     // before anything moves.
-    const loose = all().filter(movable);
+    const loose = all().filter(tab => movable(tab) && mine(tab));
     const [scores, placements] = await Promise.all([tabSimilarity(loose),
-      groupOnly ? {} : lazy.LimaLearning.placements(win, loose, fileableFolders(win)), refreshDownloads(), groupOnly ? 0 : readIdentities(win)]);
+      groupOnly || within ? {} : lazy.LimaLearning.placements(win, loose, fileableFolders(win)), refreshDownloads(), groupOnly ? 0 : readIdentities(win)]);
     let planned = [];
     const counts = { filed: 0, learned: 0, learnedTabs: [], sorted: 0, groups: 0, emptyGroups: 0, copies: 0, hits: new Set(), made: new Set() };
-    const done = await this.apply(win, () => (planned = groupOnly ? [] : automaticChanges(all(true))), {
-      rows: [...spaceTabs(win).filter(tab => plainTab(win, tab).temporary), ...LimaZen.temporaryGroups(win)],
-      then: (run, done) => this.gather(win, { groupOnly, counts, all, scores, placements, run, done }),
+    const done = await this.apply(win, () => (planned = groupOnly ? [] : automaticChanges(all(true)).filter(change => !within || mine({ id: change.tabId, containerTemp: true }))), {
+      rows: [...spaceTabs(win).filter(tab => plainTab(win, tab).temporary), ...groupsIn(win, within)],
+      then: (run, done) => this.gather(win, { groupOnly, within, counts, all, scores, placements, run, done }),
     });
     const run = cleanups.get(win).get(done.id);
     // Undoing this run teaches Lima those folders were wrong for those tabs.
@@ -1235,11 +1254,13 @@ export const LimaTabCleanup = {
    * rules, related tabs into named groups, and empty groups removed. A tab
    * whose page is already in the folder it would go to isn't filed again:
    * it closes as a duplicate, in the same run, so its Undo brings it back. */
-  gather(win, { groupOnly, counts, all, scores = null, placements = {}, run = null, done = null }) {
+  gather(win, { groupOnly, within = null, counts, all: every, scores = null, placements = {}, run = null, done = null }) {
     const byId = new Map(spaceTabs(win).map(tab => [tabId(tab), tab]));
+    const mine = reach(win, within);
+    const all = () => every().filter(mine);
     // What each folder already holds, as it is now (a tab filed a moment
     // ago counts too), and the loose copies to close instead of filing.
-    const plain = new Map(all().map(tab => [tab.id, tab]));
+    const plain = new Map(every().map(tab => [tab.id, tab]));
     const saved = tab => ({ ...plain.get(tabId(tab)) ?? { id: tabId(tab), url: lazy.tabURL(tab) ?? "" }, initialUrl: tab._zenPinnedInitialState?.entry?.url });
     const copies = [];
     /** True when `tab` stays out of `folder`: a copy of what's there. */
@@ -1251,9 +1272,9 @@ export const LimaTabCleanup = {
       if (!protection(plainTab(win, tab, true))) copies.push(tab);
       return true;
     };
-    const automatic = () => LimaZen.temporaryGroups(win, "[lima-automatic-group]")
+    const automatic = () => groupsIn(win, within, "[lima-automatic-group]")
       .filter(group => group.isConnected && group.getAttribute("lima-automatic-group") === group.label);
-    const rules = groupOnly ? [] : lazy.matchingRules(win);
+    const rules = groupOnly || within ? [] : lazy.matchingRules(win);
     const ruled = new Set();
     if (rules.length) {
       for (const candidate of all()) {
@@ -1314,7 +1335,7 @@ export const LimaTabCleanup = {
       if (group) counts.groups++;
     }
     // Temporary groups with nothing left in them (split views excepted).
-    for (const group of groupOnly ? [] : LimaZen.temporaryGroups(win)) {
+    for (const group of groupOnly ? [] : groupsIn(win, within)) {
       if (!group.isConnected || contents(group).length) continue;
       group.remove();
       counts.emptyGroups++;
@@ -1323,9 +1344,10 @@ export const LimaTabCleanup = {
   },
 
   /** Archives the idle temporary tabs offered by the review. */
-  archiveInactive(win) {
+  archiveInactive(win, { within = null } = {}) {
     const review = this.analyze(win, null);
-    const keys = review.suggestions.find(item => item.id === "archive")?.changes.map(change => change.key) ?? [];
+    const mine = reach(win, within);
+    const keys = review.suggestions.find(item => item.id === "archive")?.changes.filter(change => !within || mine({ id: change.tabId, containerTemp: true })).map(change => change.key) ?? [];
     return this.applySuggestions(win, null, keys);
   },
 
@@ -1336,8 +1358,8 @@ export const LimaTabCleanup = {
    * minutes after one, sound playing, downloads, typed text and sign-ins.
    * Essentials, pinned tabs and folders aren't temporary; a container's
    * temporary tabs are. Undo reopens everything, in its groups. `only`
-   * limits it to the tabs Review showed you. */
-  async clear(win, { only = null } = {}) {
+   * limits it to the tabs Review showed you, `within` to one container's. */
+  async clear(win, { only = null, within = null } = {}) {
     await refreshDownloads();
     const visible = visibleTabs(win);
     const kinds = new Map();
@@ -1346,7 +1368,7 @@ export const LimaTabCleanup = {
       return kinds.get(tab);
     };
     const wanted = only && new Set(only);
-    const candidates = () => spaceTabs(win).filter(tab => isTemporary(tab) && (!wanted || wanted.has(tabId(tab))));
+    const candidates = () => spaceTabs(win).filter(tab => isTemporary(tab) && (!within || within.contains(tab)) && (!wanted || wanted.has(tabId(tab))));
     const done = await this.apply(win, () => candidates().map(tab => ({ tabId: tabId(tab), url: lazy.tabURL(tab) ?? "", action: "close" })),
       { closeReason: "clear", keep: tab => visible.has(tab) || !!working(tab) });
     // What stayed for its work, so the sidebar can mark each for a moment
@@ -1805,7 +1827,7 @@ export const LimaTabCleanup = {
       const group = !liveGroup(win, place.parent) && run.open.get(place.parent) === undefined ? run.groups.get(place.parent) : null;
       if (group && !group.zen && node.localName === "tab") {
         doc.getElementById(group.id)?.remove();
-        putAt(win, node, { ...group.place, pinned: false });
+        putAt(win, node, { ...group.place, pinned: !!place.pinned });
         win.gBrowser.addTabGroup([node], { id: group.id, label: group.label, color: group.color, insertBefore: node });
         reclose.add(group.id);
       } else putAt(win, node, place);

@@ -4,7 +4,7 @@
  * The Tabs header sits on Zen's separator between pinned and temporary tabs:
  * "Tabs" on the left, the broom (Cleanup, with its arrow for Review) and
  * Clear All on the right. It shows only while there are temporary tabs. */
-:root[lima-window] .pinned-tabs-container-separator[lima-tabs-bar] {
+:root[lima-window] :is(.pinned-tabs-container-separator[lima-tabs-bar], .lima-container-tabs) {
   display: flex;
   align-items: center;
   /* 8 px between controls; the header is 28 px tall. */
@@ -16,6 +16,10 @@
   margin-block: 6px 2px !important;
   opacity: 1 !important;
 }
+/* A container's own header and group names line up with its tabs' icons,
+   which Zen sets in from the folder's edge. */
+:root[lima-window] #navigator-toolbox .lima-container-tabs { padding-inline-start: 11px; margin-inline-end: 6px; }
+:root[lima-window] #navigator-toolbox zen-folder[lima-container] tab-group:not([split-view-group]) > .tab-group-label-container { margin-inline-start: 11px !important; }
 .pinned-tabs-container-separator[lima-tabs-bar] > toolbarseparator { display: none !important; }
 .pinned-tabs-container-separator[lima-tabs-bar]:has(.lima-tabs-bar-clear) > .zen-workspace-close-unpinned-tabs-button { display: none !important; }
 /* Empty sections take no space and show no heading. */
@@ -120,10 +124,10 @@
 }
 
 /* Temporary groups below the header: quiet 11 px headings, never chips. */
-:root[lima-window] .zen-workspace-normal-tabs-section tab-group:not([split-view-group]) > .tab-group-label-container {
+:root[lima-window] :is(.zen-workspace-normal-tabs-section, zen-folder[lima-container]) tab-group:not([split-view-group]) > .tab-group-label-container {
   border-radius: var(--lima-radius-row) !important;
 }
-:root[lima-window] .zen-workspace-normal-tabs-section tab-group:not([split-view-group]) .tab-group-label {
+:root[lima-window] :is(.zen-workspace-normal-tabs-section, zen-folder[lima-container]) tab-group:not([split-view-group]) .tab-group-label {
   color: var(--lima-muted) !important;
   font: 500 var(--lima-text-section)/18px var(--lima-font) !important;
 }

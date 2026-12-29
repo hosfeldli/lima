@@ -1591,7 +1591,9 @@ function attachMultiSelect(win) {
 // On Zen's separator between pinned and temporary tabs: the "Tabs" label,
 // the broom (Cleanup; its arrow opens Review and the rest) and Clear All.
 // It shows only while there are temporary tabs (sidebar-cleanup.css). New
-// Tab is Zen's own row after the temporary tabs.
+// Tab is Zen's own row after the temporary tabs. A container's temporary
+// tabs have the same header, whose buttons reach that container's only
+// (limaContainerTabsBar, which LimaContainers places in its folder).
 
 const cleanupModule = () => ChromeUtils.importESModule("resource://lima/LimaBrowsingRewind.sys.mjs").LimaTabCleanup;
 const plural = (number, noun = "tab") => `${number} ${noun}${number === 1 ? "" : "s"}`;
@@ -1698,10 +1700,12 @@ function attachTabsBar(win) {
   let busy = false;
   // The broom tints with the accent while it works, and shows a check only
   // when something changed.
-  const sweep = async run => {
+  // `within` is a container's folder, or null for the window's own header.
+  const barsOf = within => within ? [...within.querySelectorAll(".lima-container-tabs")] : [...doc.querySelectorAll("[lima-tabs-bar]")];
+  const sweep = async (run, within = null) => {
     if (busy) return;
     busy = true;
-    const brooms = [...doc.querySelectorAll(".lima-tabs-bar-clean")];
+    const brooms = barsOf(within).flatMap(bar => [...bar.querySelectorAll(".lima-tabs-bar-clean")]);
     const show = (state, icon) => {
       for (const node of brooms) {
         if (state) node.dataset.state = state; else delete node.dataset.state;
@@ -1720,30 +1724,30 @@ function attachTabsBar(win) {
       }
     }
   };
-  const cleanUp = () => sweep(async () => {
-    const done = await cleanupModule().tidy(win);
+  const cleanUp = (within = null) => sweep(async () => {
+    const done = await cleanupModule().tidy(win, { within });
     const words = cleanupWords(done);
     if (words) showSidebarNotice(win, { ...words, actions: [["Undo", () => undoCleanup(win, done.id)]] });
     else showSidebarNotice(win, { title: "Already tidy" });
     return !!words;
-  }).catch(error => failed(win, "Clean Up", error, cleanUp));
+  }, within).catch(error => failed(win, "Clean Up", error, () => cleanUp(within)));
   // One Clear All at a time: a double click clears once, and its toast
   // (with Undo) isn't replaced by "Nothing to clear".
   let clearing = null;
-  const clear = () => clearing ??= (async () => {
-    const buttons = [...doc.querySelectorAll(".lima-tabs-bar-clear")];
+  const clear = (within = null) => clearing ??= (async () => {
+    const buttons = barsOf(within).flatMap(bar => [...bar.querySelectorAll(".lima-tabs-bar-clear")]);
     for (const node of buttons) node.dataset.state = "clearing";
     try {
-      const done = await cleanupModule().clear(win);
+      const done = await cleanupModule().clear(win, { within });
       clearedToast(win, done, () => undoCleanup(win, done.id));
       return done.closed > 0;
     } finally {
       for (const node of buttons) delete node.dataset.state;
       clearing = null;
     }
-  })().catch(error => failed(win, "Clear All", error, clear));
-  win.limaClearTemporaryTabs = clear;
-  win.limaCleanUpTabs = cleanUp;
+  })().catch(error => failed(win, "Clear All", error, () => clear(within)));
+  win.limaClearTemporaryTabs = () => clear();
+  win.limaCleanUpTabs = () => cleanUp();
   win.limaCloseTemporaryTabsInAllWindows = () => closeTemporaryTabsInAllWindows(win).catch(error => failed(win, "Close Temporary Tabs", error, win.limaCloseTemporaryTabsInAllWindows));
   // After a restart this window has no runs to undo; the last Clear All
   // (in the past day, not yet restored) still comes back from Browsing Rewind,
@@ -1782,28 +1786,31 @@ function attachTabsBar(win) {
   });
   // The arrow's menu: Review Cleanup, Group Tabs, Archive Inactive Tabs and
   // Cleanup Settings, and Undo while there's something to undo.
-  const groupOnly = () => sweep(async () => {
-    const done = await cleanupModule().tidy(win, { groupOnly: true });
+  const groupOnly = (within = null) => sweep(async () => {
+    const done = await cleanupModule().tidy(win, { groupOnly: true, within });
     const words = cleanupWords(done);
     if (words) showSidebarNotice(win, { ...words, actions: [["Undo", () => undoCleanup(win, done.id)]] });
     else showSidebarNotice(win, { title: "Nothing to group" });
     return !!words;
-  }).catch(error => failed(win, "Group Tabs", error, groupOnly));
-  const archive = () => sweep(async () => {
-    const done = await cleanupModule().archiveInactive(win);
+  }, within).catch(error => failed(win, "Group Tabs", error, () => groupOnly(within)));
+  const archive = (within = null) => sweep(async () => {
+    const done = await cleanupModule().archiveInactive(win, { within });
     const archived = done?.archived ?? 0;
     if (archived) showSidebarNotice(win, { title: `${plural(archived)} archived`, detail: "In Browsing Rewind", actions: [["Undo", () => undoCleanup(win, done.id)]] });
     else showSidebarNotice(win, { title: "No inactive tabs" });
     return archived > 0;
-  }).catch(error => failed(win, "Archive Inactive Tabs", error, archive));
-  win.limaGroupTemporaryTabs = groupOnly;
-  win.limaArchiveInactiveTabs = archive;
+  }, within).catch(error => failed(win, "Archive Inactive Tabs", error, () => archive(within)));
+  win.limaGroupTemporaryTabs = () => groupOnly();
+  win.limaArchiveInactiveTabs = () => archive();
+  // The container whose arrow opened the menu (null: the window's).
+  let menuFor = null;
+  const reached = () => menuFor?.isConnected ? menuFor : null;
   for (const entry of [
     // Suggestions for the window beside the sidebar, at once; Review… in it
     // opens the full page with Before and After.
-    ["review", "Review Cleanup…", "list", () => { try { lazy.LimaCleanupPanel.open(win, null); } catch (error) { failed(win, "Review Cleanup", error); } }],
-    ["group", "Group Tabs", "gather", groupOnly],
-    ["archive", "Archive Inactive Tabs", "archive", archive],
+    ["review", "Review Cleanup…", "list", () => { try { lazy.LimaCleanupPanel.open(win, reached()); } catch (error) { failed(win, "Review Cleanup", error); } }],
+    ["group", "Group Tabs", "gather", () => groupOnly(reached())],
+    ["archive", "Archive Inactive Tabs", "archive", () => archive(reached())],
     ["settings", "Cleanup Settings…", "settings", () => lazy.LimaTabs.openOrFocus(win, "about:lima?view=integrations&section=organization")],
     ["separator"],
     ["undo", "Undo Last Cleanup", "undo", undoLast],
@@ -1824,29 +1831,51 @@ function attachTabsBar(win) {
     menu.append(node);
   }
   if (!privateMode) (doc.getElementById("mainPopupSet") ?? doc.documentElement).append(menu);
+  /** The header's parts: "Tabs" and, after it, how many temporary tabs
+   * Clear All would reach, then Cleanup and Clear All. */
+  const headerParts = (within = null) => {
+    const parts = [el(doc, "span", { class: "lima-tabs-head-title" },
+      el(doc, "span", { class: "lima-tabs-head-label", text: "Tabs" }),
+      el(doc, "span", { class: "lima-tabs-head-count", "aria-hidden": "true" }))];
+    if (!privateMode) {
+      // One Cleanup control: the broom and its arrow share one 24 px button.
+      const broom = button("lima-tabs-bar-clean", "Clean Up", "broom", (_node, event) => { if (event.detail <= 1) cleanUp(within); });
+      // The Mac's language model gets ready while your pointer is on the broom.
+      broom.addEventListener("pointerenter", () => lazy.prepareTabSimilarity(), { once: true });
+      const more = button("lima-tabs-bar-more", "More Cleanup", "chevron", (anchor, event) => {
+        menuFor = within;
+        menu.openPopup(anchor.parentElement, "after_end", 0, 2, false, false, event);
+      });
+      more.setAttribute("aria-haspopup", "menu");
+      parts.push(el(doc, "div", { class: "lima-tabs-bar-split", role: "group", "aria-label": "Cleanup" }, broom,
+        el(doc, "span", { class: "lima-tabs-bar-hairline", "aria-hidden": "true" }), more));
+    }
+    const clearAll = button("lima-tabs-bar-clear", "Clear All", "trash", () => clear(within));
+    clearAll.title = `Close every temporary tab in this ${within ? "container" : "window"} except the one you're on`;
+    clearAll.append(el(doc, "span", { class: "lima-tabs-bar-label", text: "Clear All" }));
+    parts.push(clearAll);
+    return parts;
+  };
+  const showCount = (bar, count) => {
+    const pill = bar.querySelector(".lima-tabs-head-count");
+    if (!pill) return;
+    pill.textContent = count ? String(count) : "";
+    bar.querySelector(".lima-tabs-head-title")?.setAttribute("aria-label", `Tabs, ${plural(count, "temporary tab")}`);
+    bar.querySelector(".lima-tabs-bar-clear")?.setAttribute("aria-label", `Clear All, ${plural(count)}`);
+  };
+  /** The same header for a container's temporary tabs (LimaContainers
+   * places it): made once per folder, its count brought up to date here.
+   * Zen leaves `zen-tab-group-start` elements out of a folder's rows. */
+  win.limaContainerTabsBar = (folder, count) => {
+    let bar = folder.groupContainer.querySelector(":scope > .lima-container-tabs");
+    if (!bar) bar = el(doc, "div", { class: "lima-container-tabs zen-tab-group-start" }, ...headerParts(folder));
+    showCount(bar, count);
+    return bar;
+  };
   const decorate = () => {
     for (const bar of doc.querySelectorAll(".pinned-tabs-container-separator:not([lima-tabs-bar])")) {
       bar.setAttribute("lima-tabs-bar", "");
-      // "Tabs" and, after it, how many temporary tabs Clear All would reach.
-      const parts = [el(doc, "span", { class: "lima-tabs-head-title" },
-        el(doc, "span", { class: "lima-tabs-head-label", text: "Tabs" }),
-        el(doc, "span", { class: "lima-tabs-head-count", "aria-hidden": "true" }))];
-      if (!privateMode) {
-        // One Cleanup control: the broom and its arrow share one 24 px button.
-        const broom = button("lima-tabs-bar-clean", "Clean Up", "broom", (_node, event) => { if (event.detail <= 1) cleanUp(); });
-        // The Mac's language model gets ready while your pointer is on the broom.
-        broom.addEventListener("pointerenter", () => lazy.prepareTabSimilarity(), { once: true });
-        const more = button("lima-tabs-bar-more", "More Cleanup", "chevron", (anchor, event) =>
-          menu.openPopup(anchor.parentElement, "after_end", 0, 2, false, false, event));
-        more.setAttribute("aria-haspopup", "menu");
-        parts.push(el(doc, "div", { class: "lima-tabs-bar-split", role: "group", "aria-label": "Cleanup" }, broom,
-          el(doc, "span", { class: "lima-tabs-bar-hairline", "aria-hidden": "true" }), more));
-      }
-      const clearAll = button("lima-tabs-bar-clear", "Clear All", "trash", () => clear());
-      clearAll.title = "Close every temporary tab in this window except the one you're on";
-      clearAll.append(el(doc, "span", { class: "lima-tabs-bar-label", text: "Clear All" }));
-      parts.push(clearAll);
-      bar.prepend(...parts);
+      bar.prepend(...headerParts());
     }
     countTemporary();
   };
@@ -1858,14 +1887,7 @@ function attachTabsBar(win) {
     counting = win.requestAnimationFrame(() => {
       counting = 0;
       for (const bar of doc.querySelectorAll(".pinned-tabs-container-separator[lima-tabs-bar]")) {
-        const space = bar.closest("zen-workspace");
-        const count = temporaryCount(space);
-        const pill = bar.querySelector(".lima-tabs-head-count");
-        const label = bar.querySelector(".lima-tabs-head-label");
-        if (!pill) continue;
-        pill.textContent = count ? String(count) : "";
-        label?.parentElement?.setAttribute("aria-label", `Tabs, ${plural(count, "temporary tab")}`);
-        bar.querySelector(".lima-tabs-bar-clear")?.setAttribute("aria-label", `Clear All, ${plural(count)}`);
+        showCount(bar, temporaryCount(bar.closest("zen-workspace")));
       }
     });
   };

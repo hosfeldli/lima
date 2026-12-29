@@ -18,7 +18,9 @@
  *    window.open, Open Link in New Tab, an expanded Glance), and pages Lima
  *    opens in it (a site rule, Open Link in Container, New Tab in
  *    Container), stay with it: they are its temporary tabs, at the end of
- *    the folder under a "Temporary" label. ⌘W, middle-click, Clean Up and
+ *    the folder under the same Tabs header the window's temporary tabs
+ *    have (count, Clean Up, Clear All, for this container only), with a
+ *    New Tab row after them. ⌘W, middle-click, Clean Up and
  *    Clear All close them like any temporary tab; Keep (or dragging one
  *    above the tabs you keep) makes one a kept tab. Sync never sends them.
  *  - The folder ↔ container map is a pref (folder ids are kept across
@@ -89,6 +91,8 @@ const parentFolder = folder => folder?.parentElement?.closest?.("zen-folder") ??
 const hasInput = form => !!(form && (Object.keys(form.id ?? {}).length || Object.keys(form.xpath ?? {}).length ||
   form.innerHTML || form.children?.some(child => hasInput(child))));
 
+/** Which group a container's temporary tab was in, for after a restart. */
+const GROUP_NOTE = "lima-container-group";
 /** Tabs `reopen` made or put back, which mustn't be reopened again. */
 const settled = new WeakSet();
 /** Where a tab was before a drag or move: { folderId, pinned, nextId, at }. */
@@ -202,6 +206,7 @@ export const LimaContainers = {
       row?.setAttribute("tooltiptext", `${folder.label} · container: its own cookies and sign-ins`);
     }
     for (const tab of LimaZen.allTabs(win)) this.paintTab(tab);
+    this.layoutSoon(win);
   },
 
   paintTab(tab) {
@@ -214,6 +219,12 @@ export const LimaContainers = {
   homeOf(folder) {
     for (let node = folder; node; node = parentFolder(node)) if (this.isContainer(node)) return node;
     return null;
+  },
+
+  /** The container you're in with `tab` in front: the one it runs in, or the
+   * one whose folder holds it (one of Lima's own pages runs in none), or 0. */
+  containerOf(win, tab) {
+    return contextOf(tab) || this.containerOfFolder(folderOfTab(LimaZen.glanceParent(win, tab)));
   },
 
   /** One of a container's temporary tabs: marked, pinned, and in its folder. */
@@ -277,6 +288,26 @@ export const LimaContainers = {
     }).catch(error => log(`adopt: ${error}`));
   },
 
+  /** A tab Lima Search opened while `from` was in front joins the container's
+   * temporary tabs, as a link from it would. A tab that runs in the
+   * container but sits outside its folder (an Essential, one you took out)
+   * counts too: you were in that container when you searched. */
+  adoptSearch(win, tab, from) {
+    if (isPrivate(win)) return;
+    const id = this.containerOf(win, from);
+    const home = this.homeOf(folderOfTab(LimaZen.glanceParent(win, from)));
+    const folder = home && this.containerOfFolder(home) === id ? home : this.folderFor(win, id);
+    if (!folder) return;
+    Promise.resolve().then(() => {
+      if (!tab.isConnected || tab.closing || settled.has(tab) || tab.hasAttribute(TEMPORARY_ATTR)) return;
+      if (!joinsTemporary(id, { userContextId: contextOf(tab), glance: tab.hasAttribute("zen-glance-tab"),
+        split: !!tab.group?.hasAttribute?.("split-view-group"), pinned: tab.pinned, essential: tab.hasAttribute("zen-essential"), inFolder: !!folderOfTab(tab) })) return;
+      if (!this.toTemporary(win, tab, folder)) return;
+      if (tab.selected) folder.collapsed = false;
+      else if (folder.collapsed) lazy.LimaSignal.flash(folder);
+    }).catch(error => log(`search: ${error}`));
+  },
+
   /** Keep: a temporary tab becomes one of the container's kept tabs, just
    * above the temporary ones, pinned to the page it shows now. */
   keep(win, tab, { place = true } = {}) {
@@ -310,12 +341,88 @@ export const LimaContainers = {
     });
   },
 
-  /** The "Temporary" label goes on each container's first temporary tab. */
+  /** Each container's temporary tabs read as the window's own do: the Tabs
+   * header above the first of them, New Tab after the last. */
   layout(win) {
-    for (const folder of win.gBrowser.tabContainer.querySelectorAll("zen-folder[lima-container]")) {
-      const first = firstTemporary(this.rows(folder));
+    const all = win.gBrowser.tabContainer;
+    for (const folder of all.querySelectorAll("zen-folder[lima-container]")) {
+      const home = folder.groupContainer;
+      if (!home || this.homeOf(folder) !== folder) continue;
+      const rows = this.rows(folder);
+      const first = firstTemporary(rows);
       for (const tab of folder.querySelectorAll(`.tabbrowser-tab[${TEMPORARY_FIRST_ATTR}]`)) if (tab !== first) tab.removeAttribute(TEMPORARY_FIRST_ATTR);
       if (first?.localName === "tab") first.setAttribute(TEMPORARY_FIRST_ATTR, "true");
+      if (first && win.limaContainerTabsBar) {
+        const bar = win.limaContainerTabsBar(folder, [...folder.querySelectorAll(`.tabbrowser-tab[${TEMPORARY_ATTR}]`)].filter(tab => !tab.closing).length);
+        if (first.previousElementSibling !== bar) first.before(bar);
+      } else home.querySelector(":scope > .lima-container-tabs")?.remove();
+      const add = home.querySelector(":scope > .lima-container-newtab") ?? this.newTabRow(win, folder);
+      add.setAttribute("aria-label", `New Tab in ${folder.label}`);
+      if (home.lastElementChild !== add) home.append(add);
+      this.rememberGroups(rows);
+    }
+    // A folder that stopped being a container is a plain folder again.
+    for (const part of all.querySelectorAll(":is(.lima-container-tabs, .lima-container-newtab)")) if (!part.closest("zen-folder[lima-container]")) part.remove();
+  },
+
+  /** New Tab, as below the window's own tabs: a tab in this container. */
+  newTabRow(win, folder) {
+    const doc = win.document, html = name => doc.createElementNS("http://www.w3.org/1999/xhtml", name);
+    const row = html("button"), icon = html("span"), label = html("span");
+    row.className = "lima-container-newtab zen-tab-group-start";
+    icon.className = "lima-glyph";
+    icon.setAttribute("aria-hidden", "true");
+    icon.style.maskImage = 'url("resource://lima-ui/icons/plus.svg")';
+    label.textContent = "New Tab";
+    row.append(icon, label);
+    row.addEventListener("click", event => {
+      event.stopPropagation();
+      try { this.newTab(win, folder); } catch (error) { log(`new tab: ${error}`); }
+    });
+    return row;
+  },
+
+  /** A group among a container's temporary tabs is noted on its tabs: after
+   * a restart Zen brings it back outside the folder (regroup). */
+  rememberGroups(rows) {
+    const temporary = rows.filter(row => row.temporary);
+    temporary.forEach(({ id: node }, at) => {
+      const group = node.localName === "tab-group" && !node.hasAttribute("split-view-group") ? node : null;
+      const note = group && JSON.stringify({ id: group.id, label: String(group.label ?? ""), color: group.color, automatic: group.getAttribute("lima-automatic-group"), collapsed: !!group.collapsed, at });
+      for (const tab of group ? group.querySelectorAll(".tabbrowser-tab") : [node]) {
+        if (tab.localName !== "tab") continue;
+        if (tab.limaContainerGroup === undefined) try { tab.limaContainerGroup = lazy.SessionStore.getCustomTabValue(tab, GROUP_NOTE) || null; } catch {}
+        if ((tab.limaContainerGroup ?? null) === note) continue;
+        tab.limaContainerGroup = note;
+        try { if (note) lazy.SessionStore.setCustomTabValue(tab, GROUP_NOTE, note); else lazy.SessionStore.deleteCustomTabValue(tab, GROUP_NOTE); } catch {}
+      }
+    });
+  },
+
+  /** After a restart: groups of a container's temporary tabs go back in it,
+   * named, folded and placed as they were. */
+  regroup(win) {
+    const groups = new Map();
+    for (const tab of [...win.gBrowser.tabs]) {
+      if (!tab.hasAttribute(TEMPORARY_ATTR) || tab.group?.hasAttribute("split-view-group")) continue;
+      let note = null;
+      try { note = JSON.parse(lazy.SessionStore.getCustomTabValue(tab, GROUP_NOTE) || "null"); } catch {}
+      const folder = note && this.folderFor(win, contextOf(tab));
+      if (!folder || tab.group && !tab.group.isZenFolder && folder.contains(tab.group)) continue;
+      const key = `${folder.id} ${note.id}`;
+      if (!groups.has(key)) groups.set(key, { folder, note, tabs: [] });
+      groups.get(key).tabs.push(tab);
+    }
+    for (const { folder, note, tabs } of [...groups.values()].sort((a, b) => a.note.at - b.note.at)) {
+      try {
+        folder.addTabs(tabs);
+        const before = this.rows(folder).filter(row => row.temporary && !tabs.includes(row.id))[note.at]?.id;
+        const group = win.gBrowser.addTabGroup(tabs, { label: note.label, color: note.color || "gray", insertBefore: tabs[0] });
+        if (!group) continue;
+        if (note.automatic) group.setAttribute("lima-automatic-group", note.automatic);
+        if (before && group !== before) before.before(group);
+        group.collapsed = !!note.collapsed;
+      } catch (error) { log(`regroup: ${error}`); }
     }
   },
   layoutSoon(win) {
@@ -354,6 +461,10 @@ export const LimaContainers = {
   moved(win, tab) {
     const folder = folderOfTab(tab);
     if (!folder || !this.isContainer(folder) || tab.closing) return;
+    // Dropped into a group of temporary tabs, it's one of them.
+    const group = tab.group;
+    if (group && !group.isZenFolder && !group.hasAttribute("split-view-group") && !tab.hasAttribute(TEMPORARY_ATTR)
+      && group.querySelector(`.tabbrowser-tab[${TEMPORARY_ATTR}]`)) this.markTemporary(tab, true);
     const next = afterMove(this.rows(folder), tab.group?.hasAttribute?.("split-view-group") ? tab.group : tab);
     if (next?.keep && tab.hasAttribute(TEMPORARY_ATTR)) this.keep(win, tab, { place: false });
     else if (next?.before?.localName === "tab" && !tab.hasAttribute(TEMPORARY_ATTR)) {
@@ -826,6 +937,7 @@ export const LimaContainers = {
         win.limaContainersReady = true;
         this.paintAll(win);
         for (const tab of win.gBrowser.tabs) this.restoreMark(win, tab);
+        this.regroup(win);
         this.checkTemporary(win);
       }, 1000);
     }).catch(error => log(error));
@@ -889,6 +1001,7 @@ export const LimaContainers = {
       });
     }
     tabs.addEventListener("TabClose", event => { if (event.target.hasAttribute(TEMPORARY_ATTR)) this.layoutSoon(win); });
+    for (const type of ["TabGrouped", "TabGroupCollapse", "TabGroupExpand", "TabGroupUpdate", "TabGroupRemoved"]) tabs.addEventListener(type, () => { if (ready) this.layoutSoon(win); });
     // A Glance over a container's tab, expanded to a full tab, stays too.
     LimaZen.onGlanceExpanded(win, (tab, parent) => this.adopt(win, tab, parent, { expanded: true }));
     // ⌘W and middle-click close a temporary tab, as they close any
