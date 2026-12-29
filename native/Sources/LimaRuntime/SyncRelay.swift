@@ -166,7 +166,9 @@ actor SyncRelay {
     /// A page's live view as it travels, held to sensible sizes: its key and
     /// address, scroll position, a counter, and at most 200 fields of at most
     /// 20,000 characters each, by the page's own id for them (`f`), with a
-    /// value (`v`) or a tick (`c`).
+    /// value (`v`) or a tick (`c`). With them the pointer (`x` a share of the
+    /// page's width, `t` counting presses), the field you're in and the page's
+    /// `turn`, which goes up when the page there changed.
     static func viewState(_ params: JSONValue?, key: String) -> JSONValue {
         let scroll = params?["scroll"]
         var fields: [JSONValue] = []
@@ -178,7 +180,17 @@ actor SyncRelay {
             else { continue }
             fields.append(.object(out))
         }
+        func number(_ value: JSONValue?, _ range: ClosedRange<Double>) -> Double? {
+            guard let value = value?.doubleValue, value.isFinite else { return nil }
+            return min(range.upperBound, max(range.lowerBound, value))
+        }
+        var at: JSONValue = .null
+        if let pointer = params?["pointer"], let x = number(pointer["x"], 0...1), let y = number(pointer["y"], 0...10_000_000) {
+            at = .object(["x": .number(x), "y": .number(y), "t": .number(number(pointer["t"], 0...1e12) ?? 0)])
+        }
         return .object(["key": .string(key), "url": .string(String((params?["url"]?.stringValue ?? "").prefix(2_048))),
+                        "focus": .string(String((params?["focus"]?.stringValue ?? "").prefix(300))), "turn": .number(number(params?["turn"], 0...1e15) ?? 0),
+                        "pointer": at,
                         "scroll": .object(["x": .number((scroll?["x"]?.doubleValue ?? 0).rounded()), "y": .number((scroll?["y"]?.doubleValue ?? 0).rounded())]),
                         "fields": .array(fields), "seq": .number(params?["seq"]?.doubleValue ?? 0),
                         "at": .number((Date().timeIntervalSince1970 * 1000).rounded())])

@@ -14,8 +14,8 @@
  * other Macs", on once your Macs are paired): this Mac tells your others,
  * sealed through Lima's relay, which pages it has open and which is in
  * front; a tab another Mac is using shows a small lock, and here it's view
- * only (view-only.css, LimaViewOnlyChild): its edges blur, its middle stays
- * sharp, clicks and typing are kept out, and a bar across the top says
+ * only (view-only.css, LimaViewOnlyChild): the page stays sharp, with a
+ * thin frame; clicks and typing are kept out, and a bar across the top says
  * which Mac has it, with Take Over.
  *
  * A view-only page follows the Mac that holds it, live: this Mac says in
@@ -36,7 +36,7 @@
 
 import { handoffWords, itemFromTabState, tabStateFromItem } from "resource://lima/ui/page-parts.sys.mjs";
 import { ANSWER_MS, answerTakeOver, IN_USE_MS, inUseElsewhere, newerView, presenceKey, presenceTabs, SETTLE_MS, takeableTabs, VIEW_EVERY_MS,
-  viewFields, viewOnlyWords, viewWatchers } from "resource://lima/ui/tab-elsewhere.sys.mjs";
+  viewActivity, viewFields, viewOnlyWords, viewPresence, viewWatchers } from "resource://lima/ui/tab-elsewhere.sys.mjs";
 import { MOTION } from "resource://lima/LimaSidebarMotion.sys.mjs";
 import { phonesHeard } from "resource://lima/ui/phone-tabs.sys.mjs";
 import { registerSidebarAction } from "resource://lima/LimaSidebarActions.sys.mjs";
@@ -67,13 +67,18 @@ const LIVE_FRONT_MS = 60;
 const VIEW_ACTOR = "LimaViewOnly";
 const VIEW_KEY = "lima.viewOnly";
 const WATCH_KEY = "lima.viewWatch";
+/** A view-only page loads again at most this often while the one it follows changes. */
+const FRESHEN_MS = 5000;
+/** How long the bar says what the other Mac is doing, and its pointer stays, after the last word. */
+const DOING_MS = 1600;
+const PRESENCE_MS = 6000;
 const VIEW_SHEET = "resource://lima/view-only.css";
 const reducedMotion = win => win.matchMedia("(prefers-reduced-motion: reduce)").matches;
 /** Tabs in use on your other Macs: what they said, what's marked here, the
  * page in front and since when, pages this Mac took over or handed off,
  * Take Overs under way, and the view-only pages' bars. */
 const live = { sent: "", macs: [], me: "", asked: 0, marks: new Map(), handedOff: new Map(), took: new Map(), front: { tab: null, key: null, since: 0 }, waiting: new Map(),
-  views: new Map(), shared: "", actor: false, timer: null, due: 0, expiry: null, publishing: false, again: false, log: [], timing: [], nudged: 0,
+  views: new Map(), shared: "", actor: false, timer: null, due: 0, expiry: null, publishing: false, again: false, log: [], timing: [], nudged: 0, freshened: 0,
   // The page this Mac holds while another Mac follows it, and what they sent.
   watch: null, watchShared: "", viewAsked: 0, viewStates: [], viewLog: [], sentViews: 0 };
 
@@ -509,7 +514,7 @@ export const LimaTabHandoff = {
     const settledPhase = info.taken ? "taken" : "held";
     const sameMac = view.device === info.device;
     if (!(sameMac && ["taking", "refused", "silent"].includes(view.phase))) view.phase = settledPhase;
-    if (view.device !== info.device) view.applied = null;
+    if (view.device !== info.device) view.applied = view.seen = null;
     view.device = info.device;
     view.name = info.name;
     this.drawView(view);
@@ -532,18 +537,27 @@ export const LimaTabHandoff = {
       return node;
     };
     const edge = html("div", { class: "lima-viewonly-edge", "aria-hidden": "true" });
-    edge.append(html("span", { class: "lima-viewonly-shade" }));
-    for (const ring of ["3", "2", "1"]) for (const side of ["top", "bottom", "left", "right"]) edge.append(html("span", { "data-ring": ring, "data-side": side }));
+    edge.append(html("span", { class: "lima-viewonly-frame" }));
     const bar = html("div", { class: "lima-viewonly-bar", role: "status", "aria-live": "polite" });
+    // Three beats that move while the other Mac does something, and rest when it doesn't.
     const glyph = html("span", { class: "lima-viewonly-glyph", "aria-hidden": "true" });
+    glyph.append(html("i"), html("i"), html("i"));
+    const doing = html("span", { class: "lima-viewonly-doing", "aria-hidden": "true" });
+    // The other Mac's pointer, with its name, and the field it's in.
+    const presence = html("div", { class: "lima-viewonly-presence", "aria-hidden": "true" });
+    const field = html("span", { class: "lima-viewonly-field" });
+    const pointer = html("span", { class: "lima-viewonly-pointer" });
+    const pointerName = html("b");
+    pointer.append(html("i"), pointerName);
+    presence.append(field, pointer);
     const copy = html("p", { class: "lima-viewonly-copy" });
     const title = html("strong");
     const detail = html("span");
     copy.append(title, detail);
     const action = html("button", { class: "lima-viewonly-action", type: "button" });
     const progress = html("span", { class: "lima-viewonly-progress", "aria-hidden": "true" });
-    bar.append(glyph, copy, action, progress);
-    const view = { win, browser, edge, bar, title, detail, action, gap: 0 };
+    bar.append(glyph, copy, doing, action, progress);
+    const view = { win, browser, edge, bar, title, detail, action, doing, presence, field, pointer, pointerName, gap: 0 };
     action.addEventListener("click", () => {
       const tab = view.tab;
       if (!tab || view.phase === "taking") return;
@@ -553,7 +567,7 @@ export const LimaTabHandoff = {
         this.drawView(view);
       });
     });
-    browser.parentNode.append(edge, bar);
+    browser.parentNode.append(edge, presence, bar);
     // The bar gets its own strip above the page instead of covering its
     // first lines (a heading, a site's menu): the page steps down while it's
     // view only and back as it goes live. (Set on the element: Zen's own
@@ -600,6 +614,7 @@ export const LimaTabHandoff = {
     view.bar.toggleAttribute("data-busy", !!words.busy);
     if (words.tone) view.bar.dataset.tone = words.tone; else delete view.bar.dataset.tone;
     view.bar.dataset.phase = view.phase;
+    view.pointerName.textContent = view.name;
     view.bar.setAttribute("aria-label", `${words.title}. ${words.detail}`);
   },
 
@@ -608,6 +623,8 @@ export const LimaTabHandoff = {
     if (!view) return;
     live.views.delete(browser);
     const { win, bar, edge } = view;
+    this.hidePresence(browser, view);
+    view.presence.remove();
     const gone = () => { bar.remove(); edge.remove(); };
     // The page takes its strip back as the bar fades, not after.
     view.browser.style.marginBlockStart = "";
@@ -725,7 +742,7 @@ export const LimaTabHandoff = {
     const watch = live.watch;
     if (!watch || watch.browser !== browser || !state) return;
     if (presenceKey(lazy.tabURL(watch.tab)) !== watch.key) return;
-    watch.state = { scroll: { x: Number(state.scroll?.x) || 0, y: Number(state.scroll?.y) || 0 }, fields: viewFields(state.fields) };
+    watch.state = { scroll: { x: Number(state.scroll?.x) || 0, y: Number(state.scroll?.y) || 0 }, fields: viewFields(state.fields), ...viewPresence(state) };
     this.publishViewSoon();
   },
 
@@ -770,10 +787,77 @@ export const LimaTabHandoff = {
     view.applied = { at: state.at, seq: state.seq };
     view.appliedTo = actor;
     view.following = Date.now();
-    actor.sendQuery("apply", { scroll: state.scroll, fields: state.fields }).catch(() => {});
+    const seen = { scroll: state.scroll, fields: state.fields, ...viewPresence(state) };
+    const doing = viewActivity(view.seen, seen);
+    // The page there loaded again or changed: this copy does too, then takes the view again.
+    const turned = !!view.seen?.turn && seen.turn > view.seen.turn;
+    view.seen = seen;
+    if (doing) this.showDoing(view, doing);
+    if (turned && this.freshen(view)) return true;
+    actor.sendQuery("apply", seen).then(at => this.drawPresence(view, at, seen), () => {});
     live.viewLog.push({ key: view.key, at: Number(state.at) || 0, seq: Number(state.seq) || 0, applied: Date.now(), fields: (state.fields ?? []).map(field => field.f) });
     if (live.viewLog.length > 200) live.viewLog.splice(0, live.viewLog.length - 200);
     return true;
+  },
+
+  /** Loads a view-only page again, quietly: at most every FRESHEN_MS (the
+   * last change in between still counts), and never one a form's answer made. */
+  freshen(view) {
+    const { browser, win } = view;
+    const wait = (view.freshAt ?? 0) + FRESHEN_MS - Date.now();
+    if (wait > 0) {
+      view.freshTimer ??= win.setTimeout(() => { view.freshTimer = null; if (live.views.get(browser) === view) this.freshen(view); }, wait);
+      return false;
+    }
+    try {
+      const history = browser.browsingContext?.sessionHistory;
+      if (history?.getEntryAtIndex(history.index)?.postData) return false;
+      view.freshAt = Date.now();
+      live.freshened++;
+      this.hidePresence(browser);
+      browser.reload();
+      return true;
+    } catch (error) { log(`freshen: ${error}`); return false; }
+  },
+
+  /** "Typing", "Scrolling": what the other Mac is doing, and the frame and beats that move with it. */
+  showDoing(view, words) {
+    const { win, bar, edge, doing } = view;
+    doing.textContent = words;
+    bar.toggleAttribute("data-live", true);
+    edge.toggleAttribute("data-live", true);
+    win.clearTimeout(view.doingTimer);
+    view.doingTimer = win.setTimeout(() => { bar.removeAttribute("data-live"); edge.removeAttribute("data-live"); }, DOING_MS);
+  },
+
+  /** The other Mac's pointer and field over the page. `at` is where the page
+   * says they are, in its own pixels; the browser may be zoomed. */
+  drawPresence(view, at, seen) {
+    if (live.views.get(view.browser) !== view || !at?.width) return;
+    const { win, browser, presence, pointer, field } = view;
+    const page = browser.getBoundingClientRect(), stack = presence.getBoundingClientRect();
+    const scale = page.width / at.width, left = page.left - stack.left, top = page.top - stack.top;
+    const inside = at.pointer && at.pointer.y >= 0 && at.pointer.y <= at.height;
+    presence.toggleAttribute("data-pointer", !!inside);
+    if (inside) {
+      pointer.style.translate = `${Math.round(left + at.pointer.x * scale)}px ${Math.round(top + at.pointer.y * scale)}px`;
+      if ((seen.pointer?.t ?? 0) > (view.presses ?? Infinity) && !reducedMotion(win)) {
+        pointer.firstChild.animate([{ scale: 1 }, { scale: .8 }, { scale: 1 }], { duration: MOTION.settle });
+      }
+    }
+    view.presses = seen.pointer?.t ?? 0;
+    presence.toggleAttribute("data-field", !!at.focus);
+    if (at.focus) Object.assign(field.style, { left: `${left + at.focus.x * scale - 3}px`, top: `${top + at.focus.y * scale - 3}px`, width: `${at.focus.width * scale + 6}px`, height: `${at.focus.height * scale + 6}px` });
+    presence.style.clipPath = `inset(${Math.max(0, Math.round(top))}px 0 0 0)`;
+    win.clearTimeout(view.presenceTimer);
+    view.presenceTimer = win.setTimeout(() => this.hidePresence(browser), PRESENCE_MS);
+  },
+
+  hidePresence(browser, view = live.views.get(browser)) {
+    if (!view) return;
+    view.win.clearTimeout(view.presenceTimer);
+    view.presence.removeAttribute("data-pointer");
+    view.presence.removeAttribute("data-field");
   },
 
   /** A click or key a view-only page kept out: the bar says why, once more. */
@@ -894,7 +978,7 @@ export const LimaTabHandoff = {
   /** For tests. */
   debug() { return { status: state.status, received: state.received, pairRequests: state.pairRequests, opened: state.opened.length, scrolled: state.scrolled,
     live: { macs: live.macs, me: live.me, marks: [...live.marks], log: live.log, handedOff: [...live.handedOff.keys()], took: [...live.took.keys()], timing: live.timing,
-      nudged: live.nudged, actor: live.actor, sentViews: live.sentViews, viewLog: live.viewLog.slice(-20),
+      nudged: live.nudged, freshened: live.freshened, actor: live.actor, sentViews: live.sentViews, viewLog: live.viewLog.slice(-20),
       watch: live.watch ? { url: lazy.tabURL(live.watch.tab), key: live.watch.key, watchers: live.watch.watchers, seq: live.watch.seq, state: live.watch.state } : null,
       views: [...live.views.values()].map(view => ({ url: lazy.tabURL(view.tab), phase: view.phase, name: view.name, title: view.title.textContent,
         detail: view.detail.textContent, action: view.action.hidden ? "" : view.action.textContent, busy: view.bar.hasAttribute("data-busy"),

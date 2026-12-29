@@ -29,7 +29,7 @@ other's changes pushed, as two real Macs do:
      on B shows in A's editor while you're typing there, merged with what
      you typed.
   6. Tabs in use: a page A has in front shows on B as in use within half a
-     second. Opened on B it's view only: the edges blur, a bar says "In
+     second. Opened on B it's view only: the page stays sharp, a bar says "In
      use on <A>", and it follows A live: what A typed (never its password
      or card number) and where A scrolls reach B's page within a few
      hundred milliseconds, while B can still scroll it. The first click on
@@ -370,15 +370,35 @@ PLAN_PAGE = ("<!doctype html><title>Plan</title><body style='font: 16px sans-ser
                     for n in range(120)) + "</body>")
 
 
+BOARD_PAGE = ("<!doctype html><title>Board</title><body style='font: 16px sans-serif; margin: 40px'><h1>Board</h1><p><button id=add>Add a card</button> "
+              "<button id=menu onclick='more.hidden = !more.hidden'>More</button> <span id=more hidden>Only here</span></p><input id=field><ul id=cards>CARDS</ul>"
+              "<script>add.onclick = async () => { cards.innerHTML = await (await fetch('/add')).text(); };</script></body>")
+
 def serve_pages(root):
     """Plain local pages for the tabs-in-use checks."""
     root.mkdir(exist_ok=True)
     for name, body in {"plan.html": PLAN_PAGE, "call.html": "<title>Call</title><h1>Call</h1>", "ghost.html": "<title>Ghost</title><h1>Ghost</h1>",
                        "elsewhere.html": "<title>Elsewhere</title>elsewhere", "sent.html": "<title>Sent</title>sent"}.items():
         (root / name).write_text(body)
+    added = []
+
     class Quiet(http.server.SimpleHTTPRequestHandler):
         def log_message(self, *args):
             pass
+
+        # A list kept on the server, as a real site's is: Add a card changes it.
+        def do_GET(self):
+            if self.path not in ("/board.html", "/add"):
+                return super().do_GET()
+            if self.path == "/add":
+                added.append(f"Card {len(added) + 1}")
+            cards = "".join(f"<li>{card}</li>" for card in added)
+            body = (cards if self.path == "/add" else BOARD_PAGE.replace("CARDS", cards)).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
     handler = functools.partial(Quiet, directory=str(root))
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -425,12 +445,8 @@ await until(() => { const view = viewOf(args.url); return want === "none" ? !vie
 const view = viewOf(args.url);
 const node = bar();
 const edge = win.gBrowser.selectedBrowser.parentNode.querySelector(".lima-viewonly-edge");
-const rings = edge ? [...edge.querySelectorAll("[data-ring]")].map(node => [node.dataset.ring, win.getComputedStyle(node).backdropFilter, Math.round(node.getBoundingClientRect().height)]) : [];
-// The page's middle: under none of the blurring strips.
-const box = edge?.getBoundingClientRect();
-const middle = edge ? [...edge.querySelectorAll("[data-ring]")].some(node => { const r = node.getBoundingClientRect(), x = box.left + box.width / 2, y = box.top + box.height / 2;
-  return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom; }) : null;
-return { at: Date.now(), view, edge: !!edge, rings, middleSharp: middle === false, edgePointer: edge ? win.getComputedStyle(edge).pointerEvents : null,
+const blurred = [edge, ...edge?.querySelectorAll("*") ?? [], node, win.gBrowser.selectedBrowser].filter(Boolean).some(part => { const style = win.getComputedStyle(part); return /blur/.test(`${style.backdropFilter} ${style.filter}`); });
+return { at: Date.now(), view, edge: !!edge, blurred, edgePointer: edge ? win.getComputedStyle(edge).pointerEvents : null,
   // From the top of the page's stack; the page itself starts below the bar.
   barTop: node ? Math.round(node.getBoundingClientRect().top - win.gBrowser.selectedBrowser.parentNode.getBoundingClientRect().top) : null,
   pageClear: node ? Math.round(win.gBrowser.selectedBrowser.getBoundingClientRect().top - node.getBoundingClientRect().bottom) : null,
@@ -450,6 +466,20 @@ const tab = tabAt(args.url);
 win.gBrowser.selectedTab = tab;
 LimaTabHandoff.takeOver(win, tab, { device: "00000000000000000000", name: "Ghost Mac" }).catch(() => {});
 return true;
+"""
+
+# What the view-only page shows of the other Mac: its pointer, field and what it's doing.
+LIVE_PRESENCE = HANDOFF + r"""
+const stack = win.gBrowser.selectedBrowser.parentNode;
+const presence = () => stack.querySelector(".lima-viewonly-presence");
+const want = args.want;
+await until(() => presence()?.hasAttribute(want), 5000);
+const node = stack.querySelector(want === "data-field" ? ".lima-viewonly-field" : ".lima-viewonly-pointer");
+await new Promise(resolve => win.setTimeout(resolve, 350));
+const box = node.getBoundingClientRect(), page = win.gBrowser.selectedBrowser.getBoundingClientRect();
+return { shown: presence().hasAttribute(want), x: Math.round(box.x - page.x), y: Math.round(box.y - page.y), width: Math.round(box.width),
+  name: stack.querySelector(".lima-viewonly-pointer b").textContent, clicks: win.getComputedStyle(presence()).pointerEvents,
+  doing: stack.querySelector(".lima-viewonly-doing").textContent, freshened: live().freshened };
 """
 
 PAGE_STATE = ("return { url: location.href, value: document.getElementById('field')?.value ?? null, y: Math.round(scrollY), focused: document.activeElement?.id ?? null,"
@@ -552,8 +582,7 @@ def tabs_in_use(a, b, check, pages, shots=None):
     view = (held or {}).get("view") or {}
     check(view.get("phase") == "held" and view.get("title", "").startswith("In use on ") and view.get("action") == "Take Over" and view.get("selected")
           and "take over" in view.get("detail", "").lower(), f"B shows the page view only: In use on A, click to take over: {held}")
-    check(held and held["edge"] and len(held["rings"]) == 12 and all("blur" in ring[1] for ring in held["rings"]) and held["middleSharp"]
-          and held["edgePointer"] == "none", f"the page's edges blur in three rings, its middle stays sharp, and the edge never takes clicks: {held}")
+    check(held and held["edge"] and not held["blurred"] and held["edgePointer"] == "none", f"the page stays sharp, and its frame never takes clicks: {held}")
     check(held and held["barTop"] is not None and 0 <= held["barTop"] < 80, f"the bar is across the top of the page: {held}")
     check(held and held["pageClear"] is not None and held["pageClear"] >= 0, f"the bar covers the page's first lines: {held}")
     if shots:
@@ -619,6 +648,49 @@ def tabs_in_use(a, b, check, pages, shots=None):
     print(f"  first click to live page on B: {timings['takeOver']} ms; A's click back: {timings['takeBack']} ms; the bar's buttons: {timings['bar']} ms; "
           f"A following B's scroll: {timings['followB']} ms")
     check(all(ms is not None and ms < 1500 for ms in timings["takeOver"] + timings["takeBack"] + timings["bar"]), f"taking over and back finish within 1.5 s: {timings}")
+    # What A does there shows on B: its pointer and field, and what the server says after.
+    board = f"{pages}/board.html"
+    chrome(a, COMMON + LIVE_OPEN, {"url": board, "front": True})
+    chrome(b, COMMON + LIVE_OPEN, {"url": board})
+    time.sleep(1)
+    chrome(b, COMMON + LIVE_SELECT, {"url": board})
+    check((chrome(b, COMMON + LIVE_VIEW, {"url": board, "phase": "held"}) or {}).get("view"), "B shows the board view only")
+    time.sleep(1)
+    page_input(a, [("click", "#field")])
+    field = chrome(b, COMMON + LIVE_PRESENCE, {"want": "data-field"})
+    pointer = chrome(b, COMMON + LIVE_PRESENCE, {"want": "data-pointer"})
+    check("shown" in field and "shown" in pointer, f"B's marks can be read: {field} {pointer}")
+    at = in_page(a, "const r = document.getElementById('field').getBoundingClientRect(); return [r.x, r.y, r.width, r.height];", [])
+    check(field.get("shown") and abs(field["x"] - at[0]) <= 8 and abs(field["y"] - at[1]) <= 8, f"B marks the field A is in: {field} {at}")
+    check(pointer.get("shown") and at[0] <= pointer["x"] <= at[0] + at[2] and at[1] <= pointer["y"] <= at[1] + at[3] and pointer["name"] and pointer["clicks"] == "none",
+          f"B shows A's pointer, with its name, where A clicked: {pointer} {at}")
+    if shots:
+        shots("presence", b)
+    page_input(a, [("click", "#menu")])
+    time.sleep(2.5)
+    calm = chrome(b, COMMON + HANDOFF + "return live().freshened;")
+    check(calm == 0, f"a menu opening on A loads nothing again on B: {calm}")
+    page_input(a, [("click", "#add")])
+
+    def cards_on(side, count):
+        """How many cards its page shows, once it has `count` (the page may load again meanwhile)."""
+        end, shown = time.monotonic() + 9, None
+        while time.monotonic() < end and (shown or 0) < count:
+            try:
+                shown = in_page(side, "return document.querySelectorAll('#cards li').length;", [])
+            except RuntimeError:
+                pass
+            time.sleep(0.1)
+        return shown
+
+    seen = cards_on(b, 1)
+    check(seen == 1, f"a card A added shows on B's page without a click: {seen}")
+    page_input(a, [("click", "#add")])
+    check(in_page(a, "return document.querySelectorAll('#cards li').length;", []) == 2, "A added a second card")
+    time.sleep(7)
+    seen = cards_on(b, 2)
+    still = chrome(b, COMMON + LIVE_VIEW, {"url": board, "phase": "held", "ms": 500})
+    check(seen == 2 and still and still["view"], f"and the next one, B still view only: {seen}")
     # A page in a call on B: B says no, the bar says so, and Try Again asks again.
     chrome(b, COMMON + LIVE_OPEN, {"url": call, "front": True, "call": True})
     chrome(a, COMMON + LIVE_OPEN, {"url": call})

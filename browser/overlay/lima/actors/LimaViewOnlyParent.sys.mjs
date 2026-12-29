@@ -13,6 +13,7 @@ export class LimaViewOnlyParent extends JSWindowActorParent {
     const browser = this.browsingContext.top?.embedderElement;
     if (!browser) return;
     if (name === "activate") lazy.LimaTabHandoff.activate(browser);
+    else if (name === "moved") lazy.LimaTabHandoff.hidePresence(browser);
     else if (name === "ready") lazy.LimaTabHandoff.applyView(browser);
     else if (name === "state" && !this.browsingContext.parent) lazy.LimaTabHandoff.viewChanged(browser, data);
   }

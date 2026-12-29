@@ -1,17 +1,13 @@
-/* A page in use on another Mac (LimaTabHandoff): view only. The edges of the
- * page blur and dim softly while its middle stays sharp, and a bar across
- * the top says which Mac has it, with Take Over (or Take Back on the Mac
- * that gave it up). Both sit on the <browser>'s own stack, like the find
- * pill, so they move with Glance, split view and Mini Lima. Loaded into a
- * window the first time one of its pages is view only. */
+/* A page in use on another Mac (LimaTabHandoff): view only. The page stays
+ * sharp and readable; a thin frame runs around it, and a bar across the top
+ * says which Mac has it, with Take Over (or Take Back on the Mac that gave
+ * it up). Both sit on the <browser>'s own stack, like the find pill, so they
+ * move with Glance, split view and Mini Lima. Loaded into a window the first
+ * time one of its pages is view only. */
 
 .browserStack:has(> .lima-viewonly-bar) { position: relative; }
 
-/* The edge: three rings of strips, each blurring what's under it a little
- * more towards the outside, so the blur fades in from the edges and the
- * middle stays sharp (strips, not a mask: a masked backdrop filter doesn't
- * draw over a page), and a neutral shade under them that reads on a white
- * page and a dark one alike. */
+/* The edge holds the frame, and never takes a click. */
 .lima-viewonly-edge {
   position: absolute;
   inset: 0;
@@ -21,19 +17,42 @@
 
 .lima-viewonly-edge > span { position: absolute; pointer-events: none; }
 
-.lima-viewonly-shade {
+/* The page's frame is alive while the other Mac does something: a lime light
+ * runs around it, then rests as a thin line. Nothing moves in between. */
+@property --lima-viewonly-turn { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
+.lima-viewonly-frame {
   inset: 0;
-  background: radial-gradient(ellipse 82% 80% at 50% 52%, transparent 58%, rgb(110 114 120 / .3) 100%);
-  box-shadow: inset 0 0 0 1px rgb(110 114 120 / .14);
+  padding: 2px;
+  background: conic-gradient(from var(--lima-viewonly-turn), transparent 0 52%, color-mix(in srgb, var(--lima-signal) 35%, transparent) 70%, var(--lima-signal) 84%, transparent 92%),
+    color-mix(in srgb, var(--lima-signal) 26%, transparent);
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  opacity: .45;
+  transition: opacity var(--lima-duration-slow) var(--lima-ease);
 }
+.lima-viewonly-edge[data-live] > .lima-viewonly-frame { opacity: 1; animation: lima-viewonly-turn 2.4s linear infinite; }
+@keyframes lima-viewonly-turn { to { --lima-viewonly-turn: 360deg; } }
 
-.lima-viewonly-edge > [data-ring="1"] { --size: 18px; backdrop-filter: blur(5px); }
-.lima-viewonly-edge > [data-ring="2"] { --size: 42px; backdrop-filter: blur(2.5px); }
-.lima-viewonly-edge > [data-ring="3"] { --size: 76px; backdrop-filter: blur(1px); }
-.lima-viewonly-edge > [data-side="top"] { inset-block-start: 0; inset-inline: 0; block-size: var(--size); }
-.lima-viewonly-edge > [data-side="bottom"] { inset-block-end: 0; inset-inline: 0; block-size: var(--size); }
-.lima-viewonly-edge > [data-side="left"] { inset-inline-start: 0; inset-block: var(--size); inline-size: var(--size); }
-.lima-viewonly-edge > [data-side="right"] { inset-inline-end: 0; inset-block: var(--size); inline-size: var(--size); }
+/* The other Mac's pointer, with its name, and the field it's in. */
+.lima-viewonly-presence { position: absolute; inset: 0; z-index: 9; overflow: hidden; pointer-events: none; }
+.lima-viewonly-pointer {
+  position: absolute; left: 0; top: 0; display: flex; align-items: flex-start; opacity: 0;
+  transition: translate var(--lima-duration-slow) var(--lima-ease), opacity var(--lima-duration-base) var(--lima-ease);
+}
+.lima-viewonly-presence[data-pointer] > .lima-viewonly-pointer { opacity: 1; }
+.lima-viewonly-pointer > i {
+  inline-size: 15px; block-size: 19px; flex: none; background: var(--lima-signal);
+  clip-path: polygon(0 0, 100% 62%, 56% 66%, 34% 100%); filter: drop-shadow(0 1px 1px rgb(0 0 0 / .35)); transform-origin: 0 0;
+}
+.lima-viewonly-pointer > b {
+  margin: 14px 0 0 -1px; padding: 3px 8px; border-radius: var(--lima-radius-inner); max-inline-size: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  background: var(--lima-signal-ink); color: var(--lima-bg); font: 600 var(--lima-text-xs)/1.2 var(--lima-font); box-shadow: 0 1px 4px rgb(0 0 0 / .22);
+}
+.lima-viewonly-field {
+  position: absolute; box-sizing: border-box; border: 2px solid var(--lima-signal); border-radius: var(--lima-radius); opacity: 0;
+  background: color-mix(in srgb, var(--lima-signal) 9%, transparent);
+  transition: opacity var(--lima-duration-base) var(--lima-ease);
+}
+.lima-viewonly-presence[data-field] > .lima-viewonly-field { opacity: 1; }
 
 .lima-viewonly-bar {
   position: absolute;
@@ -48,8 +67,7 @@
   padding: 4px 6px 4px 12px;
   overflow: hidden;
   border-radius: var(--lima-radius-sheet);
-  background: color-mix(in srgb, var(--lima-bg) 92%, transparent);
-  backdrop-filter: blur(18px) saturate(1.4);
+  background: var(--lima-bg);
   border: 1px solid var(--lima-hairline);
   box-shadow: var(--lima-overlay-shadow);
   color: var(--lima-fg);
@@ -62,11 +80,31 @@
 
 .lima-viewonly-glyph {
   flex: none;
-  inline-size: 15px;
-  block-size: 15px;
-  background: var(--lima-muted);
-  mask: url("resource://lima-ui/icons/lock.svg") center / contain no-repeat;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2.5px;
+  inline-size: 18px;
+  block-size: 18px;
 }
+/* Three beats: at rest three dots, moving while the other Mac does something. */
+.lima-viewonly-glyph > i {
+  inline-size: 3px; block-size: 14px; border-radius: 2px; background: var(--lima-signal); scale: 1 .24;
+  transition: scale var(--lima-duration-base) var(--lima-ease);
+}
+.lima-viewonly-bar[data-live] .lima-viewonly-glyph > i { animation: lima-viewonly-beat var(--lima-duration-spring) var(--lima-ease) infinite alternate; }
+.lima-viewonly-glyph > i:nth-child(2) { animation-delay: -.21s !important; }
+.lima-viewonly-glyph > i:nth-child(3) { animation-delay: -.42s !important; }
+@keyframes lima-viewonly-beat { from { scale: 1 .24; } to { scale: 1 1; } }
+.lima-viewonly-bar:is([data-phase="refused"], [data-phase="silent"]) .lima-viewonly-glyph > i { background: var(--lima-muted); animation: none; }
+
+.lima-viewonly-doing {
+  flex: none; padding: 3px 9px; border-radius: var(--lima-radius-pill); opacity: 0;
+  background: var(--lima-signal-fill); color: var(--lima-signal-ink); font: 600 var(--lima-text-xs)/1.3 var(--lima-font);
+  transition: opacity var(--lima-duration-base) var(--lima-ease);
+}
+.lima-viewonly-bar[data-live] .lima-viewonly-doing { opacity: 1; }
+.lima-viewonly-bar:not([data-live]) .lima-viewonly-doing { transition-delay: .1s; }
 
 .lima-viewonly-copy {
   flex: 1 1 auto;
@@ -139,5 +177,8 @@
 @media (prefers-reduced-motion: reduce) {
   .lima-viewonly-progress::before { inset-inline: 0; inline-size: auto; animation: lima-viewonly-breathe .9s var(--lima-ease) infinite alternate; }
   .lima-viewonly-action { transition: none; }
+  .lima-viewonly-pointer { transition: opacity var(--lima-duration-base) var(--lima-ease); }
+  .lima-viewonly-edge[data-live] > .lima-viewonly-frame, .lima-viewonly-bar[data-live] .lima-viewonly-glyph > i { animation: none; }
+  .lima-viewonly-bar[data-live] .lima-viewonly-glyph > i { scale: 1 .7; }
   .lima-viewonly-action:active { transform: none; }
 }

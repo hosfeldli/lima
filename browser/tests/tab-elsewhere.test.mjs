@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { answerTakeOver, holdsOver, IN_USE_MS, inUseElsewhere, liveFieldAllowed, newerView, presenceKey, presenceTabs, SETTLE_MS, takeableTabs, VIEW_EVERY_MS,
-  viewFields, viewOnlyActivates, viewOnlyBlocks, viewOnlyWords, viewWatchers } from "../overlay/lima/ui/tab-elsewhere.sys.mjs";
+  viewFields, viewOnlyActivates, viewOnlyBlocks, viewOnlyWords, viewWatchers, viewPresence, viewActivity, pageChanged } from "../overlay/lima/ui/tab-elsewhere.sys.mjs";
 
 const now = 1_800_000_000_000;
 
@@ -152,6 +152,28 @@ test("a live view is held to sensible sizes, and an older one never replaces a n
   assert.ok(newerView({ at: 2 }, { at: 1 }) && !newerView({ at: 1 }, { at: 2 }) && newerView({ at: 1 }, null) && !newerView(null, null));
   assert.ok(newerView({ at: 1, seq: 3 }, { at: 1, seq: 2 }) && !newerView({ at: 1, seq: 2 }, { at: 1, seq: 2 }));
   assert.ok(VIEW_EVERY_MS >= 250 && VIEW_EVERY_MS <= 300, "a few times a second: quick to follow, and well inside the relay's budget");
+});
+
+test("the pointer, the field and the page's turn travel within bounds", () => {
+  assert.deepEqual(viewPresence({ pointer: { x: 3, y: -4, t: 2 }, focus: "#a", turn: 5 }), { pointer: { x: 1, y: 0, t: 2 }, focus: "#a", turn: 5 });
+  assert.deepEqual(viewPresence({ pointer: { x: "no" }, focus: "x".repeat(301), turn: NaN }), { focus: "", turn: 0 });
+});
+
+test("only something new from the page's server loads the other Mac's copy again", () => {
+  const before = { text: "One", requests: 1 };
+  assert.ok(pageChanged(before, { text: "One Two", requests: 2 }));
+  assert.ok(!pageChanged(before, { text: "One menu", requests: 1 }) && !pageChanged(before, { text: "One", requests: 4 }));
+});
+
+test("the bar says what the other Mac is doing", () => {
+  const was = { scroll: { x: 0, y: 0 }, fields: [], pointer: { x: .1, y: 1, t: 0 }, turn: 1 };
+  assert.equal(viewActivity(null, was), "");
+  assert.equal(viewActivity(was, was), "");
+  assert.equal(viewActivity(was, { ...was, turn: 2, scroll: { x: 0, y: 9 } }), "Updating");
+  assert.equal(viewActivity(was, { ...was, fields: [{ f: "#a", v: "x" }] }), "Typing");
+  assert.equal(viewActivity(was, { ...was, scroll: { x: 0, y: 9 } }), "Scrolling");
+  assert.equal(viewActivity(was, { ...was, pointer: { x: .1, y: 1, t: 1 } }), "Clicking");
+  assert.equal(viewActivity(was, { ...was, pointer: { x: .2, y: 1, t: 0 } }), "Pointing");
 });
 
 test("a page's live view goes only to the Macs viewing it now", () => {

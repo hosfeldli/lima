@@ -176,6 +176,35 @@ export function viewFields(fields) {
   return out;
 }
 
+/** The rest of a live view as it travels: the pointer (`x` a share of the
+ * page's width, `y` in the page, `t` counting presses), the field you're in
+ * and the page's turn. */
+export function viewPresence(state) {
+  const x = Number(state?.pointer?.x), y = Number(state?.pointer?.y);
+  const pointer = state?.pointer && Number.isFinite(x) && Number.isFinite(y)
+    ? { x: Math.min(1, Math.max(0, x)), y: Math.min(10_000_000, Math.max(0, y)), t: Math.max(0, Number(state.pointer.t) || 0) } : null;
+  const focus = typeof state?.focus === "string" && state.focus.length <= 300 ? state.focus : "";
+  return { ...(pointer ? { pointer } : {}), focus, turn: Math.max(0, Number(state?.turn) || 0) };
+}
+
+/** Whether what you did changed the page from its server: it asked for
+ * something and says something else than before. A menu that opened, or a
+ * page that only counts clicks, doesn't. `before` and `after`: { text, requests }. */
+export function pageChanged(before, after) {
+  return after.requests > before.requests && after.text !== before.text;
+}
+
+/** What the person there is doing, for the view-only bar; "" when nothing moved. */
+export function viewActivity(before, now) {
+  if (!before) return "";
+  if (now.turn && before.turn && now.turn > before.turn) return "Updating";
+  if (JSON.stringify(now.fields ?? []) !== JSON.stringify(before.fields ?? [])) return "Typing";
+  if (now.scroll?.y !== before.scroll?.y || now.scroll?.x !== before.scroll?.x) return "Scrolling";
+  if ((now.pointer?.t ?? 0) > (before.pointer?.t ?? 0)) return "Clicking";
+  if (now.pointer?.x !== before.pointer?.x || now.pointer?.y !== before.pointer?.y) return "Pointing";
+  return "";
+}
+
 /** Whether a live view another Mac sent is newer than the one applied. */
 export function newerView(state, applied) {
   if (!state) return false;
