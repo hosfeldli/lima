@@ -4,6 +4,7 @@
 // view-only words), unchanged. Maps and Sets don't cross into Swift, so they
 // travel as arrays here.
 import { pathKey, phoneChannel, planTree, treeItems } from "./shared/sync-kinds.sys.mjs";
+import { retargets } from "./shared/phone-tabs.sys.mjs";
 import { answerTakeOver, inUseElsewhere, newerView, presenceKey, presenceTabs, viewOnlyWords, viewWatchers } from "./shared/tab-elsewhere.sys.mjs";
 
 export const channel = handle => phoneChannel(handle);
@@ -25,10 +26,15 @@ export function tree(rows) {
   return { items, keys };
 }
 
-/** What makes the phone's tabs match a synced tree, with `order` as [[parent, keys]]. */
+/** What makes the phone's tabs match a synced tree, with `order` as [[parent, keys]].
+ * `retarget`: pages a Mac went on from in the same place ([{ from, to }]), which
+ * go there too instead of closing and another opening. */
 export function plan(local, synced) {
   const made = planTree(local, synced);
-  return { ...made, order: [...made.order] };
+  const retarget = retargets(local, made, new Set((local ?? []).filter(item => !item.folder).map(item => item.key)));
+  const from = new Set(retarget.map(pair => pair.from.key)), to = new Set(retarget.map(pair => pair.to.key));
+  return { ...made, remove: made.remove.filter(key => !from.has(key)), add: made.add.filter(item => !to.has(item.key)),
+    retarget: retarget.map(pair => ({ from: pair.from.key, to: pair.to })), order: [...made.order] };
 }
 
 /** The phone's tabs as it tells your Macs (`handedOff`: [[key, { at, device, name }]]). */

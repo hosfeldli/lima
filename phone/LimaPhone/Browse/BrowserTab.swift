@@ -28,6 +28,14 @@ final class BrowserTab: NSObject, Identifiable {
     var snapshot: UIImage?
     /// The title a page had before it loaded here (a restored page, or one a Mac opened).
     @ObservationIgnored private var givenTitle = ""
+    /// The address a Mac gave this page, and where that came to rest here: a site
+    /// that sends the phone on to its mobile address hasn't been browsed, so
+    /// your Macs aren't sent it (nor sent back and forth).
+    @ObservationIgnored private var given: URL?
+    @ObservationIgnored private var landed: URL?
+    @ObservationIgnored private var landedAt = Date.distantPast
+    /// A script that sends a page on does so this soon after it loads: still where it came to rest.
+    private static let settle: TimeInterval = 1.5
     /// When this page was last in front (milliseconds), for your Macs and Clean Up.
     @ObservationIgnored private(set) var lastUsed = 0.0
 
@@ -77,6 +85,24 @@ final class BrowserTab: NSObject, Identifiable {
     /// Its title as your Macs show it: the page's, else the one it came with.
     var syncTitle: String { String((title.isEmpty ? givenTitle : title).prefix(300)) }
 
+    /// Its address as your Macs know it: the one a Mac gave it until you go to another page.
+    var syncURL: URL? {
+        guard let given else { return url }
+        return landed == nil || Self.samePage(url, landed) || Self.samePage(url, given) ? given : url
+    }
+
+    private static func samePage(_ a: URL?, _ b: URL?) -> Bool { PhoneTabs.pageKey(a) == PhoneTabs.pageKey(b) }
+
+    /// A Mac opened this page, or went on to `destination` in it.
+    func follow(_ destination: URL, title: String) {
+        given = destination
+        landed = nil
+        givenTitle = title
+        self.title = ""
+        url = destination
+        webView?.load(URLRequest(url: destination))
+    }
+
     func used() { lastUsed = (Date().timeIntervalSince1970 * 1000).rounded() }
 
     /// Makes the web view (with Lima's page features) and loads the page.
@@ -97,6 +123,8 @@ final class BrowserTab: NSObject, Identifiable {
     }
 
     func load(_ destination: URL) {
+        given = nil
+        landed = nil
         url = destination
         if let webView {
             webView.load(URLRequest(url: destination))
@@ -157,6 +185,7 @@ final class BrowserTab: NSObject, Identifiable {
                 MainActor.assumeIsolated {
                     guard let self, let url = view.url else { return }
                     self.url = url
+                    if self.landed != nil, Date().timeIntervalSince(self.landedAt) < Self.settle { self.landed = url }
                     self.onChange?()
                 }
             },
@@ -185,6 +214,8 @@ extension BrowserTab: WKNavigationDelegate {
         // A YouTube link tapped on another site opens in Lima's YouTube, and this page stays.
         if !isPrivate, action.navigationType == .linkActivated, action.targetFrame?.isMainFrame != false,
            !YouTubeLinks.isYouTube(webView.url), AppRouter.shared.openYouTube(url) { return .cancel }
+        // You went on from a page a Mac gave: it's yours to send now, however soon.
+        if action.targetFrame?.isMainFrame == true, [.linkActivated, .formSubmitted, .backForward].contains(action.navigationType) { given = nil; landed = nil }
         if ["http", "https", "about", "blob", "data", "file"].contains(scheme) { return .allow }
         // mailto:, tel:, maps and other apps' links leave Lima, as in Safari.
         if action.targetFrame?.isMainFrame != false || action.navigationType == .linkActivated {
@@ -208,6 +239,10 @@ extension BrowserTab: WKNavigationDelegate {
 
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
         BlockedCounter.shared.reset(webView)
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        if given != nil, landed == nil { landed = webView.url; landedAt = Date() }
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {

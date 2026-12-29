@@ -20,7 +20,8 @@ other's changes pushed, as two real Macs do:
      (the two used to answer each other for ever).
   4. A reorders Bank and moves tabs between its folders; B follows, pushed,
      without a Sync Now, and both go quiet again. B closes a tab in Money:
-     it leaves A's Bank and doesn't come back.
+     A's Bank stops keeping it (it's a temporary tab there) and it
+     doesn't come back.
   5. Real time: a tab A adds to Bank shows in Money within a second and a
      half; a tab A pins in its main Space never reaches B. Browsing inside
      a container's tab changes nothing on either Mac (a pinned tab syncs by
@@ -98,6 +99,7 @@ const mainTabs = () => [...win.gBrowser.tabs].filter(tab => !tab.closing && (tab
 const mainFolders = () => groups().filter(group => !LimaContainers.isContainer(group) && !group.closest?.("[lima-container]") && !containerOf(group)).map(group => group.label);
 const containerOf = group => { for (let node = group.parentElement; node; node = node.parentElement) if (node.isZenFolder && LimaContainers.isContainer(node)) return node; return null; };
 const containerFolder = name => groups().find(group => group.label === name && LimaContainers.isContainer(group)) ?? null;
+/** A container's rows: ▸ a folder, · a tab it keeps, ~ a temporary one (never sent). */
 function containerShape(name) {
   const folder = containerFolder(name);
   if (!folder) return null;
@@ -105,7 +107,7 @@ function containerShape(name) {
   const walk = (home, path) => {
     for (const node of home.children) {
       if (node.isZenFolder) { out.push(`▸${[...path, node.label].join("/")}${node.collapsed ? " (closed)" : ""}`); walk(node.groupContainer ?? node, [...path, node.label]); }
-      else if (node.localName === "tab" && !node.hasAttribute("zen-empty-tab")) out.push(`·${path.join("/")} ${tabURL(node)}${node.userContextId === LimaContainers.containerOfFolder(folder) ? "" : " (other container)"}`);
+      else if (node.localName === "tab" && !node.hasAttribute("zen-empty-tab")) out.push(`${node.hasAttribute("lima-container-temp") ? "~" : "·"}${path.join("/")} ${tabURL(node)}${node.userContextId === LimaContainers.containerOfFolder(folder) ? "" : " (other container)"}`);
     }
   };
   walk(folder.groupContainer ?? folder, []);
@@ -1369,8 +1371,8 @@ def main(app):
             closed = chrome(b, COMMON + B_CLOSE)
             if isinstance(closed, dict) and "error" in closed:
                 raise RuntimeError(closed)
-            gone = wait_for(lambda: (lambda s: s if not any("bank-jan" in row for row in s["containers"]["Bank"] or []) else None)(chrome(a, COMMON + STATE)), 30, 1.5)
-            check(gone is not None, "B's closed tab leaves A's Bank")
+            gone = wait_for(lambda: (lambda s: s if not any("bank-jan" in row and not row.startswith("~") for row in s["containers"]["Bank"] or []) else None)(chrome(a, COMMON + STATE)), 30, 1.5)
+            check(gone is not None, "B's closed tab isn't one A's Bank keeps any more")
             time.sleep(8)
             check(not any("bank-jan" in row for row in chrome(b, COMMON + STATE)["containers"]["Money"] or []), "and doesn't come back to Money")
 

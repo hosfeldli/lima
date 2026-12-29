@@ -20,6 +20,12 @@ class Phone:
     def __init__(self, sim):
         self.sim, self.n, self.trace = sim, 0, []
         self.data = pathlib.Path(self.simctl("get_app_container", sim, APP, "data").strip()) / "Library/Caches"
+        # Links to YouTube open in Lima's YouTube only once you turn that on: these scenarios are about that.
+        file = self.data.parent / "Application Support/Lima/settings.json"
+        try: settings = json.loads(file.read_text())
+        except (OSError, ValueError): settings = {}
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text(json.dumps({**settings, "youTubeLinksInYouTube": True}))
 
     def simctl(self, *args):
         return subprocess.run(["xcrun", "simctl", *args], capture_output=True, text=True).stdout

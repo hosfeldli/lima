@@ -105,6 +105,19 @@ class RelayLogic(unittest.TestCase):
         self.clock.now += 31
         self.assertEqual(self.relay.states(GROUP, TOKEN, CHAN)["states"], [])
 
+    def test_a_state_put_to_last_outlives_its_mac_being_closed(self):
+        self.relay.put_state(GROUP, TOKEN, CHAN, A, b"open tabs", 24 * 3600)
+        self.relay.unlisten(GROUP, A, self.relay.listen(GROUP, TOKEN, A))
+        self.clock.now += 23 * 3600
+        self.assertEqual(len(self.relay.states(GROUP, TOKEN, CHAN)["states"]), 1)
+        self.assertEqual([d for d in self.relay.devices(GROUP, TOKEN)["devices"] if d.get("connected")], [])
+        self.clock.now += 3601
+        self.assertEqual(self.relay.states(GROUP, TOKEN, CHAN)["states"], [])
+        # Told to go, it goes at once.
+        self.relay.put_state(GROUP, TOKEN, CHAN, A, b"open tabs", 24 * 3600)
+        self.relay.put_state(GROUP, TOKEN, CHAN, A, b"", 10)
+        self.assertEqual(self.relay.states(GROUP, TOKEN, CHAN)["states"], [])
+
     def test_mailboxes_deliver_once_and_expire(self):
         sent = self.relay.send(GROUP, TOKEN, B, b"take-over")
         messages = self.relay.inbox(GROUP, TOKEN, B)["messages"]

@@ -10,6 +10,8 @@ in the on-screen Simulator). Then:
      phone's icon in its main window, the page in it, within a couple of
      seconds of the phone saying so, and no other tab moves.
   2. A tab opened in that container on the Mac shows on the phone.
+     Going to another page in it there moves the phone's page too, and a page
+     opened from it there is one of the phone's pages as well.
   3. Opened on the Mac, the page the phone has in front is view only ("In use
      on iPhone") and follows the phone's scrolling live.
   4. The Mac's first click takes it over: Lima's page goes live, and the
@@ -70,6 +72,21 @@ const folder = iphone();
 const tab = lazyTab(args.url, args.title, LimaContainers.containerOfFolder(folder));
 folder.addTabs([tab]);
 return Date.now();
+"""
+
+# On the Mac, in the iPhone container: go to another page in a tab, then open one from it.
+MAC_BROWSE = PHONE + r"""
+const tab = win.gBrowser.tabs.find(item => tabURL(item) === args.from && iphone().contains(item));
+win.gBrowser.selectedTab = tab;
+await until(() => tab.linkedBrowser?.currentURI?.spec === args.from && !tab.hasAttribute("busy"), 15000);
+await new Promise(done => win.setTimeout(done, 500));
+win.dispatchEvent(new win.MouseEvent("mousedown", { bubbles: true }));  // a quick click on a link
+const at = Date.now();
+tab.linkedBrowser.loadURI(Services.io.newURI(args.to), { triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal() });
+await until(() => tabURL(tab) === args.to && !tab.hasAttribute("busy"), 15000);
+const opened = win.gBrowser.addTab(args.opened, { triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal(), userContextId: tab.userContextId, relatedToCurrent: true });
+await until(() => iphone().contains(opened) && !opened.hasAttribute("busy"), 15000);
+return { at, inside: iphone().contains(opened), temporary: opened.hasAttribute("lima-container-temp") };
 """
 
 BEFORE = COMMON + r"""
@@ -158,6 +175,12 @@ def main(app, sim):
         base = Path(base)
         server, pages = serve_pages(base / "pages")
         (base / "pages" / "mac.html").write_text(f"<title>{MAC_TITLE}</title><h1>{MAC_TITLE}</h1>")
+        (base / "pages" / "two.html").write_text(f"<title>{MAC_TITLE}</title><h1>two</h1><script>setTimeout(() => location.replace(/iPhone/.test(navigator.userAgent) ? 'm.html' : 'www.html'), 200)</script>")
+        for name in ("m", "www"):
+            other = "www" if name == "m" else "m"
+            (base / "pages" / f"{name}.html").write_text(f"<title>{MAC_TITLE}</title><h1>{name}</h1><script>if (/iPhone/.test(navigator.userAgent) !== {'true' if name == 'm' else 'false'}) setTimeout(() => location.replace('{other}.html'), 200)</script>")
+        for name in ("went", "opened"):
+            (base / "pages" / f"{name}.html").write_text(f"<title>{MAC_TITLE if name == 'went' else name}</title><h1>{name}</h1>")
         plan, from_mac = f"{pages}/plan.html", f"{pages}/mac.html"
         relay_process, harness.RELAY_URL = start_relay(base)
         sync_dir = base / "drive"
@@ -198,6 +221,21 @@ def main(app, sim):
                 timings["toPhone"] = int(arrived * 1000) - added
             check(bool(arrived), f"a tab opened in the iPhone container on the Mac is one of the phone's pages ({timings.get('toPhone')} ms)")
 
+            went, opened = f"{pages}/went.html", f"{pages}/opened.html"
+            browsed = chrome(lima, MAC_BROWSE, {"from": from_mac, "to": went, "opened": opened})
+            urls = lambda: [tab.get("url") for tab in (relay.phone() or {}).get("tabs", [])]
+            followed_mac = wait_for(lambda: went in (now := urls()) and opened in now and from_mac not in now and time.time(), 30, RELAY_EVERY)
+            if followed_mac:
+                timings["browsed"] = int(followed_mac * 1000) - browsed["at"]
+            check(bool(followed_mac), f"browsing in the iPhone container moves the phone's page, and a page opened there is the phone's too ({timings.get('browsed')} ms): {browsed} {urls()}")
+            check(browsed["inside"] and not browsed["temporary"], f"a page opened there is one of the container's, not temporary: {browsed}")
+
+            # A site with one address for phones and another for Macs, by script: the devices don't bounce each other.
+            chrome(lima, MAC_BROWSE, {"from": went, "to": f"{pages}/two.html", "opened": opened})
+            time.sleep(4)
+            quiet = [sorted(urls()) for _ in range(6) if not time.sleep(0.7)]
+            check(all(now == quiet[0] for now in quiet), f"a site with two addresses settles: {quiet}")
+
             # 3. Opened on the Mac, the phone's page is view only and follows the phone.
             time.sleep(3)  # the UI test closes the page list and goes back to the plan
             chrome(lima, COMMON + LIVE_SELECT, {"url": plan})
@@ -219,6 +257,8 @@ def main(app, sim):
                   f" {chrome(lima, COMMON + HANDOFF + 'return { views: live().views, log: live().log.slice(-10) };')}")
 
             # 4. The first click takes it over; the phone's copy shows the bar (the UI test waits for it).
+            # The heading is on screen only now and then, as the page follows the phone's scrolling.
+            wait_for(lambda: in_page(lima, "const box = document.querySelector('h1').getBoundingClientRect(); return box.top >= 0 && box.bottom < innerHeight;", []), 30, 0.1)
             clicked = time.time()
             page_input(lima, [("click", "h1")])
             gone = chrome(lima, COMMON + LIVE_VIEW, {"url": plan, "phase": "none", "ms": 12000})

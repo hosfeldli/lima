@@ -26,6 +26,7 @@ ROOTS = [
     "timer-sync.sys.mjs",      # recipe timers between your devices
     "tab-elsewhere.sys.mjs",   # live pages: who holds a page, Take Over, which fields follow
     "sync-kinds.sys.mjs",      # a linked container's tree (the phone's tabs on your Macs)
+    "phone-tabs.sys.mjs",      # a page a Mac went on from in the same place
     "motion.sys.mjs",          # the named motions, for the Cookbook's page turns
 ]
 # The Mac's own about:lima pages the phone shows. Their imports come along too.

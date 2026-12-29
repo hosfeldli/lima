@@ -73,7 +73,8 @@ PAIRING_MAX = 64 * 1024
 MAIL_MAX = 4 * 1024 * 1024
 MAILBOX_MESSAGES = 200
 STATE_TTL_MAX = 24 * 3600
-STATE_GRACE = 90          # a state outlives its Mac's event stream by this long
+STATE_GRACE = 90          # a short-lived state (the live view) outlives its Mac's event stream by this long
+STATE_LASTING = 3600      # one put for longer than this (open tabs, timers) keeps its own time instead
 READ_LIMIT = 24 * 1024 * 1024
 HEARTBEAT = 25
 STREAM_LIFETIME = 3600
@@ -413,9 +414,11 @@ class Relay:
                 self.listeners.pop(group, None)
             still = any(d == device for d, _ in mine)
             if not still:
-                # A Mac that went away stops showing its open tabs soon.
-                self.db.execute("UPDATE states SET expires = MIN(expires, ?) WHERE grp = ? AND device = ?",
-                                (self.clock() + STATE_GRACE, group, device))
+                # The live view of a Mac that went away fades soon. Its open tabs
+                # and timers stay as long as it asked: a closed MacBook's pages are
+                # what you want on the phone, and readers see it isn't connected.
+                self.db.execute("UPDATE states SET expires = MIN(expires, ?) WHERE grp = ? AND device = ? AND expires - at <= ?",
+                                (self.clock() + STATE_GRACE, group, device, STATE_LASTING))
         if not still:
             self.notify(group, device, {"k": "away", "d": device})
 

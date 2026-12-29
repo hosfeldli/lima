@@ -330,7 +330,7 @@ final class PhoneTabs {
             }
         }
         for tab in browser?.tabs ?? [] where !detached.contains(tab.id) {
-            guard let url = tab.url?.absoluteString, Self.syncable(url) else { continue }
+            guard let url = tab.syncURL?.absoluteString, Self.syncable(url) else { continue }
             var path: [JSON] = []
             if var list = paths[url], !list.isEmpty { path = list.removeFirst(); paths[url] = list }
             folder(path)
@@ -375,6 +375,14 @@ final class PhoneTabs {
         guard let plan = try? await ModuleHost.shared.call("phone-tabs.js", "plan", [.array(local.items), synced]) else { return }
         var byKey: [String: BrowserTab] = [:]
         for (key, tab) in zip(local.keys, local.tabs) { if let key, let tab { byKey[key] = tab } }
+        // A page a Mac went on from goes there here too, in the same place.
+        for pair in plan["retarget"].items {
+            guard let from = pair["from"].string, let tab = byKey[from], let key = pair["to"]["key"].string,
+                  let url = pair["to"]["url"].string.flatMap(URL.init(string:)) else { continue }
+            tab.follow(url, title: pair["to"]["title"].textValue)
+            byKey[from] = nil
+            byKey[key] = tab
+        }
         for key in plan["remove"].items.compactMap(\.string) {
             guard let tab = byKey[key] else { continue }
             if visible && tab.id == browser.selectedID { detached.insert(tab.id); continue }
@@ -394,7 +402,7 @@ final class PhoneTabs {
         let inTree = Set(synced["items"].items.compactMap { $0["url"].string })
         let kept = sentToMac.filter { $0["published"].bool != true || inTree.contains($0["url"].textValue) }
         if kept.count != sentToMac.count { sentToMac = kept; saved["sentToMac"] = .array(kept); save() }
-        log.append("applied +\(plan["add"].items.count) -\(plan["remove"].items.count)")
+        log.append("applied +\(plan["add"].items.count) -\(plan["remove"].items.count) ~\(plan["retarget"].items.count)")
         // Your Macs see the pages here change too (which of them are open).
         publishPresenceSoon(fast: true)
         if unsent { Task { self.changed() } }

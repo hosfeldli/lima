@@ -44,7 +44,7 @@ All under `https://sync.lima.liamhosfeld.com/v1/g/<group>`, with `Authorization:
 | `GET /pairing` | The sealed pairing record |
 | `POST /s/<channel>/<mac>?generation=G` | Appends a batch of framed records to that Mac's log. A new generation replaces the log (compaction). The iPhone app writes its container's tree to `records` under a handle of its own (`handle(<device>.tabs)`) |
 | `GET /s/<channel>?after=mac:gen:next,…` | Every Mac's batches after the reader's cursors (from the start when the generation changed), up to 24 MB, `more` to read on |
-| `PUT /state/<channel>/<mac>?ttl=N` | One small sealed blob per Mac (`tabs`: open tabs; `view`: the live view of the page it holds while another Mac follows it; `timers`: the Cookbook timers and Cook along runs it knows, while Cookbook sync is on, from a Mac or the iPhone app; the iPhone app puts `tabs` and `view` too, its `tabs` marked `phone: true`). Empty deletes. Fades 90 s after the Mac's push connection closes |
+| `PUT /state/<channel>/<mac>?ttl=N` | One small sealed blob per Mac (`tabs`: open tabs; `view`: the live view of the page it holds while another Mac follows it; `timers`: the Cookbook timers and Cook along runs it knows, while Cookbook sync is on, from a Mac or the iPhone app; the iPhone app puts `tabs` and `view` too, its `tabs` marked `phone: true`). Empty deletes. One put for an hour or less (`view`) fades 90 s after the Mac's push connection closes; the others last their TTL, so a closed laptop's open pages can still be opened from the phone |
 | `GET /state/<channel>` | Every Mac's live blob |
 | `POST /m/<mac>` · `GET /m/<mac>` · `DELETE /m/<mac>/<id>` | A Mac's mailbox (Take Over): send, read, acknowledge |
 | `GET /devices` | Handles with logs or live state, and which are connected |
@@ -53,7 +53,7 @@ All under `https://sync.lima.liamhosfeld.com/v1/g/<group>`, with `Authorization:
 
 Limits (environment, see `relay.py`): 16 MB a request (Lima sends 8 MB batches), 256 MB per group, 512 KB per state, 4 MB per message and 200 per mailbox, 600 requests per group and 900 per address a minute, 16 push connections per group and 2,000 in all.
 
-Retention: a state expires with its TTL (at most a day) or 90 s after its Mac disconnects; mail after 7 days; a Mac's logs after 180 days unused; a group after 120 days unused. Logs stay small because each Mac compacts its own past 4 MB.
+Retention: a state expires with its TTL (at most a day; Macs put `tabs` for a day), one put for an hour or less also 90 s after its Mac disconnects (`STATE_LASTING`); mail after 7 days; a Mac's logs after 180 days unused; a group after 120 days unused. Logs stay small because each Mac compacts its own past 4 MB.
 
 ## Pairing
 

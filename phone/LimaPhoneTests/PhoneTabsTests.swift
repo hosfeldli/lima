@@ -127,6 +127,30 @@ struct PhoneTabsTests {
         #expect(try JSON.parse(ChaChaPoly.open(ChaChaPoly.SealedBox(combined: last), using: key))["v"].isNull)
     }
 
+    @Test func aPageAMacGoesOnFromGoesThereHereInTheSamePlace() async throws {
+        let (relay, folder) = try await SyncTests.macPaired()
+        let sync = PhoneSync(root: folder, transport: relay)
+        try await sync.pair(Self.code)
+        let browser = Browser(restore: false)
+        for name in ["one", "two"] { browser.newTab(url: URL(string: "https://lima.invalid/\(name)")!, select: name == "one") }
+        let tabs = PhoneTabs(sync: sync, file: folder.appendingPathComponent("tabs.json"))
+        tabs.attach(browser, catchUp: false)
+        tabs.setVisible(true)
+        await tabs.publishTree(force: true)
+        let front = try #require(browser.frontPage), order = browser.tabs.filter(\.hasPage).map(\.id)
+
+        let credentials = try RelayCredentials(code: Self.code), key = try PhoneTabs.recordsKey(Self.code)
+        let row = { (name: String) -> JSON in ["key": .string("https://lima.invalid/\(name)"), "url": .string("https://lima.invalid/\(name)"), "title": .string(name), "path": []] }
+        let mac: JSON = ["k": "containerTabs", "i": .string(try #require(tabs.channel)), "t": .number(LocalFiles.now() + 1000), "d": "mac-1", "l": true,
+                         "v": ["items": [row("went"), row("two")], "removed": ["https://lima.invalid/one"]]]
+        try await relay.append(credentials, channel: credentials.channel("records"), device: credentials.handle("mac-1"), generation: "g",
+                               frames: PhoneTabs.frame(try ChaChaPoly.seal(mac.data, using: key).combined))
+        await tabs.pull()
+        #expect(browser.frontPage === front, "the page in front stays in front")
+        #expect(front.syncURL?.lastPathComponent == "went", "and goes where the Mac went: \(tabs.log)")
+        #expect(browser.tabs.filter(\.hasPage).map(\.id) == order, "no page closed, opened or moved")
+    }
+
     @Test func turningOffWhileATreeIsOnItsWayStillTakesThePagesAway() async throws {
         let (memory, folder) = try await SyncTests.macPaired()
         let relay = SlowRelay(memory)

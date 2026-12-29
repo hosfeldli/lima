@@ -48,9 +48,9 @@ final class PhoneTabsFlowTests: XCTestCase {
         XCTAssertTrue(app.buttons["Plan"].firstMatch.waitForExistence(timeout: 20), "the plan page loads (its title in the bar)")
         shot(app, "2-plan")
 
-        // The Mac opens a page in its iPhone container: it arrives here.
+        // The Mac opens a page in its iPhone container, goes on from it, and opens another from it.
         let pages = app.buttons["show-pages"]
-        let arrived = expectation(for: NSPredicate(format: "value CONTAINS '2 open'"), evaluatedWith: pages)
+        let arrived = expectation(for: NSPredicate(format: "value CONTAINS '3 open' OR value CONTAINS '4 open'"), evaluatedWith: pages)
         wait(for: [arrived], timeout: 90)
         pages.tap()
         XCTAssertTrue(app.staticTexts[macTitle].firstMatch.waitForExistence(timeout: 10), "the Mac's page is one of the phone's pages")

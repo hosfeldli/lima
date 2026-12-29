@@ -48,6 +48,7 @@ import { buildMap, containerPlan, linkRecord, linksText, macRecord, planConnect,
 
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
+  callProtection: "resource://lima/LimaCallProtection.sys.mjs",
   ContextualIdentityService: "moz-src:///toolkit/components/contextualidentity/ContextualIdentityService.sys.mjs",
   LimaBridge: "resource://lima/LimaBridge.sys.mjs",
   LimaBackground: "resource://lima/LimaBackground.sys.mjs",
@@ -105,6 +106,43 @@ function syncedTitle(tab) {
   if (tab?.zenStaticLabel) return String(tab.zenStaticLabel);
   const pinned = tab?._zenPinnedInitialState?.entry;
   return (tab?.pinned || tab?.hasAttribute?.("zen-essential")) && pinned?.url && syncableURL(pinned.url) ? String(pinned.title || tab.label || "") : String(tab?.label ?? "");
+}
+
+/** In an iPhone's container, the page each tab came to rest on after sync
+ * (or you) opened it: a site that sends it on to its desktop address
+ * hasn't been browsed, so nothing goes back to the phone for that. A page
+ * whose script sends it on does so within SETTLE_MS of loading: that's
+ * still where it came to rest, or the phone and this Mac could send each
+ * other back and forth between a site's two addresses. */
+const landed = new WeakMap();
+const SETTLE_MS = 1500;
+/** When you last clicked or typed in each window: then it was you, not a script. */
+const lastInput = new WeakMap();
+const samePage = (a, b) => String(a ?? "").split("#")[0] === String(b ?? "").split("#")[0];
+const pinnedURL = tab => { const url = tab?._zenPinnedInitialState?.entry?.url; return url && syncableURL(url) ? String(url) : ""; };
+
+/** The address a tab in an iPhone's container syncs by: its page as the
+ * phone knows it, until you go to another one in it (`browsed`). */
+function phoneURL(tab) {
+  return pinnedURL(tab) || (lazy.tabURL(tab) ?? "");
+}
+
+/** A page finished loading, or changed its address, in a tab of an
+ * iPhone's container. Going to another page there moves the phone's page
+ * too, so the tab is pinned to it; true when it did. */
+function browsed(win, tab) {
+  const shown = lazy.tabURL(tab) ?? "";
+  if (!syncableURL(shown) || tab.hasAttribute("pending")) return false;
+  const pin = pinnedURL(tab), rest = landed.get(tab);
+  // Its first load: where the page sync opened came to rest.
+  const settling = !!pin && (!rest || (rest.given && Date.now() - rest.at < SETTLE_MS && !((lastInput.get(win) ?? 0) > rest.at)));
+  landed.set(tab, { url: shown, at: settling && rest ? rest.at : Date.now(), given: settling });
+  if (settling) return false;
+  if (pin && (samePage(shown, rest.url) || samePage(shown, pin))) return false;
+  // View only here (the phone holds it): what it shows isn't yours yet.
+  if (tab.hasAttribute("lima-elsewhere")) return false;
+  win.gZenWindowSync?.setPinnedInitialState?.(tab, { url: shown, title: String(tab.label ?? "") || shown }, tab.getAttribute("image") || undefined);
+  return true;
 }
 
 function containerName(tab) {
@@ -173,7 +211,8 @@ function containerRoot(win, container) {
   // keys, so Bank here and Money there name a tab alike.
   return { win, spaceId, home: folder.groupContainer ?? folder, parentId: folder.id, folder, userContextId: container.id, container: true,
     phone: container.choice?.mode === "phone",
-    rows: () => walk(folder.groupContainer ?? folder, []).map(row => row.folder ? row : { ...row, container: "" }) };
+    rows: () => walk(folder.groupContainer ?? folder, []).map(row => row.folder ? row
+      : { ...row, container: "", ...(container.choice?.mode === "phone" ? { url: phoneURL(row.node) } : {}) }) };
 }
 
 /** Rows as a tree's items, each still holding its node. */
@@ -235,10 +274,10 @@ async function applyTree(root, synced) {
     const tab = tabs.get(key);
     if (!tab?.isConnected) continue;
     // In a container, a tab you never opened here closes; one you did leaves
-    // the container's tree and stays open. In the sidebar it's unpinned and
-    // stays open. Either way it's no longer in the tree, so it isn't sent back.
-    if (root.container && neverOpened(win, tab)) win.gBrowser.removeTab(tab, { animate: false });
-    else win.gBrowser.unpinTab(tab);
+    // the container's tree and stays open there, as a temporary tab. In the
+    // sidebar it's unpinned. Either way it isn't sent back.
+    if (root.container && (neverOpened(win, tab) || (root.phone && closesWithPhone(win, tab)))) win.gBrowser.removeTab(tab, { animate: false });
+    else if (!root.container || !containersModule().leaveOpen(win, tab)) win.gBrowser.unpinTab(tab);
     tabs.delete(key);
   }
   for (const key of plan.removeFolders) {
@@ -263,6 +302,7 @@ function retarget(root, local, plan, tabs) {
     const tab = tabs.get(from.key);
     if (!tab?.isConnected) continue;
     try {
+      landed.delete(tab);
       tab.linkedBrowser.loadURI(Services.io.newURI(to.url), { triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal() });
       // It syncs by its new page from now on (see syncedURL).
       win.gZenWindowSync?.setPinnedInitialState?.(tab, { url: to.url, title: to.title || to.url }, tab.getAttribute("image") || undefined);
@@ -426,8 +466,20 @@ const apply = {
 /** A tab you never looked at on this Mac (still unloaded). */
 function neverOpened(win, tab) {
   // A tab restored unloaded after a restart may be one you opened before, so
-  // it isn't counted: it leaves the container and stays open instead.
+  // it isn't counted: it stays open as a temporary tab instead.
   return openedBySync.has(tab) && tab !== win.gBrowser.selectedTab && (tab.hasAttribute("pending") || !tab.linkedPanel);
+}
+
+/** A page closed on the phone closes in its container here too, unless it's
+ * in front, in a call or would ask before closing: that one stays open. */
+function closesWithPhone(win, tab) {
+  return tab !== win.gBrowser.selectedTab && !lazy.callProtection(tab) && !tab.linkedBrowser?.hasBeforeUnload;
+}
+
+/** Whether a tab is in an iPhone's container. */
+function inPhoneContainer(tab) {
+  return !!tab?.userContextId && !!tab.pinned && normalizeContainerChoice(containerChoices()[tab.userContextId]).mode === "phone"
+    && !!tab.closest?.("zen-folder[lima-container]");
 }
 
 // MARK: When
@@ -512,13 +564,22 @@ export const LimaSync = {
       win.gBrowser.tabContainer.addEventListener(type, later);
     }
     win.addEventListener("ZenEssentialsChanged", later);
+    for (const type of ["mousedown", "keydown"]) win.addEventListener(type, () => lastInput.set(win, Date.now()), { capture: true, passive: true });
     // A pinned tab that was a blank page until now gets an address that syncs;
     // a renamed tab its name. (Browsing inside a pinned tab doesn't change
     // what it syncs by, so this sends nothing then.)
     win.gBrowser.addTabsProgressListener({
-      onLocationChange(browser, progress) {
+      // In an iPhone's container, going to another page moves the phone's too.
+      onStateChange(browser, progress, request, flags) {
+        const { STATE_STOP, STATE_IS_NETWORK } = Ci.nsIWebProgressListener;
+        if (!progress?.isTopLevel || !(flags & STATE_STOP) || !(flags & STATE_IS_NETWORK)) return;
+        const tab = win.gBrowser.getTabForBrowser(browser);
+        if (inPhoneContainer(tab) && browsed(win, tab)) later();
+      },
+      onLocationChange(browser, progress, request, uri, flags) {
         if (!progress?.isTopLevel) return;
         const tab = win.gBrowser.getTabForBrowser(browser);
+        if ((flags & Ci.nsIWebProgressListener.LOCATION_CHANGE_SAME_DOCUMENT) && landed.has(tab) && inPhoneContainer(tab) && browsed(win, tab)) later();
         if (tab?.pinned || tab?.hasAttribute("zen-essential")) later();
       },
     });

@@ -250,7 +250,7 @@ extension Runtime {
                                             "tabs": .array(tabs), "at": .number((Date().timeIntervalSince1970 * 1000).rounded()), "active": .bool(params?["active"]?.boolValue == true)])
             let data = tabs.isEmpty ? Data() : try SyncRelay.sealLive(value, credentials)
             try await relayed { try await relay.transport.putState(credentials, channel: credentials.channel(channel), device: credentials.handle(device),
-                                                                   data: data, ttl: 6 * 3600) }
+                                                                   data: data, ttl: 24 * 3600) }
             return .object(["sent": .number(Double(tabs.count))])
         }
         register("sync.tabs.others") { [unowned self] params, context in

@@ -338,6 +338,7 @@ final class Browser {
     @discardableResult
     func syncOpen(_ url: URL, title: String) -> BrowserTab {
         let tab = wire(BrowserTab(url: url, title: title))
+        tab.follow(url, title: title)
         // The empty search page you'd see first stays first only when it's alone.
         tabs.append(tab)
         save(notify: false)

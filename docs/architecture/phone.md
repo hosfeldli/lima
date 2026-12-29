@@ -110,6 +110,8 @@ Sync between devices is limited to the Notebook, the Cookbook and live pages in 
 
 Never sent: the bottled YouTube (not its address, its player or what you watch), pages that aren't http or https, and anything while "Show iPhone tabs on your Mac" is off. That switch is on the Sync screen once paired (on by default); off, the phone clears its `tabs` and `view` states and writes a tombstone, and the Macs take the container away. Turn Off does the same first.
 
+**Browsing goes both ways.** The tree carries a tab's pinned address, so in the iPhone container a tab is pinned to each page you go to (`LimaSync` `browsed`), and every tab there is a kept one: searches and new tabs too, since temporary tabs never sync. The phone goes to the new address in the same page (`phone-tabs.js` `plan` `retarget`, `BrowserTab.follow`) instead of closing one and opening another. A site's own redirects within 1.5 s of landing aren't sent back from either side (`landed`), or two devices sent to different addresses by one site would chase each other; a click or typing always is.
+
 The honest limit: iOS doesn't keep Lima listening while it's closed, so a page a Mac opens in the iPhone container opens on the phone the next time Lima is open there.
 
 ## Pairing with your Macs

@@ -17,7 +17,7 @@ Your other Mac then appears in the Sync window beside this one. The Notebook use
 
 Once Lima on iPhone is paired, each Mac shows the pages open in the phone's Search in a container named **iPhone**, with a phone for its icon, in the main window. It appears the first time your Mac hears from the phone, and doesn't move any of your other tabs.
 
-- **Both ways.** A page you open on the phone shows in the iPhone container within a couple of seconds; a tab you open in the iPhone container on your Mac opens on the phone, without loading until you look at it. Closing one on either side closes it on the other.
+- **Both ways.** A page you open on the phone shows in the iPhone container within a couple of seconds; a tab you open in the iPhone container on your Mac opens on the phone, without loading until you look at it. Go to another page in one, and it goes there on the other side too. Closing one on either side closes it on the other.
 - **Live.** Open the page the phone has in front, on your Mac, and it's view only and follows the phone as you scroll and type there (never passwords, card details or one-time codes). Your first click on the Mac takes it over, as with your other Macs, and the phone's copy then follows your Mac.
 - **YouTube stays on the phone.** What you watch there never goes to your Macs.
 - **Private pages stay on the phone.** A page you open with **New Private Page** (in the More menu, or the hand in your list of pages) never shows in the iPhone container, isn't kept after Lima closes, and forgets its sign-ins when you close it.
@@ -75,7 +75,7 @@ The Sync window shows each of your Macs as a column, with its containers, and a 
 
 Settings → Sync lists what each container on this Mac is linked with.
 
-A tab another Mac added opens here without loading. A tab closed there closes here if you never opened it here; if you did, it leaves the container and stays open. The vault never syncs.
+A tab another Mac added opens here without loading. A tab closed there closes here if you never opened it here; if you did, it stays open as one of the container's temporary tabs. The vault never syncs.
 
 ## Turning sync off
 Click **Turn Off Sync…** in Settings → Sync or in the Sync window, then **Turn Off Sync**. This Mac stops syncing straight away: its copy leaves Lima's sync server and the code leaves this Mac. Everything here stays as it is: your tabs, folders, notes and recipes. Your other Macs keep theirs, keep syncing with each other, and this Mac leaves their map. To sync again, turn it on and enter the code another Mac shows.
