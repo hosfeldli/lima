@@ -11,7 +11,7 @@ ChromeUtils.defineESModuleGetters(lazy, {
   LimaWelcome: "resource://lima/LimaWelcome.sys.mjs",
   LimaWindow: "resource://lima/LimaWindow.sys.mjs",
   LimaNotesBookmarks: "resource://lima/LimaNotesBookmarks.sys.mjs",
-  LimaUrlbar: "resource://lima/LimaUrlbar.sys.mjs",
+  LimaOneSearch: "resource://lima/LimaOneSearch.sys.mjs",
   LimaNotebook: "resource://lima/LimaNotebook.sys.mjs",
   migrateWorkspaceFolders: "resource://lima/LimaWorkspaceMigration.sys.mjs",
   startBrowserRequests: "resource://lima/LimaBrowserRequests.sys.mjs",
@@ -311,7 +311,7 @@ export const LimaStartup = {
       }
       // Steps that failed this launch; one failing launch after launch is switched off.
       try { lazy.LimaBoundary.noteLaunch([...LimaStartup.failedSteps]); } catch (error) { log(`boundaries: ${error}`); }
-      step("urlbar", () => log(`urlbar provider ${lazy.LimaUrlbar.register() ? "registered" : "not registered"}`));
+      step("lima search", () => lazy.LimaOneSearch.start());
       // Self-repair of the session file, cleanup while idle, sync between Macs (round 8, S8).
       step("session repair", () => ChromeUtils.importESModule("resource://lima/LimaSessionRepair.sys.mjs").LimaSessionRepair.start(win));
       step("automatic cleanup", () => ChromeUtils.importESModule("resource://lima/LimaAutoCleanup.sys.mjs").LimaAutoCleanup.start());
@@ -352,6 +352,7 @@ export const LimaStartup = {
         await lazy.LimaAppLock.sync().catch(error => log(`app lock: ${error.message ?? error}`));
         // The runtime, not the pref, says whether Censor Mode is on.
         await lazy.LimaCensor.reconcile().catch(error => log(`censor: ${error.message ?? error}`));
+        lazy.LimaOneSearch.checkShortcut().catch(error => log(`search shortcut: ${error.message ?? error}`));
         await lazy.LimaNotesBookmarks.start();
         lazy.startBrowserRequests();
         lazy.LimaGrammar.start().catch(error => log(`grammar: ${error.message ?? error}`));

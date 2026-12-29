@@ -115,9 +115,6 @@ const EMPTY_HINT = "Type an address, search the web, or try “clear all”";
 const PLACEHOLDER = "Search, enter an address or run a command";
 // The empty panel: recent destinations and commands together.
 const EMPTY_ROWS = 8;
-// ⌘T and ⌘L use Zen's address field instead (Settings → Browsing → Advanced).
-export const ZEN_ADDRESS_BAR = "lima.search.zenAddressBar";
-const usesLimaSearch = () => !Services.prefs.getBoolPref(ZEN_ADDRESS_BAR, false);
 const ms = value => (value && value < 1e12 ? value * 1000 : value) || 0;
 
 function el(doc, tag, props = {}, ...children) {
@@ -417,7 +414,8 @@ class Panel {
   /** `context` (optional): { kind: "page" | "selection", title, url, text }.
    * The chip identifies the source page. Opening again while
    * open keeps the query and returns focus to the input. */
-  open(initial = "", { context = null, mode = "new", target = null, summoned = false } = {}) {
+  open(initial = "", { context = null, mode = "new", target = null, summoned = false, onClosed = null } = {}) {
+    if (onClosed) this.onClosed = onClosed;
     if (this.isOpen && !initial && !context && !target) {
       // Already open (⌘T twice, or Lima Search at startup): keep the query,
       // but take on what this shortcut means.
@@ -674,6 +672,10 @@ class Panel {
   close({ restoreFocus = true } = {}) {
     if (!this.isOpen) return;
     this.scrim.hidden = true;
+    // Closing to run what you chose keeps focus for it (activate).
+    const closed = this.onClosed;
+    this.onClosed = null;
+    closed?.(!restoreFocus);
     this.win.clearTimeout(this.holdTimer);
     this.results.style.removeProperty("min-height");
     this.generation++;
@@ -3245,15 +3247,6 @@ class Panel {
   }
 }
 
-const SUMMONS = new Set(["ui.clipboardOpen", "ui.extractOpen", "ui.searchOpen"]);
-
-/** The window a global shortcut lands in: the front main window, else any. */
-function summonWindow() {
-  const usable = other => other && !other.closed && !other.document.documentElement.hasAttribute("lima-mini") && !lazy.PrivateBrowsingUtils.isWindowPrivate(other);
-  const front = Services.wm.getMostRecentWindow("navigator:browser");
-  return usable(front) ? front : [...Services.wm.getEnumerator("navigator:browser")].find(usable);
-}
-
 /** ⌘K → Scan Text on Screen, the sidebar's More menu and ⇧⌘2 anywhere:
  * you drag over part of the screen and Lima reads the text there, on this
  * Mac. The first time, it explains Screen Recording before macOS asks. */
@@ -3409,6 +3402,15 @@ export const LimaSearchPanel = {
     else this.open(win);
   },
 
+  /** Typed or pasted into the toolbar's address field: it goes on here. */
+  typed(win, text) {
+    const panel = panels.get(win);
+    if (panel?.isOpen) { panel.input.focus(); return; }
+    this.open(win, text, { mode: "here" });
+    const { input } = panels.get(win) ?? {};
+    input?.setSelectionRange(input.value.length, input.value.length);
+  },
+
   /** Timings from the last open and query, for tests and benchmarks. */
   metrics(win) { return { ...(panels.get(win)?.metrics ?? {}) }; },
 
@@ -3423,31 +3425,6 @@ export const LimaSearchPanel = {
     if (panel?.isOpen && panel.input.value) { panel.openHere(); return; }
     const url = win.gBrowser.selectedBrowser?.currentURI?.spec ?? "";
     this.open(win, /^https?:/i.test(url) ? url : "", { mode: "here" });
-  },
-
-  installAddressBar(win) {
-    if (win.limaAddressBar) return;
-    win.limaAddressBar = true;
-    const enabled = usesLimaSearch;
-    const original = win.openLocation?.bind(win);
-    // Override: ⌘L opens Lima Search, one surface for ⌘T, ⌘K, ⌘L and ⌘Space (decided 2026-12-04);
-    // Settings → Browsing → Advanced gives ⌘L back to Zen's address field.
-    win.openLocation = (...args) => {
-      if (!enabled()) return original?.(...args);
-      LimaSearchPanel.openAddress(win);
-      return undefined;
-    };
-    // A click on the address itself opens Lima Search too. The buttons in
-    // the field (site controls, translation, reader view) keep their clicks,
-    // and Firefox focusing the field on its own (a blank tab) is left alone.
-    const urlbar = win.document.getElementById("urlbar");
-    const take = event => {
-      if (!enabled() || event.button > 0 || !event.target.closest?.(".urlbar-input-box, #urlbar-input")) return;
-      event.preventDefault();
-      event.stopPropagation();
-      LimaSearchPanel.openAddress(win);
-    };
-    urlbar?.addEventListener("mousedown", take, true);
   },
 
   /** A global shortcut you pressed (the runtime's `ui.*Open` events). */
@@ -3465,13 +3442,9 @@ export const LimaSearchPanel = {
     return event === "ui.searchOpen" ? "search" : "clipboard";
   },
 
-  /** ⌘T and Zen's "New Tab" become Lima Search. Pressing ⌘T again while it
-   * is open keeps the query and focuses the input. ⌘K, ⌘L and ⌘Space open
-   * the same panel. */
+  /** What the window's panel needs around it. The keys, the address field
+   * and New Tab that open it are LimaOneSearch's. */
   install(win) {
-    // Lima 6.1's opt-ins for ⌘T and ⌘L are the default now.
-    for (const old of ["lima.search.replaceAddressBar", "lima.search.replaceNewTab"]) Services.prefs.clearUserPref(old);
-    this.installAddressBar(win);
     CalculatorHistory.watchHistoryClears();
     // Build the panel and load the command list while the window is idle,
     // so the first ⌘T or ⌘K shows within the 50 ms budget.
@@ -3496,30 +3469,5 @@ export const LimaSearchPanel = {
         else history.append(item);
       }
     }
-    // Lima's global shortcuts (the runtime's shortcut helper), handled in
-    // the front Lima window: ⌘Space opens Lima Search, ⌃⌘V clipboard
-    // history and ⇧⌘2 reads text from the screen. You pressed a Lima
-    // shortcut, so its window may come forward (LimaFocusGuard).
-    if (!win.limaClipboardListener && !lazy.PrivateBrowsingUtils.isWindowPrivate(win)) {
-      win.limaClipboardListener = true;
-      const off = lazy.LimaBridge.onEvent(message => {
-        if (SUMMONS.has(message.event) && summonWindow() === win) LimaSearchPanel.summon(win, message);
-      });
-      win.addEventListener("unload", off, { once: true });
-    }
-    const ui = win.gZenUIManager;
-    if (!ui?.handleNewTab || ui.limaWrapped) return;
-    const original = ui.handleNewTab.bind(ui);
-    // Override: ⌘T and Zen's New Tab open Lima Search, and a page you choose opens in a new tab
-    // (one surface, decided 2026-12-04); Settings → Browsing → Advanced gives ⌘T back to Zen.
-    ui.handleNewTab = (...args) => {
-      const [werePassedURL, searchClipboard, where, forceUpstream, closeToken] = args;
-      if (!werePassedURL && !searchClipboard && where === "tab" && !forceUpstream && !closeToken && usesLimaSearch()) {
-        LimaSearchPanel.open(win);
-        return true;
-      }
-      return original(...args);
-    };
-    ui.limaWrapped = true;
   },
 };

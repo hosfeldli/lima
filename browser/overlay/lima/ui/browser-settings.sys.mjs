@@ -52,7 +52,6 @@ const scrolling = { section: "browsing", card: "Scrolling and keyboard", advance
 const media = { section: "browsing", card: "Video and sound", from: F };
 const performance = { section: "browsing", card: "Performance", advanced: true, from: F };
 const search = { section: "browsing", card: "Search engine", from: F };
-const addressField = { section: "browsing", card: "Zen's address field", advanced: true, from: F };
 const containers = { section: "browsing", card: "Containers", advanced: true, from: F };
 const passwords = { section: "browsing", card: "Passwords and forms", advanced: true, from: F };
 const pinned = { section: "organization", card: "Pinned tabs, the Shelf and windows", advanced: true, from: Z };
@@ -165,22 +164,7 @@ export const BROWSER_SETTINGS = [
   bool("private-engine", "browser.search.separatePrivateDefault.enabled", "A Different Engine in Private Windows", "Private windows search with the engine chosen below", { ...search, advanced: true }, { aliases: ["private search engine"] }),
   bool("update-engines", "browser.search.update", "Update Search Engines", "Keep the search engines you added up to date", { ...search, advanced: true }, { default: true }),
   // Browsing → Zen's address field (Advanced): used when "Use Zen's Address Field" is on.
-  bool("bar-history", "browser.urlbar.suggest.history", "Suggest History", "Zen's address field suggests pages you've visited", addressField, { default: true, aliases: ["url bar", "address bar"] }),
-  bool("bar-bookmarks", "browser.urlbar.suggest.bookmark", "Suggest Bookmarks", "Zen's address field suggests bookmarks", addressField, { default: true, aliases: ["url bar"] }),
-  bool("bar-tabs", "browser.urlbar.suggest.openpage", "Suggest Open Tabs", "Zen's address field suggests tabs you have open", addressField, { default: true, aliases: ["url bar"] }),
-  bool("bar-shortcuts", "browser.urlbar.suggest.topsites", "Suggest Shortcuts", "Zen's address field suggests your top sites", addressField, { default: true, aliases: ["top sites"] }),
-  bool("bar-engines", "browser.urlbar.suggest.engines", "Suggest Search Engines", "Zen's address field offers other engines", addressField, { default: true }),
-  bool("bar-searches", "browser.urlbar.suggest.searches", "Suggest Searches", "Zen's address field shows your engine's suggestions", addressField, { default: true }),
-  bool("bar-recent-searches", "browser.urlbar.suggest.recentsearches", "Suggest Recent Searches", "Zen's address field shows searches you made", addressField, { default: true }),
-  bool("bar-trending", "browser.urlbar.suggest.trending", "Suggest Trending Searches", "Zen's address field shows what's popular", addressField),
-  bool("bar-clipboard", "browser.urlbar.suggest.clipboard", "Suggest the Copied Address", "Zen's address field offers a link you just copied", addressField, { default: true }),
-  bool("bar-actions", "browser.urlbar.suggest.quickactions", "Suggest Quick Actions", "Zen's address field offers browser actions", addressField),
-  bool("bar-seasonal", "browser.urlbar.suggest.temporal.seasonal", "Suggest Seasonal Searches", "Zen's address field suggests searches for the time of year", addressField),
-  bool("bar-firefox-suggest", "browser.urlbar.suggest.quicksuggest.all", "Firefox Suggest", "Suggestions from Firefox's own index", addressField, { aliases: ["quicksuggest"] }),
-  bool("bar-sponsored", "browser.urlbar.suggest.quicksuggest.sponsored", "Sponsored Suggestions", "Firefox Suggest may include sponsors", addressField, { aliases: ["ads"] }),
-  bool("bar-suggest-online", "browser.urlbar.quicksuggest.online.enabled", "Improve Firefox Suggest", "Send what you type to Mozilla to get better suggestions", addressField),
-  bool("bar-suggestions-first", "browser.urlbar.showSearchSuggestionsFirst", "Search Suggestions Before History", "Zen's address field lists your engine's suggestions first", addressField, { default: true }),
-  bool("bar-search-terms", "browser.urlbar.showSearchTerms.enabled", "Keep the Search Words in the Field", "On a results page, the field shows what you searched for", addressField, { default: true }),
+  bool("bar-search-terms", "browser.urlbar.showSearchTerms.enabled", "Keep the Search Words in the Field", "On a results page, the field shows what you searched for", search, { default: true }),
   // Browsing → Containers (Advanced)
   bool("containers-new-tab", "privacy.userContext.newTabContainerOnLeftClick.enabled", "Choose a Container for New Tabs", "Clicking New Tab asks which container", containers),
   bool("containers-external", "browser.link.force_default_user_context_id_for_external_opens", "Links from Other Apps Open Outside Containers", "Even when you're in a container tab", containers),
@@ -367,6 +351,7 @@ export const NOT_OFFERED = [
   ["doh-rollout.disable-heuristics", "Set by Firefox's page when you choose DNS over HTTPS"],
   [/^network\.proxy\.backup\./, "Firefox keeps the previous HTTPS proxy here while Use the HTTP Proxy for HTTPS is on"],
   [/^urlclassifier\./, "The lists Safe Browsing and tracking protection use, set by those switches"],
+  [/^browser\.urlbar\.(suggest\.|quicksuggest\.online\.enabled$|showSearchSuggestionsFirst$)/, "What Zen's address field suggested; Lima Search is the only search bar"],
   ["browser.urlbar.trackerCount.enabled", "Firefox's address-field counter; not a choice"],
   [/^browser\.urlbar\.trustPanel\./, "Firefox's site panel experiments"],
   [/\.featureGate$/, "Mozilla's switch for whether a feature exists; not a choice"],

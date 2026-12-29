@@ -30,7 +30,7 @@ A dot runs round a ring on one of two tracks; lost packets sit on the ring. Spac
 
 | Page | How people reach it | Before | Now |
 | --- | --- | --- | --- |
-| New tab (`about:newtab`, `about:home`; also `about:welcome`, which opens it) | Zen's flow when "Use Zen's address field" is on, Welcome's last step, a restored blank tab, a link | Firefox's new-tab page | **Lima's start:** the "l." mark and a search field that opens Lima Search (⌘T). Firefox's page is still there, hidden, so its preloading and the address field work as before. |
+| New tab (`about:newtab`, `about:home`; also `about:welcome`, which opens it) | Welcome's last step, a restored blank tab, a link | Firefox's new-tab page | **Lima's start:** the "l." mark and a search field that opens Lima Search (⌘T). Firefox's page is still there, hidden, so its preloading and the address field work as before. |
 | Private window (`about:privatebrowsing`) | Every private window (⇧⌘P) | Firefox's page with its fox and promo | **Lima's start:** "This window is private", what Lima forgets when you close it, and the search field. Typed in an ordinary window it says "This window isn't private". |
 | Tab crashed (`about:tabcrashed`) | A tab's process crashed twice within a minute (`LimaTabCrash` reloads the first time by itself) | Firefox's "Gah. Your tab just crashed." | **Lima's heading** ("This tab crashed", why Lima waited) over Firefox's Restore This Tab and Close Tab. |
 | Session restore (`about:sessionrestore`) | After Lima itself crashed and session restore asks | Firefox's page | **Lima's heading** ("Lima closed unexpectedly") over Firefox's list and buttons. |

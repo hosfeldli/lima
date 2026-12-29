@@ -11,8 +11,8 @@
  *   ⌃⌘V     clipboard history (the runtime's helper takes the same keys
  *           in every app while history is on, so this is for when it's off
  *           or the helper isn't running: the history explains itself)
- *   ⌘Space  the same as ⌘T when it reaches the window (Lima's global
- *           shortcut, Settings → Shortcuts, opens Lima Search instead)
+ *   ⌘Space  Lima Search, when the keys reach the window (Lima's global
+ *           shortcut, Settings → Shortcuts, opens it from any app)
  *   ⌘J      Downloads: Lima's panel in the sidebar, not the Library window
  *   ⌥⌘F     Find in all tabs (LimaFind; ⌘F, ⌘G and ⇧⌘G keep Firefox's
  *           keys and open Lima's find pill instead of the find bar)
@@ -68,7 +68,7 @@ export const YIELDED_KEYS = {
 /** Keys the Lima Settings and the shortcuts help say are gone. */
 export const REMOVED_SHORTCUTS = ["⌘B", "⇧⌘B", "⇧⌘O", "⇧⌘H"];
 
-/** Lima's own shortcuts. `command: null` means "whatever ⌘T runs". */
+/** Lima's own shortcuts. */
 export const LIMA_KEYS = [
   { id: "lima-key-commands", command: "cmd_limaCommands", key: "K", modifiers: "accel" },
   { id: "lima-key-quick-note", command: "cmd_limaQuickNote", key: "N", modifiers: "accel,alt" },
@@ -76,7 +76,7 @@ export const LIMA_KEYS = [
   { id: "lima-key-censor", command: "cmd_limaCensor", key: "H", modifiers: "accel,control" },
   { id: "lima-key-paste-plain", command: "cmd_limaPastePlain", key: "V", modifiers: "accel,shift" },
   { id: "lima-key-clipboard", command: "cmd_limaClipboard", key: "V", modifiers: "accel,control" },
-  { id: "lima-key-new-tab", command: null, key: " ", modifiers: "accel" },
+  { id: "lima-key-new-tab", command: "cmd_limaSearch", key: " ", modifiers: "accel" },
   { id: "lima-key-downloads", command: "cmd_limaDownloads", key: "J", modifiers: "accel" },
   { id: "lima-key-find-tabs", command: "cmd_limaFindTabs", key: "F", modifiers: "accel,alt" },
   { id: "lima-key-bookmark", command: "cmd_limaBookmark", key: "D", modifiers: "accel" },
@@ -112,6 +112,7 @@ function addLimaKeys(win) {
   if (doc.getElementById("limaKeyset")) return;
   const isPrivate = lazy.PrivateBrowsingUtils.isWindowPrivate(win);
   const run = {
+    cmd_limaSearch: () => lazy.LimaSearchPanel.open(win),
     cmd_limaCommands: () => lazy.LimaSearchPanel.toggle(win),
     cmd_limaQuickNote: () => {
       if (!isPrivate) lazy.LimaNotebook.quickNote(win).catch(error => lazy.failed(win, "Quick Note", error));
@@ -136,13 +137,11 @@ function addLimaKeys(win) {
   commands.id = "limaCommands";
   const keyset = doc.createXULElement("keyset");
   keyset.id = "limaKeyset";
-  // ⌘Space follows ⌘T, whatever Zen or about:keyboard wires that to.
-  const newTab = doc.getElementById("key_newNavigatorTab")?.getAttribute("command") || "cmd_newNavigatorTabNoEvent";
   for (const { id, command, key, modifiers } of LIMA_KEYS) {
     if (command) {
       const node = doc.createXULElement("command");
       node.id = command;
-      if (isPrivate && !["cmd_limaCommands", "cmd_limaCensor", "cmd_limaPastePlain", "cmd_limaDownloads", "cmd_limaFindTabs", "cmd_limaBookmark", "cmd_limaHistory"].includes(command)) node.setAttribute("disabled", "true");
+      if (isPrivate && !["cmd_limaCommands", "cmd_limaSearch", "cmd_limaCensor", "cmd_limaPastePlain", "cmd_limaDownloads", "cmd_limaFindTabs", "cmd_limaBookmark", "cmd_limaHistory"].includes(command)) node.setAttribute("disabled", "true");
       // Named in hang reports (LimaHangWatch), never what it acted on.
       node.addEventListener("command", event => {
         lazy.LimaHangWatch.note("shortcut", command);
@@ -155,7 +154,7 @@ function addLimaKeys(win) {
     element.id = id;
     element.setAttribute("key", key);
     element.setAttribute("modifiers", modifiers);
-    element.setAttribute("command", command ?? newTab);
+    element.setAttribute("command", command);
     keyset.append(element);
   }
   const main = doc.getElementById("mainCommandSet");

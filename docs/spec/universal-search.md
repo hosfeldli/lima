@@ -43,9 +43,8 @@ This revision wins over every section below where they conflict.
 
 - **One panel, one list.** ⌘T, ⌘K, ⌘L and ⌘Space (from any app) open the same Lima Search. The only
   difference is what Return does with an address: ⌘L starts with the page's address selected and opens
-  in this tab; the others open a new tab. ⌘K pressed again closes the panel. Settings → Browsing →
-  Advanced → "Use Zen's address field for ⌘T and ⌘L" (`lima.search.zenAddressBar`) gives those two back
-  to Zen.
+  in this tab; the others open a new tab. ⌘K pressed again closes the panel. It is the only
+  search bar: Zen's never opens, and no setting brings it back (`LimaOneSearch.sys.mjs`).
 - **One ranked list** mixes open tabs, sites, bookmarks, history, notes, commands, settings, site
   settings, utilities, connected tools and instant answers. Commands are ranked by `rankCommands`
   (`ui/commands.sys.mjs`: title, aliases, the connection's name, the selection, pins, recent use and

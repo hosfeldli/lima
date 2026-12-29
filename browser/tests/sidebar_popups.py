@@ -217,7 +217,8 @@ run(async () => {
 AFTER_URLBAR = COMMON + r"""
 run(async () => {
   await wait(500);
-  return { tabs: gBrowser.tabs.length === window.limaProbeTabs, value: gURLBar.value };
+  const field = document.getElementById("lima-search-input");
+  return { tabs: gBrowser.tabs.length === window.limaProbeTabs, value: field?.value, zen: gURLBar.view.isOpen };
 });
 """
 
@@ -291,8 +292,8 @@ def main(app, shots=None):
                 problems.append(f"⌘V with nothing focused didn't open the link: {after}")
             key(lima, "v")
             urlbar = results["urlbar"] = check(run_script(lima.send, "chrome", AFTER_URLBAR), "⌘V in the address field")
-            if not urlbar["tabs"] or urlbar["value"] != f"{local}/by-key":
-                problems.append(f"⌘V in the address field didn't paste there: {urlbar}")
+            if not urlbar["tabs"] or urlbar["zen"] or urlbar["value"] != f"{local}/by-key":
+                problems.append(f"⌘V in the address field didn't paste into Lima Search: {urlbar}")
             if problems:
                 raise RuntimeError("\n".join(problems))
             print("Toasts, downloads and the sound popover float over the sidebar without moving a row; Paste and Go works from ⌘K, the menu and ⌘V.")

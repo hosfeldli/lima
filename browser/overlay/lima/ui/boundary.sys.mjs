@@ -7,14 +7,14 @@
  * STEP_LAUNCHES launches in a row) is switched off: its handlers do nothing,
  * it isn't installed in new windows or started next launch, Diagnostics
  * lists it with the error and a quiet toast says so once. The sidebar
- * itself, call protection and the boundaries' own code are never switched
+ * itself, Lima Search, call protection and the boundaries' own code are never switched
  * off. It comes back with Diagnostics' Turn Back On, or with a new build. */
 
 export const FAILURES = 5;
 export const WINDOW_MS = 2 * 60 * 1000;
 export const STEP_LAUNCHES = 2;
 /** Features a boundary never switches off: browsing depends on them. */
-export const NEVER_OFF = new Set(["sidebar", "call protection", "error boundaries", "safe start", "app lock", "key store", "vault",
+export const NEVER_OFF = new Set(["sidebar", "lima search", "shortcuts", "call protection", "error boundaries", "safe start", "app lock", "key store", "vault",
   "ui substitution", "about:lima", "window actor", "censor"]);
 
 /** Counts an error for `feature` at `now`. Returns { state, trip }: the new

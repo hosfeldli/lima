@@ -13,7 +13,6 @@ for every Universal Search setting, what Search then does:
   Recent items               the empty panel lists (no) recent places
   Search suggestions         the engine is (not) asked; "to show" caps them
   Background dimming         the scrim darkens by that much
-  Zen's address field        ⌘L opens Lima Search (default), or Zen's address field
 
 and for the rest: theme, tab size, sidebar appearance, tab unloading,
 search-page cleanup, Mini Lima, the global shortcuts, clipboard history,
@@ -149,14 +148,6 @@ const done = arguments[arguments.length - 1];
       const color = getComputedStyle(document.getElementById("lima-search-scrim")).backgroundColor;
       p.panel().close({ restoreFocus: false });
       return color;
-    }
-    case "address": {
-      window.openLocation();
-      await p.wait(300);
-      const open = p.panel()?.isOpen ?? false;
-      if (open) p.panel().close({ restoreFocus: false });
-      gBrowser.selectedBrowser.focus();
-      return open;
     }
     case "theme": return ChromeUtils.importESModule("resource://lima/LimaAppearance.sys.mjs").LimaAppearance.theme();
     case "tabHeight": return document.documentElement.style.getPropertyValue("--lima-tab-height");
@@ -309,10 +300,6 @@ def search(run):
         run.results[f"dimming {value}"] = color
     run.check(None not in seen_dim.values() and seen_dim[20] > seen_dim[0] + 0.1,
               f"Background dimming 20% darkens more than 0%: {seen_dim}")
-
-    seen = run.flip("Use Zen's address field for ⌘T and ⌘L instead of Lima Search", "lima.search.zenAddressBar", "address", on=True, off=False)
-    run.check(seen.get("False") is True and seen.get("True") is False, f"Zen's address field: ⌘L follows it ({seen})")
-    run.set("Use Zen's address field for ⌘T and ⌘L instead of Lima Search", False)
 
     # Restore defaults puts every Universal Search setting back.
     run.set("Search open tabs", False)

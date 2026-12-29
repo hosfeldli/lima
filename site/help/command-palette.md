@@ -44,7 +44,7 @@ Each row shows what kind of result it is, and a command shows its keyboard short
 
 Results that match your words have those words marked. A note or page found by what your words mean rather than the words themselves says **by meaning**, quietly, next to its name. (Finding by meaning uses your Mac's own language model; nothing is sent anywhere.)
 
-Prefer Zen's own address field for ⌘T and ⌘L? Turn on **Use Zen's address field for ⌘T and ⌘L instead of Lima Search** in Settings → Browsing → Advanced. ⌘K and ⌘Space still open Lima Search.
+Lima Search is the only search bar in Lima. If ⌘Space opens Spotlight instead, macOS is keeping the shortcut: turn it off in System Settings → Keyboard → Keyboard Shortcuts → Spotlight, or choose ⌥Space in Lima's Settings → Shortcuts.
 
 The top row answers simple questions right away:
 - **Calculations:** `12% of 340`, `(18 + 24) / 3`.

@@ -371,7 +371,27 @@ public final class ClipboardShortcut: NSObject {
         app.setActivationPolicy(.accessory)
         let parent = getppid()
         let lock = Darwin.open(NSTemporaryDirectory() + "lima-clipboard-\(getuid()).lock", O_CREAT | O_RDWR, 0o600)
-        guard lock >= 0, flock(lock, LOCK_EX | LOCK_NB) == 0 else { exit(0) }
+        guard lock >= 0 else { exit(1) }
+        // Ends with the runtime that started it: told by the kernel, no polling.
+        let watch = DispatchSource.makeProcessSource(identifier: parent, eventMask: .exit, queue: .main)
+        watch.setEventHandler { exit(0) }
+        watch.resume()
+        if getppid() != parent { exit(0) }
+        parentWatch = watch
+        // Another helper has the shortcuts, usually the last one of a Lima
+        // that has just quit to update. This one waits for it to end, and
+        // then takes them; it used to give up, which left no ⌘Space until
+        // the next launch.
+        DispatchQueue.global().async {
+            while flock(lock, LOCK_EX) != 0 { guard errno == EINTR else { exit(1) } }
+            DispatchQueue.main.async { MainActor.assumeIsolated { register(arguments) } }
+        }
+        app.run()
+        exit(0)
+    }
+
+    /// Takes the shortcuts named in `arguments`, and tells the runtime which macOS refused.
+    private static func register(_ arguments: [String]) {
         var type = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
         guard InstallEventHandler(GetApplicationEventTarget(), { _, event, _ in
             var id = EventHotKeyID()
@@ -404,15 +424,6 @@ public final class ClipboardShortcut: NSObject {
             defer { Darwin.close(client.fd) }
             _ = try? client.call("shortcuts.report", params: .object(["failed": .array(failed.map { .string($0) })]))
         }
-        guard !hotKeys.isEmpty else { exit(0) }
-        // Ends with the runtime that started it: told by the kernel, no polling.
-        let watch = DispatchSource.makeProcessSource(identifier: parent, eventMask: .exit, queue: .main)
-        watch.setEventHandler { exit(0) }
-        watch.resume()
-        if getppid() != parent { exit(0) }
-        parentWatch = watch
-        app.run()
-        exit(0)
     }
 }
 
@@ -425,6 +436,7 @@ actor ClipboardShortcutProcess {
     private var note: String?
     private var grammar: String?
     private var running: [String] = []
+    private var restarts = 0
     /// Shortcuts macOS refused in the running helper.
     private(set) var failed: Set<String> = []
 
@@ -448,10 +460,31 @@ actor ClipboardShortcutProcess {
         if let grammar { self.grammar = grammar }
         let arguments = Self.arguments(clipboard: self.clipboard, extract: self.extract, search: self.search, note: self.note, grammar: self.grammar)
         if task?.isRunning == true, arguments == running { return }
-        if task?.isRunning == true { task?.terminate(); task?.waitUntilExit() }
+        let old = task
+        // Not `ended`'s to start again.
         task = nil
+        if old?.isRunning == true { old?.terminate(); old?.waitUntilExit() }
         running = arguments
+        restarts = 0
+        start()
+    }
+
+    /// A helper that ended by itself (it crashed, or something quit it) is
+    /// started again: after a moment, and a few times at most.
+    private func ended(_ process: Process) async {
+        guard task === process else { return }
+        task = nil
+        guard restarts < Self.restartLimit else { return }
+        restarts += 1
+        try? await Task.sleep(for: .seconds(2))
+        if task == nil { start() }
+    }
+
+    private static let restartLimit = 5
+
+    private func start() {
         failed = []
+        let arguments = running
         guard arguments.count > 1 else { return }
         let process = Process()
         // From the background-only helper bundle: no Dock icon.
@@ -459,8 +492,9 @@ actor ClipboardShortcutProcess {
         process.arguments = arguments
         process.standardOutput = FileHandle.nullDevice
         process.standardError = FileHandle.nullDevice
-        try? LaunchTokens.shared.run(process, purpose: .hotkeys)
+        process.terminationHandler = { [weak self] process in Task { await self?.ended(process) } }
         task = process
+        do { try LaunchTokens.shared.run(process, purpose: .hotkeys) } catch { task = nil }
     }
 }
 

@@ -122,7 +122,7 @@ BINDINGS = [
     ("⌘K", "k", ["meta"], "cmd_limaCommands"),
     ("⌥⌘N", "n", ["meta", "alt"], "cmd_limaQuickNote"),
     ("⌥⌘S", "s", ["meta", "alt"], "cmd_limaSaveToNotebook"),
-    ("⌘Space", " ", ["meta"], "cmd_newNavigatorTabNoEvent"),
+    ("⌘Space", " ", ["meta"], "cmd_limaSearch"),
     # ⌘J: Lima's Downloads panel instead of the Library window.
     ("⌘J", "j", ["meta"], "cmd_limaDownloads"),
     # No key opens Firefox's bookmark dialogs, sidebar, toolbar or Library
@@ -171,9 +171,8 @@ run(async () => {
   } finally {
     window.removeEventListener("command", trap, true);
   }
-  // ⌘Space follows ⌘T.
-  const newTab = document.getElementById("key_newNavigatorTab")?.getAttribute("command");
-  if (document.getElementById("lima-key-new-tab")?.getAttribute("command") !== newTab) failures.push("⌘Space does not run ⌘T's command");
+  // ⌘Space runs Lima Search's own command, never one that could open Zen's bar.
+  if (document.getElementById("lima-key-new-tab")?.getAttribute("command") !== "cmd_limaSearch") failures.push("⌘Space does not run Lima Search");
   // ⌃Tab and ⌃⇧Tab move between neighbouring tabs.
   const principal = Services.scriptSecurityManager.getSystemPrincipal();
   const extra = [gBrowser.addTab("about:blank", { triggeringPrincipal: principal }), gBrowser.addTab("about:blank", { triggeringPrincipal: principal })];
@@ -277,65 +276,112 @@ run(async () => {
 });
 """
 
-# Zen's own address field, once Settings → Browsing → Advanced chooses it.
-URLBAR = COMMON + r"""
+# Every way Zen's own search bar could open: Lima Search opens instead, and
+# Zen's panel of results never shows (LimaOneSearch).
+ONE_SEARCH = COMMON + r"""
 const origin = ORIGIN;
 run(async () => {
   await ready();
   const failures = [];
-  Services.prefs.setBoolPref("lima.search.zenAddressBar", true);
   const principal = Services.scriptSecurityManager.getSystemPrincipal();
-  const spec = () => gBrowser.selectedBrowser.currentURI.spec;
+  const input = () => document.getElementById("lima-search-input");
+  const isOpen = () => document.getElementById("lima-search-scrim")?.hidden === false;
+  const zen = () => gURLBar.view.isOpen || gURLBar.hasAttribute("zen-floating-urlbar") || gURLBar.hasAttribute("breakout-extend") || gURLBar.hasAttribute("zen-newtab");
+  const settle = async () => {
+    if (isOpen()) press("Escape");
+    await until(() => !isOpen(), 1000);
+    gURLBar.blur();
+    Services.focus.clearFocus(window);
+    await wait(50);
+  };
+  // `open` leads to Lima Search, with `value` in it, and never to Zen's bar.
+  const leads = async (name, open, value = null) => {
+    await settle();
+    await open();
+    const lima = await until(isOpen, 2000);
+    await wait(250);
+    if (!lima) failures.push(`${name}: Lima Search did not open`);
+    if (zen()) failures.push(`${name}: Zen's bar opened`);
+    if (value !== null && input()?.value !== value) failures.push(`${name}: Search has ${JSON.stringify(input()?.value)}, not ${JSON.stringify(value)}`);
+  };
+  // The old setting, as another Mac's sync may have left it, does nothing.
+  Services.prefs.setBoolPref("lima.search.zenAddressBar", true);
   const tab = gBrowser.addTab(origin + "/a", { triggeringPrincipal: principal });
   tab.setAttribute("zen-workspace-id", gZenWorkspaces.activeWorkspace);
   gBrowser.selectedTab = tab;
-  if (!await until(() => spec() === origin + "/a" && gBrowser.selectedBrowser.contentTitle === "Page A", 15000)) throw new Error("Page A did not load");
-  Services.focus.clearFocus(window);
-  // ⌘L focuses the address with the URL; Esc puts the URL back after typing.
-  press("l", ["meta"]);
-  if (!await until(() => gURLBar.focused, 2000)) failures.push("⌘L did not focus the address field");
-  type("zzz");
-  if (gURLBar.value !== "zzz") failures.push(`typing replaced the selection with ${JSON.stringify(gURLBar.value)}`);
-  press("Escape");
-  if (gURLBar.value === "zzz") press("Escape");
-  await until(() => gURLBar.value !== "zzz", 1000);
-  if (gURLBar.value === "zzz" || !(gURLBar.untrimmedValue ?? gURLBar.value).includes("/a")) failures.push(`Esc did not restore the URL (${gURLBar.value})`);
-  // Return navigates this tab.
-  press("l", ["meta"]);
-  await until(() => gURLBar.focused, 2000);
-  type(origin + "/b");
+  if (!await until(() => gBrowser.selectedBrowser.contentTitle === "Page A", 15000)) throw new Error("Page A did not load");
+  await leads("⌘L", () => press("l", ["meta"]), origin + "/a");
+  await leads("⌘T", () => press("t", ["meta"]), "");
+  await leads("⌘K", () => press("k", ["meta"]), "");
+  await leads("⌘Space", () => press(" ", ["meta"]), "");
+  await leads("New Tab", () => BrowserCommands.openTab(), "");
+  await leads("openLocation()", () => openLocation(), origin + "/a");
+  await leads("the Open Location command", () => document.getElementById("Browser:OpenLocation").doCommand(), origin + "/a");
+  await leads("a search of the bar", () => gURLBar.search("lemon tart"), "lemon tart");
+  await leads("Firefox's search in tabs", () => gURLBar.search("% "), "");
+  if (document.getElementById("lima-search-scope")?.hidden !== false) failures.push("Firefox's search in tabs: Search isn't in Tabs");
+  await leads("a click on the address", () => {
+    const at = document.getElementById("urlbar-input").getBoundingClientRect();
+    for (const [type, buttons] of [["mousedown", 1], ["mouseup", 0]]) {
+      window.synthesizeMouseEvent(type, at.x + 20, at.y + at.height / 2, { button: 0, buttons, clickCount: 1 }, { toWindow: true, isDOMEventSynthesized: false });
+    }
+  }, origin + "/a");
+  await leads("typing in the field", async () => { gURLBar.focus(); gURLBar.select(); await wait(50); press("z"); }, "z");
+  await leads("pasting in the field", async () => {
+    Cc["@mozilla.org/widget/clipboardhelper;1"].getService(Ci.nsIClipboardHelper).copyString("pasted words");
+    gURLBar.focus(); gURLBar.select(); await wait(50);
+    goDoCommand("cmd_paste");
+  }, "pasted words");
+  // The arrow keys and Return in a focused field open nothing.
+  await settle();
+  gURLBar.focus();
   press("Enter");
-  if (!await until(() => spec() === origin + "/b", 10000)) failures.push(`Return did not navigate (${spec()})`);
-  if (gBrowser.selectedTab !== tab) failures.push("Return opened another tab");
-  // ⌥Return opens a new tab and leaves this one.
-  press("l", ["meta"]);
-  await until(() => gURLBar.focused, 2000);
-  type(origin + "/c");
-  press("Enter", ["alt"]);
-  const opened = () => gBrowser.tabs.find(other => other !== tab && other.linkedBrowser?.currentURI?.spec === origin + "/c");
-  if (!await until(opened, 10000)) failures.push("⌥Return did not open a new tab");
-  if (tab.linkedBrowser.currentURI.spec !== origin + "/b") failures.push("⌥Return changed the current tab");
-  // ⌘T (Zen's flow): the cursor is in the address field and a typed address navigates in a new tab.
+  await wait(200);
+  if (zen()) failures.push("Return in the field: Zen's bar opened");
+  // An empty tab, as Zen starts with.
+  await settle();
+  gZenWorkspaces.selectEmptyTab();
+  await wait(300);
+  await leads("⌘L on an empty tab", () => press("l", ["meta"]), "");
+  await settle();
   gBrowser.selectedTab = tab;
-  // Switching tabs restores that tab's address-field focus; let it settle.
-  await wait(500);
-  gURLBar.blur();
-  Services.focus.clearFocus(window);
-  await until(() => !gURLBar.focused, 1000);
-  const count = gBrowser.tabs.length;
-  const started = Date.now();
-  press("t", ["meta"]);
-  if (!await until(() => gURLBar.focused && gURLBar.value === "", 2000)) failures.push(`⌘T did not open an empty, focused address field (${gURLBar.value})`);
-  const focusMs = Date.now() - started;
-  type(origin + "/d");
-  if (gURLBar.value !== origin + "/d") failures.push(`⌘T: typing gave ${JSON.stringify(gURLBar.value)}`);
+  await wait(200);
+  // New Empty Split: what you choose is the split's other half.
+  await leads("New Empty Split", () => document.getElementById("cmd_zenNewEmptySplit").doCommand());
+  type(origin + "/b");
+  await wait(200);
   press("Enter");
-  if (!await until(() => spec() === origin + "/d", 10000)) failures.push(`⌘T: the typed address did not load (${spec()})`);
-  if (gBrowser.selectedTab === tab || tab.linkedBrowser.currentURI.spec !== origin + "/b") failures.push("⌘T replaced the current tab");
-  if (gBrowser.tabs.length !== count + 1) failures.push(`⌘T: expected one new tab, ${gBrowser.tabs.length - count} opened`);
+  const half = () => gBrowser.tabs.find(other => other.linkedBrowser?.currentURI?.spec === origin + "/b");
+  if (!await until(() => half()?.splitView && tab.splitView, 8000)) failures.push(`New Empty Split: not split (${!!half()}, ${half()?.splitView}, ${tab.splitView})`);
+  if (half()?.splitView) gZenViewSplitter.unsplitCurrentView();
+  await wait(300);
+  // Closed without a choice: no split, and it works again.
+  gBrowser.selectedTab = tab;
+  await wait(200);
+  await leads("New Empty Split again", () => document.getElementById("cmd_zenNewEmptySplit").doCommand());
+  await settle();
+  if (!await until(() => !tab.splitView && gBrowser.selectedTab === tab, 5000)) failures.push(`An empty split closed without a choice stayed (${tab.splitView}, ${gBrowser.selectedTab.label})`);
+  if (document.getElementById("cmd_zenNewLittleWindow")?.getAttribute("disabled") !== "true") failures.push("New Little Window still opens Zen's bar");
+  if (Services.prefs.getBoolPref("zen.keyboard.global-shortcuts.enabled", true)) failures.push("Zen's global shortcut is on");
   for (const other of [...gBrowser.tabs]) if (other.linkedBrowser?.currentURI?.spec?.startsWith(origin)) gBrowser.removeTab(other);
-  Services.prefs.clearUserPref("lima.search.zenAddressBar");
-  return failures.length ? { failures } : { focusMs };
+  return failures.length ? { failures } : true;
+});
+"""
+
+# Shortcuts from any app: with a window, and with every window closed.
+SUMMON = COMMON + r"""
+run(async () => {
+  await ready();
+  const { LimaOneSearch } = ChromeUtils.importESModule("resource://lima/LimaOneSearch.sys.mjs");
+  const failures = [];
+  await LimaOneSearch.summon({ event: "ui.searchOpen", data: { limaFront: true } });
+  if (document.getElementById("lima-search-scrim")?.hidden !== false) failures.push("⌘Space from another app did not open Search");
+  const other = await ChromeUtils.importESModule("resource:///modules/BrowserWindowTracker.sys.mjs").BrowserWindowTracker.promiseOpenWindow({ private: true });
+  if (!await until(() => other.limaAddressBar, 15000)) failures.push("a private window has Zen's bar");
+  other.openLocation();
+  if (other.document.getElementById("lima-search-scrim")?.hidden !== false) failures.push("⌘L in a private window did not open Lima Search");
+  other.close();
+  return failures.length ? { failures } : true;
 });
 """
 
@@ -428,9 +474,10 @@ def main(app):
                 search = lima.run(SEARCH_FLOW.replace("ORIGIN", json.dumps(origin)))
                 if not isinstance(search, dict) or "focusMs" not in search:
                     raise RuntimeError(f"Lima Search: {search}")
-                urlbar = lima.run(URLBAR.replace("ORIGIN", json.dumps(origin)))
-                if not isinstance(urlbar, dict) or "focusMs" not in urlbar:
-                    raise RuntimeError(f"Address field: {urlbar}")
+                for name, script in (("One search bar", ONE_SEARCH), ("Global shortcut", SUMMON)):
+                    result = lima.run(script.replace("ORIGIN", json.dumps(origin)))
+                    if result is not True:
+                        raise RuntimeError(f"{name}: {result}")
                 # Page context menus: on text and on an image.
                 counts = {}
                 for path, selector in (("/a", "#text"), ("/image", "#picture")):
@@ -467,7 +514,7 @@ def main(app):
                 pages = check_pages(lima, providers.server_port, "signin", "payment")
                 print(f"{len(BINDINGS)} shortcuts reach Zen's commands and Lima's; ⌃Tab cycles; menu bar complete; "
                       f"⌘L, Esc, Return, ⌥Return, ⌘T and ⌘K behave in Lima Search (⌘T focus {search['focusMs']} ms) "
-                      f"and in Zen's address field (⌘T focus {urlbar['focusMs']} ms); "
+                      "and Zen's own search bar never opens; "
                       f"Lima context-menu items last: {counts}; with ad blocking on, {len(pages)} sign-in and payment pages load everything.")
             except Exception:
                 if (root / "browser.log").exists():

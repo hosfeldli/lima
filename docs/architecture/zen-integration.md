@@ -23,10 +23,9 @@ restorable from the Notes index); permanent deletion is explicit. New notes go t
 Bookmarks Menu. Titles live in the Firefox profile (`places.sqlite`); note content stays encrypted by Lima.
 
 ## Search
-`LimaUrlbar.sys.mjs` registers a provider in Zen's address bar. Notes and Lima commands appear alongside
-history and bookmarks, and an open tab you type is offered first as Switch to Tab. The provider adds rows and
-never changes navigation or what you typed. Lima Search (⌘T when you choose it, ⌘K for commands) is the
-same index in Lima's own panel.
+Lima Search (`LimaSearchPanel.sys.mjs`) is the only search bar. `LimaOneSearch.sys.mjs` sends every way into
+Zen's address field there (⌘T, ⌘L, a click on the address, typing, pasting, Zen's own new-tab and split
+commands) and keeps Zen's results closed. The field still names the page and holds the site's buttons.
 
 ## Security model
 - `about:lima` is untrusted content (not chrome), loads only in the **privileged-about** content process

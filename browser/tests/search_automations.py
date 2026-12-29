@@ -101,22 +101,6 @@ const done = arguments[arguments.length - 1];
   out.altNew = gBrowser.tabs.length === count + 1 && gBrowser.selectedTab !== tab && p.count(alpha) === 2;
   gBrowser.removeTab(gBrowser.selectedTab, { animate: false });
 
-  // Zen's ⌘T address field: the open tab is the first result and Return switches.
-  gBrowser.selectedTab = other;
-  await p.wait(200);
-  const before = gBrowser.tabs.length;
-  p.trusted("t", "KeyT", 84, { meta: true });
-  await p.wait(500);
-  gURLBar.search("switch fixture");
-  const context = await Promise.race([gURLBar.lastQueryContextPromise, p.wait(4000)]);
-  await p.wait(300);
-  const result = context?.results?.[0] ?? gURLBar.view.getResultAtIndex?.(0);
-  out.urlbarFirst = result?.providerName === "LimaSwitchToTab" && result.heuristic;
-  out.urlbarResult = result ? `${result.providerName} heuristic=${result.heuristic}` : String(context && Object.keys(context));
-  p.trusted("Enter", "Enter", 13);
-  await p.wait(600);
-  out.urlbarSwitched = gBrowser.selectedTab === tab && gBrowser.tabs.length <= before;
-  out.urlbarDetail = { selected: gBrowser.selectedTab.label, tabs: gBrowser.tabs.length, before, result: out.urlbarResult };
   done(out);
 })().catch(error => done(String(error) + error.stack));
 """
@@ -313,8 +297,6 @@ def main(app):
                 expect("Return switches, no duplicate", out["switched"], out["switched"])
                 expect("the site's address finds its tab", out["bySite"], out["bySite"])
                 expect("⌥Return opens a new tab", out["altNew"], out["altNew"])
-                expect("⌘T's address field puts the tab first", out["urlbarFirst"], out["urlbarDetail"])
-                expect("⌘T's Return switches to it", out["urlbarSwitched"], out["urlbarDetail"])
 
                 calc = chrome(CALCULATOR)
                 for text in ["15% of 80", "5 km to mi", "0xff + 1", "(1+2)(3+4)"]:

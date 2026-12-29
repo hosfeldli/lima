@@ -79,8 +79,6 @@ const LIMA_SETTINGS = [
     section: "organization", pref: "lima.liveTabs.pauseOnBattery", type: "bool", default: true, aliases: ["live tabs", "battery", "low power", "energy"] },
   { id: "glance-popups", title: "Open Pop-ups in Glance", description: "Pop-ups and new-window links from a page open in Glance, never blocked",
     section: "browsing", pref: "lima.glance.popups", type: "bool", default: true, aliases: ["pop-ups", "popups", "popup blocker", "new window", "glance"] },
-  { id: "zen-address-bar", title: "Use Zen's Address Field", description: "⌘T and ⌘L use Zen's address field instead of Lima Search", section: "browsing",
-    pref: "lima.search.zenAddressBar", type: "bool", default: false, aliases: ["address bar", "url bar", "location bar", "new tab page", "command t", "command l"] },
   { id: "search-suggestions", title: "Search Suggestions", description: "Ask your search engine for suggestions as you type", section: "browsing",
     pref: "browser.search.suggest.enabled", type: "bool", default: true, aliases: ["web suggestions", "autocomplete"] },
   { id: "search-answers", title: "Instant Answers in Search", description: "Calculations, conversions, time zones and colours", section: "browsing",

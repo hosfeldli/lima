@@ -65,34 +65,32 @@ const [ORIGIN] = arguments;
 run(async () => {
   const out = {};
   const { LimaCommands } = ChromeUtils.importESModule("resource://lima/LimaCommands.sys.mjs");
-  const { siteShortcut } = ChromeUtils.importESModule("resource://lima/LimaUrlbar.sys.mjs");
+  const { LimaSearchPanel } = ChromeUtils.importESModule("resource://lima/LimaSearchPanel.sys.mjs");
+  const { shortcutURL } = ChromeUtils.importESModule("resource://lima/ui/site-shortcuts.sys.mjs");
+  const siteShortcut = text => shortcutURL(text, Services.prefs.getStringPref("lima.sites.shortcuts", "{}"));
   Services.prefs.setStringPref("lima.sites.shortcuts", JSON.stringify({ gh: `${ORIGIN}/home` }));
   const first = async text => {
-    gURLBar.focus();
-    gURLBar.value = "";
-    await gURLBar.search(text);
-    await until(() => gURLBar.view.isOpen && gURLBar.view.visibleResults?.[0]?.heuristic, 5000);
+    LimaSearchPanel.open(window, text);
+    const panel = LimaSearchPanel.panelFor(window);
+    await until(() => panel.items[0]?.url === `${ORIGIN}/home`, 5000);
     await wait(300);
-    const result = gURLBar.view.visibleResults?.[0];
-    return { provider: result?.providerName, type: result?.type, url: result?.payload?.url };
+    const item = panel.items[0];
+    const seen = { url: item?.url, switches: !!item?.switchTo };
+    await panel.activate(item);
+    return seen;
   };
   // No tab on that site yet: Return opens it.
   out.result = await first("gh");
-  gURLBar.view.selectedRowIndex = 0;
-  gURLBar.handleCommand();
   await until(() => gBrowser.selectedBrowser.currentURI.spec === `${ORIGIN}/home`, 5000);
   out.opened = gBrowser.selectedBrowser.currentURI.spec;
   const site = gBrowser.selectedTab;
   // Now that it's open, from another tab Return switches to it.
   await window.__open("other", "Other");
   out.switch = await first("GH");
-  gURLBar.view.selectedRowIndex = 0;
-  gURLBar.handleCommand();
   await until(() => gBrowser.selectedTab === site, 5000);
   out.switched = gBrowser.selectedTab === site;
   // More than one word is an ordinary search.
   out.notWhole = siteShortcut("gh issues");
-  gURLBar.view.close();
   // ⌘K's form adds one, and Undo takes it back.
   const command = LimaCommands.get("site-shortcut");
   out.defaults = command.defaults({ win: window, context: { url: "https://www.example.org/a" } });
@@ -281,8 +279,8 @@ def main(app, shots=None):
             run_script(send, "chrome", SETUP, [origin])
 
             shortcuts = run_script(send, "chrome", SHORTCUTS, [origin])
-            expected = {"result": {"provider": "LimaSiteShortcut", "type": 3, "url": f"{origin}/home"}, "opened": f"{origin}/home",
-                        "switch": {"provider": "LimaSiteShortcut", "type": 1, "url": f"{origin}/home"}, "switched": True, "notWhole": None,
+            expected = {"result": {"url": f"{origin}/home", "switches": False}, "opened": f"{origin}/home",
+                        "switch": {"url": f"{origin}/home", "switches": True}, "switched": True, "notWhole": None,
                         "defaults": {"address": "example.org", "word": "example"}, "notice": "Type ex to open example.org",
                         "added": "https://example.org/", "undone": None}
             if shortcuts != expected:

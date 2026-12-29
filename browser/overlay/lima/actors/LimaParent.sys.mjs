@@ -573,7 +573,7 @@ export class LimaParent extends JSWindowActorParent {
           liveInterval: ["lima.liveTabs.intervalMinutes", 5, 1440, 30], liveMaxItems: ["lima.liveTabs.maxItems", 0, 100, 0],
           liveUnloadAfter: ["lima.liveTabs.unloadAfterMinutes", 0, 1440, 0] };
         const bools = { hideSearchAI: ["lima.search.hideAI", true], hideSearchAds: ["lima.search.hideAds", true],
-          zenAddressBar: ["lima.search.zenAddressBar", false], hideShorts: ["lima.youtube.hideShorts", true],
+          hideShorts: ["lima.youtube.hideShorts", true],
           // Universal Search: where it looks and what it shows.
           searchTabs: ["lima.search.sources.tabs", true], searchHistory: ["lima.search.sources.history", true],
           searchNotes: ["lima.search.sources.notes", true], searchFiles: ["lima.search.sources.files", false],

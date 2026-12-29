@@ -26,6 +26,7 @@ ChromeUtils.defineESModuleGetters(lazy, {
   LimaEmoji: "resource://lima/LimaEmoji.sys.mjs",
   LimaMemory: "resource://lima/LimaMemory.sys.mjs",
   LimaLearning: "resource://lima/LimaLearning.sys.mjs",
+  LimaOneSearch: "resource://lima/LimaOneSearch.sys.mjs",
   LimaShortcuts: "resource://lima/LimaShortcuts.sys.mjs",
   LimaSettingsRoute: "resource://lima/LimaSettingsRoute.sys.mjs",
   LimaFirefoxPages: "resource://lima/LimaFirefoxPages.sys.mjs",
@@ -87,6 +88,8 @@ export const LimaWindow = {
     // Each feature installs inside its error boundary (LimaBoundary): its
     // errors stop there, and one that keeps failing is switched off.
     const guard = (name, install) => lazy.LimaBoundary.install(win, name, install);
+    // First, and by itself: no other feature failing brings Zen's search bar back.
+    guard("lima search", () => { lazy.LimaOneSearch.install(win); });
     guard("shortcuts", () => { lazy.LimaShortcuts.install(win); });
     guard("settings route", () => { lazy.LimaSettingsRoute.install(win); });
     guard("firefox pages", () => { lazy.LimaFirefoxPages.install(win); });
