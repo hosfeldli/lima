@@ -12,6 +12,8 @@ One exception, decided 2026-12-10 (finding L-2 of the Dec 9 security review): th
 | `secrets` | Sign-ins and credentials: Google tokens (`google.tokens`), MCP bearer tokens (`mcp.connection/<id>`), MCP OAuth tokens (`mcp.oauth/<id>`), `gws`'s files (`gws/<file name>`) and Firefox's `OSKeyStore` secret (`oskeystore/<label>`) | Its own key, kept as `device-key`'s is |
 | `secrets-key` | Where the secrets key is, as `device-key` | Lima's Data Protection keychain item, or the Secure Enclave |
 
+`shared-signins` sits beside them, only once you turn on **Share sign-ins** or **Share saved passwords** (`sync.md`): the linked containers' cookies and logins as sync knows them, each row sealed with the secrets key under an HMAC name. It's outside Lima's backups and Time Machine too, and goes when the switches do.
+
 `SecretStore` (`native/Sources/LimaStorage/SecretStore.swift`) keeps one JSON map of name → bytes, sealed with AES-256-GCM (associated data `lima-secrets-v1`) and written atomically as a 0600 file in a 0700 folder (`PrivateFile`). The runtime reads it once and keeps it in memory while it runs.
 
 The secrets have their own key, separate from the data key, on purpose: a recovery key you export for your notes (Settings → Data & Backup) never opens your sign-ins. Sign-ins are easy to get again and shouldn't travel.

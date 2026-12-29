@@ -44,6 +44,7 @@ ChromeUtils.defineESModuleGetters(lazy, {
   LimaSignal: "resource://lima/LimaSignal.sys.mjs",
   LimaTabCleanup: "resource://lima/LimaBrowsingRewind.sys.mjs",
   PrivateBrowsingUtils: "resource://gre/modules/PrivateBrowsingUtils.sys.mjs",
+  LimaSignInSync: "resource://lima/LimaSignInSync.sys.mjs",
   SessionStore: "moz-src:///browser/components/sessionstore/SessionStore.sys.mjs",
   setTimeout: "resource://gre/modules/Timer.sys.mjs",
   showToast: "resource://lima/LimaToast.sys.mjs",
@@ -681,7 +682,9 @@ export const LimaContainers = {
   async confirmClear(win, folder) {
     const id = this.containerOfFolder(folder);
     const name = String(folder.label);
-    const toast = lazy.showToast(win, { title: `Clear ${name}'s data?`, detail: "Its cookies, site data and cache go, so you're signed out of its sites",
+    const toast = lazy.showToast(win, { title: `Clear ${name}'s data?`, detail: lazy.LimaSignInSync.shares(id)
+      ? "Its cookies, site data and cache go, so you're signed out of its sites, here and on the Macs that share its sign-ins"
+      : "Its cookies, site data and cache go, so you're signed out of its sites",
       tone: "ask", actions: [["Clear Data", async () => {
         await this.clearData(id);
         lazy.showToast(win, { title: `${name}'s data cleared`, detail: "Cookies, site data and cache" });

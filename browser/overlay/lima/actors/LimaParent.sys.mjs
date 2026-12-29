@@ -773,6 +773,11 @@ export class LimaParent extends JSWindowActorParent {
         if (!isSettingsPage(pageSpec) || lazy.PrivateBrowsingUtils.isWindowPrivate(win)) throw new Error("Sync from Lima Settings.");
         return ChromeUtils.importESModule("resource://lima/LimaSync.sys.mjs").LimaSync.syncNow(win);
       }
+      // Settings → Sync: Share sign-ins and Share saved passwords. Turning one on asks for Touch ID or the Mac's password (LimaSignInSync).
+      case "syncShare": {
+        if (!isSettingsPage(pageSpec) || lazy.PrivateBrowsingUtils.isWindowPrivate(win)) throw new Error("Choose from Lima Settings → Sync.");
+        return ChromeUtils.importESModule("resource://lima/LimaSignInSync.sys.mjs").LimaSignInSync.setShared(win, String(payload?.kind ?? ""), payload?.on === true);
+      }
       // Settings → Sync: Turn Off Sync on this Mac (LimaSync.turnOff).
       case "syncTurnOff": {
         if (!isSettingsPage(pageSpec) || lazy.PrivateBrowsingUtils.isWindowPrivate(win)) throw new Error("Turn sync off from Lima Settings.");

@@ -41,6 +41,8 @@ let settings = {};
 let anyNetwork = false;
 let tags = null;
 let saving = Promise.resolve();
+/** Logins another Mac changed: the tab in front has nothing to do with them. */
+const fromAnotherMac = new Set();
 const proxyService = () => Cc["@mozilla.org/network/protocol-proxy-service;1"].getService(Ci.nsIProtocolProxyService);
 
 function reload() {
@@ -142,6 +144,7 @@ const loginWatcher = {
     }
     let guid = null, origin = null;
     try { guid = login.QueryInterface(Ci.nsILoginMetaInfo).guid; origin = login.QueryInterface(Ci.nsILoginInfo).origin; } catch { return; }
+    if (fromAnotherMac.delete(guid)) return;
     const id = containerForOrigin(origin);
     if (guid == null || id == null) return;
     loadTags().then(() => {
@@ -200,11 +203,22 @@ export const LimaContainerPolicy = {
 
   /** Login tags (tests and Settings): { guid: [container ids] }. */
   async loginTags() { return { ...await loadTags() }; },
-  async tagLogin(guid, id) {
+  /** `only`: a login LimaSignInSync is about to add, for this container alone. */
+  async tagLogin(guid, id, { only = false } = {}) {
     await loadTags();
+    if (only) fromAnotherMac.add(guid);
     tags = tagLogin(tags, guid, id);
     await saveTags();
     return tags[guid];
+  },
+  /** The next change to this login is another Mac's (LimaSignInSync). */
+  leaveTag(guid) { fromAnotherMac.add(guid); },
+  async untagLogin(guid, id) {
+    await loadTags();
+    fromAnotherMac.delete(guid);
+    const left = (tags[guid] ?? []).filter(item => item !== id);
+    if (left.length) tags[guid] = left; else delete tags[guid];
+    await saveTags();
   },
   /** How the logins for a form in container `id` are offered. */
   async loginsFor(logins, id) { return loginsForContainer(logins, await loadTags(), id); },

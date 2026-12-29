@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
-"""Sync between Macs syncs exactly three things, in packaged Lima: the
-Notebook, the Cookbook and the live pages in linked containers. Settings,
-learned habits, the container setup, sign-ins and the main Space (its pinned
+"""With its switches as they come, sync between Macs syncs exactly three
+things, in packaged Lima: the Notebook, the Cookbook and the live pages in
+linked containers. Sign-ins and saved passwords have switches, both off
+(sync_live.py --sign-ins turns them on). Settings, learned habits, the
+container setup, sign-ins and the main Space (its pinned
 tabs, folders, Shelf and folder rules) stay on each Mac.
 
 Two Macs are two profiles and runtimes, syncing through Lima's relay
@@ -12,8 +14,9 @@ Two Macs are two profiles and runtimes, syncing through Lima's relay
      older Lima synced and one security setting, learns a command, sets a
      plain cookie, and turns sync on (a code). The relay's database holds
      only sealed bytes.
-  2. Mac B joins with the code in Settings → Sync, which lists exactly three
-     switches: Notebook, Cookbook and live pages in linked containers. None
+  2. Mac B joins with the code in Settings → Sync, which lists five
+     switches: Notebook, Cookbook, live pages in linked containers, and, off,
+     sharing sign-ins and saved passwords. None
      of A's settings, learned commands, containers, cookies or main Space
      arrive. B makes its own Sync Work, links it to A's in the map, and puts
      a tab and a cookie in it. Then B turns the Cookbook off, changes the
@@ -321,8 +324,10 @@ def main(app):
             if not joined or "error" in joined:
                 raise RuntimeError(f"joining: {joined}")
             kinds = [entry["kind"] for entry in joined["before"]]
-            check(kinds == ["notebook", "cookbook", "containerTabs"],
-                  f"Settings → Sync lists exactly the Notebook, the Cookbook and linked containers' live pages: {kinds}")
+            check(kinds == ["notebook", "cookbook", "containerTabs", "signIns", "passwords"],
+                  f"Settings → Sync lists exactly the Notebook, the Cookbook and linked containers' live pages, sign-ins and passwords: {kinds}")
+            check(not any(entry["checked"] for entry in joined["before"] + joined["after"] if entry["kind"] in ("signIns", "passwords")),
+                  f"sharing sign-ins and passwords is off, paired or not: {joined['after']}")
             check(all(entry["disabled"] for entry in joined["before"]), "the switches wait for pairing")
             check(all(not entry["disabled"] for entry in joined["after"]), f"after joining the switches work: {joined['after']}")
             check(joined.get("code") == a["code"], "B shows the same code")
@@ -348,7 +353,7 @@ def main(app):
             if "error" in changed:
                 raise RuntimeError(f"Mac B change: {changed}")
             check(changed["kinds"].get("cookbook") is False, "the runtime keeps the switch off")
-            check(sorted(changed["kinds"]) == ["containerTabs", "cookbook", "links", "macs"], f"the runtime knows no other kind: {changed['kinds']}")
+            check(sorted(changed["kinds"]) == ["containerTabs", "cookbook", "links", "macs", "passwords", "signIns"], f"the runtime knows no other kind: {changed['kinds']}")
             lima.quit()
             lima = None
 
@@ -389,7 +394,7 @@ def main(app):
             relay.terminate()
     if problems:
         raise SystemExit("sync everything:\n  " + "\n  ".join(problems))
-    print("sync everything: only the three kinds have switches; a linked container's tab went between two Macs through the relay, sealed; "
+    print("sync everything: sign-ins and passwords are off until switched on; a linked container's tab went between two Macs through the relay, sealed; "
           "settings, habits, the container setup, sign-ins and the main Space (pinned tabs, folders, Shelf, rules) stayed on each Mac; switches held")
 
 

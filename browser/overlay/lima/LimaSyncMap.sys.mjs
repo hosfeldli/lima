@@ -4,7 +4,9 @@
  * Without sync, it walks you through turning it on: Turn On Sync on the
  * first Mac (a code), Join with that code on the next, then pick what syncs:
  * a switch each for the Notebook, the Cookbook and the live pages in linked
- * containers. Nothing else syncs, and there's no switch for everything.
+ * containers, and, off until you confirm with Touch ID, those containers'
+ * sign-ins and saved passwords. Nothing else syncs, and there's no switch
+ * for everything.
  *
  * With sync on, it's the map: a column per Mac with its containers, and a
  * line for each link. Only container to container: drag a container onto a
@@ -14,7 +16,7 @@
  * the keyboard. Turn Off Sync ends it on this Mac. What a link means is in
  * ui/sync-map.sys.mjs; LimaSync stores and applies it. */
 
-import { SYNC_KINDS, syncStatusText } from "resource://lima/ui/sync-kinds.sys.mjs";
+import { kindIsOn, PRIVATE_KINDS, sharedWords, SYNC_KINDS, syncStatusText } from "resource://lima/ui/sync-kinds.sys.mjs";
 import { buildMap, linksText, suggestions, targetsFor } from "resource://lima/ui/sync-map.sys.mjs";
 
 const lazy = {};
@@ -22,6 +24,7 @@ ChromeUtils.defineESModuleGetters(lazy, {
   LimaAppearance: "resource://lima/LimaAppearance.sys.mjs",
   LimaBridge: "resource://lima/LimaBridge.sys.mjs",
   LimaNotebookSync: "resource://lima/LimaNotebookSync.sys.mjs",
+  LimaSignInSync: "resource://lima/LimaSignInSync.sys.mjs",
   LimaSync: "resource://lima/LimaSync.sys.mjs",
   PrivateBrowsingUtils: "resource://gre/modules/PrivateBrowsingUtils.sys.mjs",
 });
@@ -49,6 +52,8 @@ class SyncWindow {
     this.map = null;
     this.selected = null;
     this.sheet = false;
+    /** The kind you're about to share (sign-ins or passwords), or null. */
+    this.sharing = null;
     this.message = "";
     this.confirmOff = false;
     this.busy = false;
@@ -85,7 +90,7 @@ class SyncWindow {
       event.preventDefault();
       if (this.drag) return this.endDrag(null);
       if (this.sheet || this.selected || this.confirmOff) {
-        this.sheet = false; this.selected = null; this.confirmOff = false;
+        this.sheet = false; this.sharing = null; this.selected = null; this.confirmOff = false;
         return this.render();
       }
       this.win.close();
@@ -181,7 +186,7 @@ class SyncWindow {
     code.addEventListener("keydown", event => { if (event.key === "Enter") join(); });
     return this.h("div", { class: "sync-setup" },
       this.h("h2", { text: "Sync your Macs" }),
-      this.h("p", { class: "muted", text: "Your notes, your recipes and the live pages in containers you link, on each of your Macs. Nothing else: your settings, sign-ins and main sidebar stay on each Mac. Sealed on this Mac first: Lima's server can't read it." }),
+      this.h("p", { class: "muted", text: "Your notes, your recipes and the live pages in containers you link, on each of your Macs. Their sign-ins and saved passwords too, only if you turn that on. Your settings and main sidebar stay on each Mac. Sealed on this Mac first: Lima's server can't read it." }),
       this.h("div", { class: "sync-choices" },
         this.h("section", { class: "sync-choice" },
           this.h("h3", { text: "Start here" }),
@@ -196,19 +201,32 @@ class SyncWindow {
           this.h("div", { class: "sync-join-row" }, code, this.h("button", { type: "button", class: "sync-join", onclick: join }, "Join")))));
   }
 
-  /** What syncs: a switch for each of the three things that can. */
+  /** What syncs: a switch for each of the things that can. */
   whatSyncs() {
     const on = this.kindsOn();
     const switches = this.h("div", { class: "sync-kinds" }, ...SYNC_KINDS.map(kind => {
       const input = this.h("input", { type: "checkbox", "data-kind": kind.id, checked: !!on[kind.id] });
-      input.addEventListener("change", () => this.act(() => this.setKind(kind.id, input.checked)));
+      input.addEventListener("change", () => {
+        // Sharing sign-ins or passwords says what it means first.
+        if (PRIVATE_KINDS.includes(kind.id) && input.checked) { this.sharing = kind; this.render(); this.root.querySelector(".sync-confirm-share")?.focus(); return; }
+        this.sharing = null;
+        this.act(() => this.setKind(kind.id, input.checked));
+      });
       return this.h("label", { class: "sync-kind" }, input, this.h("span", {}, this.h("strong", { text: kind.title }), this.h("small", { class: "muted", text: kind.detail })));
     }));
-    const close = () => { this.sheet = false; this.render(); };
+    const close = () => { this.sheet = false; this.sharing = null; this.render(); };
+    const { sharing } = this;
+    const confirm = sharing && this.h("div", { class: "sync-confirm sync-share-confirm", role: "alert" },
+      this.h("p", { text: sharing.ask }),
+      this.h("button", { type: "button", class: "primary sync-confirm-share", onclick: () => this.act(async () => {
+        this.sharing = null;
+        await this.setKind(sharing.id, true);
+      }) }, sharing.confirm),
+      this.h("button", { type: "button", onclick: () => { this.sharing = null; this.render(); } }, "Cancel"));
     const scrim = this.h("div", { class: "sync-scrim" },
       this.h("section", { class: "sync-sheet", role: "dialog", "aria-modal": "true", "aria-label": "What syncs" },
         this.h("h2", { text: "What syncs" }),
-        this.h("p", { class: "muted", text: "These three, and nothing else. Your settings, sign-ins and main sidebar stay on each Mac." }), switches,
+        this.h("p", { class: "muted", text: "These, and nothing else. Your settings and main sidebar stay on each Mac." }), switches, confirm,
         this.h("div", { class: "sync-sheet-end" }, this.h("button", { type: "button", class: "primary sync-sheet-done", onclick: close }, "Done"))));
     scrim.addEventListener("click", event => { if (event.target === scrim) close(); });
     return scrim;
@@ -217,7 +235,7 @@ class SyncWindow {
   kindsOn() {
     const on = {};
     for (const kind of SYNC_KINDS) {
-      on[kind.id] = kind.id === "notebook" ? !!this.notebook.enabled : this.status?.kinds?.[kind.id] ?? true;
+      on[kind.id] = kind.id === "notebook" ? !!this.notebook.enabled : kindIsOn(this.status?.kinds, kind.id);
     }
     return on;
   }
@@ -227,6 +245,7 @@ class SyncWindow {
       if (on) await lazy.LimaNotebookSync.enable(""); else await lazy.LimaNotebookSync.disable({});
       return;
     }
+    if (PRIVATE_KINDS.includes(kind)) { await lazy.LimaSignInSync.setShared(this.win, kind, on); return; }
     await call("sync.setKind", { kind, on });
     if (on) await lazy.LimaSync.syncNow(this.browserWindow());
   }
@@ -483,7 +502,7 @@ class SyncWindow {
     return [
       this.h("h2", { text: `${a.name} ↔ ${b.name}` }),
       this.h("p", { class: "muted", text: `${this.describe(a)}, with ${b.name} on ${this.macName(b.mac)}.` }),
-      this.h("p", { text: "Their folders and tabs sync, nested and in order, each Mac's in its own container. Sign-ins stay on each Mac." }),
+      this.h("p", { text: `Their folders and tabs sync, nested and in order, each Mac's in its own container. ${sharedWords(this.kindsOn())}` }),
       this.h("div", { class: "sync-panel-end" },
         this.h("button", { type: "button", class: "sync-disconnect", onclick: () => this.act(() => lazy.LimaSync.disconnect(this.browserWindow(), edge.id), "They no longer sync.") }, "Disconnect")),
     ];

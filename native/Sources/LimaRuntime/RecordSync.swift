@@ -5,11 +5,13 @@ import LimaStorage
 
 // MARK: Sync between Macs, beside the Notebook
 //
-// Exactly two kinds of record sync, each with a switch: Cookbook recipes
-// and the live pages in the containers you linked (a tree each), plus the
-// Sync Map's own records (each Mac and the links you draw). Nothing else:
-// settings, learned habits, the container setup and sign-ins stay on each
-// Mac, and records of those kinds an older Lima sends are dropped.
+// Four kinds of record sync, each with a switch: Cookbook recipes, the live
+// pages in the containers you linked (a tree each), and, off until you turn
+// them on with Touch ID, those containers' sign-ins and saved passwords
+// (PrivateRecords.swift), plus the Sync Map's own records (each Mac and the
+// links you draw). Nothing else: settings, learned habits and the container
+// setup stay on each Mac, and records of those kinds, or of the sign-ins an
+// older Lima sent its own way, are dropped.
 // Same transport, same pairing and same sealing as Notebook sync
 // (NotebookSync.swift): Lima's relay (SyncRelay.swift), one append-only log
 // per Mac, a key derived from the code only your Macs know, so the relay
@@ -45,6 +47,11 @@ struct RecordSyncSettings: Codable, Equatable, Sendable {
     /// This Mac's records log on the relay: its generation and size.
     var generation: String?
     var logBytes = 0
+    /// Sign-ins and passwords (PrivateRecords.swift): the kinds and channels
+    /// taken in at the last pull ("kind\u{1F}channel"), and whether this
+    /// Mac's log still has to be rewritten without some it stopped sharing.
+    var taken: [String] = []
+    var rewrite = false
 
     init() {}
 
@@ -56,16 +63,21 @@ struct RecordSyncSettings: Codable, Equatable, Sendable {
         lastPush = try container.decodeIfPresent(Double.self, forKey: .lastPush)
         generation = try container.decodeIfPresent(String.self, forKey: .generation)
         logBytes = try container.decodeIfPresent(Int.self, forKey: .logBytes) ?? 0
+        taken = try container.decodeIfPresent([String].self, forKey: .taken) ?? []
+        rewrite = try container.decodeIfPresent(Bool.self, forKey: .rewrite) ?? false
     }
 }
 
 actor RecordSync {
-    static let kinds = ["cookbook", "containerTabs", "macs", "links"]
+    static let kinds = ["cookbook", "containerTabs", "signIns", "passwords", "macs", "links"]
+    /// Linked containers' sign-ins and saved passwords: off until you turn
+    /// each on with the unlock card, and kept apart (PrivateRecords.swift).
+    static let privateKinds: Set<String> = ["signIns", "passwords"]
     /// Kinds earlier Limas sent and Lima no longer takes in: one Space's
     /// pinned tabs or folders (6.5 and earlier), the main Space's sidebar,
     /// Shelf and folder rules (until 6.5.5), and Lima settings, learned
-    /// habits, the container setup and sign-ins (until 6.5.11). Only the
-    /// Notebook, the Cookbook and linked containers' live pages sync now.
+    /// habits, the container setup and sign-ins (`cookies`, until 6.5.11:
+    /// today's are `signIns`, so an old copy on the relay is never used).
     /// Never taken in, never sent, and dropped from the table.
     static let retiredKinds: Set<String> = ["folders", "pinned", "sidebar", "essentials", "folderRules", "settings", "learning", "containers", "cookies"]
     /// The Sync Map's own kinds: each Mac's Spaces and containers, and the
@@ -79,11 +91,14 @@ actor RecordSync {
     static let compactAfter = 4_000_000
     static let removedLimit = RecordMerge.removedLimit
 
-    private let store: EncryptedStore
-    private let pairing: NotebookSync
+    let store: EncryptedStore
+    let pairing: NotebookSync
     private let journal: URL
+    /// Opens the store sign-ins and passwords wait in, the first time one is shared.
+    private let openPrivate: (@Sendable () throws -> EncryptedStore)?
+    private var openedPrivate: EncryptedStore?
     private var cachedSettings: RecordSyncSettings?
-    private var pending: [String: (items: [SyncItem], cursors: [String: String])] = [:]
+    private var pending: [String: (items: [SyncItem], cursors: [String: String], taken: [String])] = [:]
     private var recovered = false
     private var purged = false
     /// Turn Off's guard: publishing and pulling count themselves in and out,
@@ -92,12 +107,25 @@ actor RecordSync {
     private var busy = 0
     private var stopping = false
     private var epoch = 0
+    /// How often this Mac's shared sign-ins or passwords were dropped from its log.
+    var drops = 0
     nonisolated var folder: URL { pairing.folder }
 
-    init(store: EncryptedStore, pairing: NotebookSync, journal: URL) {
+    init(store: EncryptedStore, pairing: NotebookSync, journal: URL, openPrivate: (@Sendable () throws -> EncryptedStore)? = nil) {
+        self.openPrivate = openPrivate
         self.store = store
         self.pairing = pairing
         self.journal = journal
+    }
+
+    /// Where sign-ins and passwords wait: a store of its own, never `store`
+    /// (which is in Lima's backups and opens with the notes' recovery key).
+    func privateStore() throws -> EncryptedStore {
+        if let openedPrivate { return openedPrivate }
+        guard let openPrivate else { throw BridgeError(.badRequest, "Lima can't keep sign-ins to share on this Mac.") }
+        let opened = try openPrivate()
+        openedPrivate = opened
+        return opened
     }
 
     // MARK: Keys and settings
@@ -113,9 +141,10 @@ actor RecordSync {
         return saved
     }
 
-    private func save(_ settings: RecordSyncSettings) async throws {
-        try await store.put(settings, collection: "settings", id: Self.settingsID)
+    func save(_ settings: RecordSyncSettings) async throws {
+        // Seen at once by whatever runs meanwhile, so nothing saves over it.
         cachedSettings = settings
+        try await store.put(settings, collection: "settings", id: Self.settingsID)
     }
 
     func setKind(_ kind: String, on: Bool) async throws {
@@ -123,19 +152,21 @@ actor RecordSync {
         var settings = try await settings()
         settings.kinds[kind] = on
         try await save(settings)
+        if !on, Self.privateKinds.contains(kind) { try await dropPrivate(kind) }
     }
 
-    /// Kinds are on by default once your Macs are paired; each has a switch.
+    /// Kinds are on by default once your Macs are paired, except sign-ins
+    /// and passwords; each has a switch.
     func isOn(_ kind: String) async throws -> Bool {
         Self.on(kind, try await settings())
     }
 
     static func on(_ kind: String, _ settings: RecordSyncSettings) -> Bool {
         if mapKinds.contains(kind) { return true }
-        return settings.kinds[kind] ?? true
+        return settings.kinds[kind] ?? !privateKinds.contains(kind)
     }
 
-    private func active() async throws -> (device: String, key: SymmetricKey, credentials: RelayCredentials) {
+    func active() async throws -> (device: String, key: SymmetricKey, credentials: RelayCredentials) {
         guard let code = try await pairing.pairedCode() else { throw NotebookSyncError.off }
         return (try await pairing.deviceID(), try Self.key(code), try RelayCredentials(code: code))
     }
@@ -206,10 +237,10 @@ actor RecordSync {
     /// many were sent.
     @discardableResult
     /// `scope`, when given, limits tombstones to ids starting with one of
-    /// its prefixes: a container you stopped sharing here, or whose sign-ins
-    /// you stopped sharing, isn't deleted on your other Macs.
+    /// its prefixes: a container you stopped sharing here isn't deleted on
+    /// your other Macs.
     func publish(kind: String, items given: [(id: String, value: JSONValue, list: Bool)], scope: [String]? = nil, now: Date = Date()) async throws -> Int {
-        guard Self.kinds.contains(kind) else { throw BridgeError(.badRequest, "Lima doesn't sync that.") }
+        guard Self.kinds.contains(kind), !Self.privateKinds.contains(kind) else { throw BridgeError(.badRequest, "Lima doesn't sync that.") }
         guard try await isOn(kind) else { return 0 }
         guard !stopping else { throw NotebookSyncError.off }
         busy += 1
@@ -233,25 +264,41 @@ actor RecordSync {
     /// pairing, or a Mac moving from iCloud Drive) and past 4 MB, the log is
     /// rewritten as every record this Mac knows, under a new generation, so
     /// a Mac that joins later gets the whole state from any one Mac.
-    private func append(_ records: [SyncItem], device: String, key: SymmetricKey, credentials: RelayCredentials, epoch started: Int) async throws {
+    func append(_ records: [SyncItem], device: String, key: SymmetricKey, credentials: RelayCredentials, epoch started: Int) async throws {
         var settings = try await settings()
         let seal = { (record: SyncItem) throws -> Data in NotebookSync.frame(try NotebookSync.seal(try JSONEncoder().encode(record), key)) }
         var frames: [Data]
         if settings.generation == nil || settings.logBytes > Self.compactAfter {
             var all = try await table()
+            for record in try await privateTable(forLog: true) { all[record.key] = record }
             for record in records { all[record.key] = record }
             frames = try all.values.sorted { $0.key < $1.key }.map(seal)
             settings.generation = UUID().uuidString
             settings.logBytes = 0
+            settings.rewrite = false
         } else {
             frames = try records.map(seal)
         }
-        let generation = settings.generation!
-        settings.logBytes += try await NotebookSync.relayCall {
+        let generation = settings.generation!, dropsBefore = drops
+        let sent = try await NotebookSync.relayCall {
             try await pairing.relay.appendFrames(credentials, channel: "records", device: device, generation: generation, frames: frames)
         }
         guard epoch == started else { throw NotebookSyncError.off }
-        try await save(settings)
+        // Records dropped meanwhile (a switch turned off): the log is still to be rewritten.
+        guard drops == dropsBefore else { return }
+        var latest = try await self.settings()
+        latest.generation = generation
+        latest.logBytes = settings.logBytes + sent
+        latest.rewrite = settings.rewrite
+        try await save(latest)
+    }
+
+    /// Runs `body` counted among what Turn Off waits for, with the epoch it started in.
+    func whileBusy<T: Sendable>(_ body: (Int) async throws -> T) async throws -> T {
+        guard !stopping else { throw NotebookSyncError.off }
+        busy += 1
+        defer { busy -= 1 }
+        return try await body(epoch)
     }
 
     static func header() -> Data {
@@ -265,20 +312,44 @@ actor RecordSync {
     /// Mac's table: the ones that changed, for the browser to apply. Nothing
     /// is kept until `acknowledge(token)`.
     func pull() async throws -> (changes: [SyncItem], token: String) {
+        let answer = try await pull(linked: nil)
+        return (answer.changes, answer.token)
+    }
+
+    /// `linked` are the channels of the containers linked here: sign-ins and
+    /// passwords are taken in only for those, only while their switch is on,
+    /// and not for the kinds in `hold` (passwords, while your Primary
+    /// Password is locked). A kind and channel taken in for the first time,
+    /// or again, are `fresh`: the logs are read from the start for them.
+    /// `had` are the changed private records this Mac already shared.
+    func pull(linked: [String]?, hold: Set<String> = []) async throws
+        -> (changes: [SyncItem], token: String, fresh: [String], had: Set<String>) {
         guard !stopping else { throw NotebookSyncError.off }
         busy += 1
         defer { busy -= 1 }
         let started = epoch
         let (device, key, credentials) = try await active()
         try await purgeRetired()
-        let settings = try await settings()
+        var settings = try await settings()
+        let accepted = Self.accepted(linked: linked ?? [], hold: hold, settings)
+        if let linked, try await keepOnly(linked: linked) { settings = try await self.settings() }
+        try await catchUp(device: device, key: key, credentials: credentials, epoch: started)
+        let fresh = accepted.subtracting(settings.taken)
+        // Something not taken in before may be further back in the logs.
+        if !fresh.isEmpty { settings.cursors = [:] }
         var cursors = settings.cursors
         var table = try await table()
+        var had = Set<String>()
+        for record in try await privateTable() {
+            table[record.key] = record
+            if record.v != nil { had.insert(record.key) }
+        }
         var changed = Set<String>()
         func take(_ boxes: [Data]) {
             for box in boxes {
                 guard let plain = try? NotebookSync.open(box, key), let record = try? JSONDecoder().decode(SyncItem.self, from: plain),
                       Self.kinds.contains(record.k) else { continue }
+                if Self.privateKinds.contains(record.k), !accepted.contains(Self.pair(record)) { continue }
                 let merged = Self.merge(table[record.key], record)
                 if merged != table[record.key] {
                     table[record.key] = merged
@@ -287,7 +358,8 @@ actor RecordSync {
             }
         }
         let mine = credentials.handle(device)
-        let streams = try await NotebookSync.relayCall { try await pairing.relay.readAll(credentials, channel: "records", cursors: settings.cursors) }
+        let after = settings.cursors
+        let streams = try await NotebookSync.relayCall { try await pairing.relay.readAll(credentials, channel: "records", cursors: after) }
         for stream in streams where stream.device != mine {
             take(NotebookSync.unframe(stream.frames).records)
             cursors[stream.device] = "\(stream.generation):\(stream.next)"
@@ -319,8 +391,8 @@ actor RecordSync {
         guard epoch == started else { throw NotebookSyncError.off }
         let token = UUID().uuidString
         let items = changed.compactMap { table[$0] }.sorted { $0.key < $1.key }
-        pending = [token: (items, cursors)]
-        return (items, token)
+        pending = [token: (items, cursors, accepted.sorted())]
+        return (items, token, fresh.sorted(), had.intersection(changed))
     }
 
     /// The browser applied what `pull` returned: keep it, and move each
@@ -328,11 +400,12 @@ actor RecordSync {
     /// changed.
     @discardableResult
     func acknowledge(_ token: String, cookbook: Cookbook? = nil) async throws -> Int {
-        guard let (items, cursors) = pending.removeValue(forKey: token) else { return 0 }
+        guard let (items, cursors, taken) = pending.removeValue(forKey: token) else { return 0 }
         // Merged again with the table as it is now: a record this Mac sent
         // since the pull is never put back to what it was before.
         let now = try await table()
-        for item in items {
+        try await keepPrivate(items.filter { Self.privateKinds.contains($0.k) })
+        for item in items where !Self.privateKinds.contains(item.k) {
             let merged = Self.merge(now[item.key], item)
             if merged != now[item.key] { try await store.put(merged, collection: Self.collection, id: item.key) }
         }
@@ -342,6 +415,8 @@ actor RecordSync {
         }
         var settings = try await settings()
         for (device, cursor) in cursors { settings.cursors[device] = cursor }
+        // A switch turned off meanwhile isn't taken in any more.
+        settings.taken = taken.filter { pair in Self.on(String(pair.prefix { $0 != "\u{1F}" }), settings) }
         settings.lastPull = Date().timeIntervalSince1970 * 1000
         try await save(settings)
         return adopted
@@ -372,6 +447,7 @@ actor RecordSync {
         }
         for info in try await store.info(collection: Self.collection) { try await store.delete(collection: Self.collection, id: info.id) }
         pending = [:]
+        try await forgetPrivate()
         try await save(RecordSyncSettings())
         try? FileManager.default.removeItem(at: log(device))
     }
@@ -457,14 +533,21 @@ extension Runtime {
             let code = try await syncError { try await self.notebookSync.pair(code: params.optionalString("code")) }
             return .object(["code": .string(code)])
         }
-        register("sync.setKind") { params, context in
+        register("sync.setKind") { [unowned self] params, context in
             try userOnly(context)
-            try await sync.setKind(try params.string("kind"), on: params.bool("on", default: true))
+            let kind = try params.string("kind"), on = params.bool("on", default: true)
+            // Sharing sign-ins or passwords takes you: the unlock card's grant.
+            if on, RecordSync.privateKinds.contains(kind), try await !sync.isOn(kind) { try self.requireOwner(params, for: [.sharing]) }
+            try await sync.setKind(kind, on: on)
             return try await sync.status()
         }
         register("sync.publish") { [unowned self] params, context in
             try userOnly(context)
             let kind = try params.string("kind")
+            if RecordSync.privateKinds.contains(kind) {
+                let sent = try await syncError { try await sync.publishPrivate(kind: kind, items: try RecordSync.privateItems(params), gone: RecordSync.goneItems(params)) }
+                return .object(["sent": .number(Double(sent))])
+            }
             var given: [(id: String, value: JSONValue, list: Bool)] = []
             if kind == "cookbook" {
                 // Cookbook recipes come from the runtime itself, from its encrypted store.
@@ -483,8 +566,14 @@ extension Runtime {
         }
         register("sync.pull") { params, context in
             try userOnly(context)
-            let (changes, token) = try await syncError { try await sync.pull() }
-            return .object(["changes": encode(changes), "token": .string(token)])
+            let linked = params?["linked"]?.arrayValue.map { $0.compactMap(\.stringValue) }
+            let hold = Set((params?["hold"]?.arrayValue ?? []).compactMap(\.stringValue))
+            let answer = try await syncError { try await sync.pull(linked: linked, hold: hold) }
+            // Which sign-ins and passwords this Mac already shared (a removal
+            // applies only to those), and what it takes in for the first time.
+            let had = answer.changes.filter { answer.had.contains($0.key) }.map { JSONValue.string("\($0.k)\u{1F}\($0.i)") }
+            return .object(["changes": encode(answer.changes), "token": .string(answer.token),
+                            "fresh": .array(answer.fresh.map { .string($0) }), "had": .array(had)])
         }
         register("sync.ack") { [unowned self] params, context in
             try userOnly(context)
@@ -496,6 +585,7 @@ extension Runtime {
         // container you just started sharing takes in what's there.
         register("sync.records") { params, context in
             try userOnly(context)
+            // Never sign-ins or passwords: those only come from sync.pull.
             let kind = try params.string("kind"), prefix = params.optionalString("prefix") ?? ""
             guard ["containerTabs", "macs", "links"].contains(kind) else { throw BridgeError(.badRequest, "Lima doesn't list that.") }
             var items = try await sync.table(kind: kind).values.filter { $0.i.hasPrefix(prefix) && $0.v != nil }.sorted { $0.i < $1.i }

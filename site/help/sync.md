@@ -1,14 +1,14 @@
 ---
 title: Sync between your Macs
-summary: Your notes, your recipes and the live pages in containers you link, on every Mac, end-to-end encrypted. Everything else stays on each Mac.
+summary: Your notes, your recipes and the live pages in containers you link, on every Mac, end-to-end encrypted. Those containers' sign-ins and passwords too, if you choose.
 ---
-Sync keeps three things the same on each Mac you use: the Notebook, the Cookbook and the pages in containers you link. It goes through Lima's own sync server, sealed on your Mac with a code only your Macs know, so the server sees only encrypted data. It can't read your notes, recipes or tabs, and it can't tell whose they are.
+Sync keeps the Notebook, the Cookbook and the pages in containers you link the same on each Mac you use. It can also share those containers' sign-ins and saved passwords, which is off until you turn it on. It goes through Lima's own sync server, sealed on your Mac with a code only your Macs know, so the server sees only encrypted data. It can't read your notes, recipes, tabs, sign-ins or passwords, and it can't tell whose they are.
 
 A Mac joins with the code alone, so keep it to yourself: anyone with it could join your Macs. You don't need iCloud, and Lima never asks for your Apple Account.
 
 Sync is off until you turn it on. Press ⌘K and choose **Sync…** (or click **Open Sync…** in Settings → Sync) to open the Sync window:
 1. On your first Mac, click **Turn On Sync**. Lima shows a code.
-2. Pick what syncs with its three switches.
+2. Pick what syncs with its switches.
 3. On your other Mac, open Sync the same way, type the code under **Join** and click **Join**.
 
 Your other Mac then appears in the Sync window beside this one. The Notebook uses the same code, so if your Notebook already syncs, your Macs are already paired. Lima on iPhone pairs with the same code too, in its Settings → Sync.
@@ -26,14 +26,27 @@ Once Lima on iPhone is paired, each Mac shows the pages open in the phone's Sear
 If your Macs synced through iCloud Drive before, they move to Lima's sync server on their own, with the same code. A Mac that hasn't updated yet catches up when it does.
 
 ## What syncs
-Three things sync, and nothing else. Each has its own switch in Settings → Sync:
+Five things can sync, and nothing else. Each has its own switch in Settings → Sync, and the last two start off:
 - **Notebook**: your notes and their history. Locked notes stay on each Mac. See [the Notebook](/help/notebook).
 - **Cookbook**: your saved recipes, their chapters, drawings, notes and photos, and the timers and Cook along you have going: start a timer on one device and it runs, and rings, on all of them. See [the Cookbook](/help/cookbook).
 - **Live pages in linked containers**: the folders and tabs in the containers you link (below), exactly as you have them: folders inside folders, which tab is in which folder, their order, and whether each folder is open or closed.
+- **Share sign-ins** (off): the sign-ins in containers you link. See [below](#sign-ins-and-saved-passwords).
+- **Share saved passwords** (off): the passwords you save or use in containers you link.
 
-Your settings, what on-device learning learned, your containers' setup and your sign-ins stay on each Mac. There's no switch for them, and a Mac on an earlier version of Lima that still sends them is ignored.
+Your settings, what on-device learning learned, your containers' setup and site data stay on each Mac. There's no switch for them, and a Mac on an earlier version of Lima that still sends them is ignored.
 
 Each Mac chooses for itself. A kind you switch off stops syncing to and from this Mac, and stays as it is on your other Macs. With three Macs, say, the Cookbook can sync between your kitchen iMac and your MacBook while your work Mac keeps it off. Under each switch Settings → Sync says which of your other Macs have it on.
+
+## Sign-ins and saved passwords
+Turn on **Share sign-ins** or **Share saved passwords** in Settings → Sync or the Sync window, on each Mac that should share them. Lima says who gets them, then asks for Touch ID or your Mac password. **Any Mac paired with your sync code that has the switch on gets them**, so share only between Macs you trust.
+
+- **Only containers you link.** A linked container's sign-ins and passwords go into the container it's linked with and nowhere else. Never your main sidebar, other containers, the vault, private windows, or sites and containers Lima forgets when closed.
+- **Signing out travels too.** Sign out on one Mac, or clear the container's data, and you're signed out in the linked containers. A password you change or delete changes or goes there as well. The latest change wins.
+- **A site may still ask you to sign in.** Some sites tie a sign-in to one device, or keep it in site data, which Lima doesn't sync. Sign in on that Mac as usual.
+- **Open pages wait for you.** A page behind your other tabs shows the new sign-in by itself, unless you typed in it or it's playing or in a call. Reload any other page to see it.
+- **Never shared:** passkeys, certificates, one-time codes and cards.
+- **With a Primary Password,** passwords wait until you've entered it. A password already saved outside the linked container on your other Mac stays as it is there.
+- **To stop,** turn the switch off or disconnect the containers. This Mac's copies leave Lima's sync server, and nothing already on your Macs is deleted. If you lose a Mac, sign out on your sites and change your passwords.
 
 ## Lima on iPhone
 Lima on iPhone pairs with the same code: in Lima on your iPhone, tap the page count in Search's bar, then **Pair with Your Mac**, and type the code your Mac's Sync window shows under **Code for your other Macs**. Your Notebook and your Cookbook then sync with your Macs both ways, and nothing else does:
@@ -74,7 +87,7 @@ Click or type anywhere in the page to take it over (or click **Take Over** in th
 
 ## What never syncs
 - Lima's settings, what on-device learning learned, and your containers' names, colours and rules.
-- Site data, passwords, cookies and sign-ins.
+- Site data, passkeys and cards. Sign-ins and passwords outside the containers you link, and those inside them until you turn on sharing.
 - Security and privacy settings: the Lock, the vault, blocked sites, ad blocking's allow list, Google sign-in, connected apps and permissions.
 - Your main sidebar: its pinned tabs, folders, Shelf and folder rules.
 - Your history, tabs that aren't in a linked container, containers you haven't linked, and anything from private windows.

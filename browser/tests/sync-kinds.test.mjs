@@ -1,4 +1,4 @@
-// Sync between Macs: the three things that sync, and how a Mac makes a
+// Sync between Macs: the things that sync, and how a Mac makes a
 // linked container match another Mac's.
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -6,11 +6,11 @@ import * as kinds from "../overlay/lima/ui/sync-kinds.sys.mjs";
 import { containerChannel, containersForChannel, containerTabRecords, MAX_TREE, isFolderItem, pathKey, planTree, RECORD_KINDS, sameTree, segment,
   segmentLabel, SYNC_KINDS, syncableURL, syncStatusText, tabKey, treeItems } from "../overlay/lima/ui/sync-kinds.sys.mjs";
 
-test("exactly three things sync, each with a switch, and the record kinds are the runtime's", () => {
-  assert.deepEqual(SYNC_KINDS.map(kind => kind.id), ["notebook", "cookbook", "containerTabs"]);
+test("exactly five things can sync, each with a switch, and the record kinds are the runtime's", () => {
+  assert.deepEqual(SYNC_KINDS.map(kind => kind.id), ["notebook", "cookbook", "containerTabs", "signIns", "passwords"]);
   assert.equal(SYNC_KINDS.find(kind => kind.id === "containerTabs").title, "Live pages in linked containers");
   // The same list as RecordSync.kinds in native/Sources/LimaRuntime/RecordSync.swift.
-  assert.deepEqual(RECORD_KINDS, ["cookbook", "containerTabs", "macs", "links"]);
+  assert.deepEqual(RECORD_KINDS, ["cookbook", "containerTabs", "signIns", "passwords", "macs", "links"]);
   for (const kind of SYNC_KINDS) assert.ok(kind.title && kind.detail, kind.id);
   assert.ok(!SYNC_KINDS.some(kind => /space/i.test(`${kind.title} ${kind.detail}`)), "no kind is about Spaces any more");
   for (const gone of ["SYNC_PREFS", "NEVER_SYNC", "isSyncablePref", "prefRecord", "containerRecords", "cookieRecords", "cookieID", "parseCookieID", "OFF_BY_DEFAULT"]) {

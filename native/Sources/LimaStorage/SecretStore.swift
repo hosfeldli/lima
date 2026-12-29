@@ -106,7 +106,7 @@ public final class SecretStore: @unchecked Sendable {
         if let keyURL { Self.excludeFromBackup(keyURL) }
     }
 
-    static func excludeFromBackup(_ url: URL) {
+    public static func excludeFromBackup(_ url: URL) {
         var file = url
         var values = URLResourceValues()
         values.isExcludedFromBackup = true

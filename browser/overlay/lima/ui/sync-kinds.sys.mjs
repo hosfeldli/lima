@@ -2,9 +2,11 @@
  * another sent (LimaSync.sys.mjs and RecordSync.swift; the record format is
  * in docs/architecture/sync.md). Pure, for the node tests.
  *
- * Three things sync, each with its own switch, and nothing else: the
- * Notebook, the Cookbook, and the live pages in containers you link in the
- * Sync window. There is no "everything".
+ * Five things can sync, each with its own switch, and nothing else: the
+ * Notebook, the Cookbook, the live pages in containers you link in the Sync
+ * window, and those containers' sign-ins and saved passwords, both off until
+ * you turn them on with Touch ID (sign-in-sync.sys.mjs). There is no
+ * "everything".
  *
  * Every kind is a set of records, each { kind, id, value } and sealed like
  * the Notebook's. A record is replaced by a newer one (last writer wins); a
@@ -19,8 +21,8 @@
  * inside folders, which tab is in which, the order, open or closed), so the
  * two Macs agree and neither sends it back (planTree).
  *
- * Never synced: settings, learned habits, the container setup, sign-ins
- * and cookies, site data, passwords, history, the main Space (its pinned
+ * Never synced: settings, learned habits, the container setup, site data,
+ * sign-ins or passwords outside a linked container, history, the main Space (its pinned
  * tabs, folders, Shelf and folder rules: tabs go only container to
  * container), tabs not in a linked container, Zen's hidden Spaces and the
  * folders Lima 5's AI workspaces became, private windows and the vault. */
@@ -34,7 +36,27 @@ export const SYNC_KINDS = Object.freeze([
   { id: "notebook", title: "Notebook", detail: "Notes and their history. Locked notes stay on each Mac." },
   { id: "cookbook", title: "Cookbook", detail: "Your saved recipes, their chapters, drawings, notes and photos." },
   { id: "containerTabs", title: "Live pages in linked containers", detail: "The folders and tabs in containers you link in Sync, nested and in order. A container stays on its Mac until you link it to a container on another Mac." },
+  { id: "signIns", title: "Share sign-ins", detail: "Cookies in containers you link, so signing in or out on one Mac does the same on the others. A site may still ask you to sign in on each Mac. Never the main sidebar, the vault, private windows or sites Lima forgets.",
+    ask: "Any Mac paired with your sync code gets the sign-ins in the containers you link, and is signed in as you there. They're sealed on this Mac first, so Lima's server can't read them.", confirm: "Share Sign-Ins" },
+  { id: "passwords", title: "Share saved passwords", detail: "Logins you save or use in containers you link. Never passkeys, cards or one-time codes, or logins outside those containers.",
+    ask: "Any Mac paired with your sync code gets the passwords you save or use in the containers you link. They're sealed on this Mac first, so Lima's server can't read them.", confirm: "Share Passwords" },
 ]);
+
+/** Off until you turn each on, on each Mac, with the unlock card
+ * (LimaSignInSync, PrivateRecords.swift). */
+export const PRIVATE_KINDS = Object.freeze(["signIns", "passwords"]);
+
+/** Whether a kind is on, from the runtime's switches. */
+export const kindIsOn = (kinds, id) => kinds?.[id] ?? !PRIVATE_KINDS.includes(id);
+
+/** What two linked containers share besides their tabs, from this Mac's switches. */
+export function sharedWords(kinds) {
+  const signIns = kindIsOn(kinds, "signIns"), passwords = kindIsOn(kinds, "passwords");
+  if (signIns && passwords) return "Their sign-ins and saved passwords are shared too, with each Mac that shares them.";
+  if (signIns) return "Their sign-ins are shared too, with each Mac that shares them. Saved passwords stay on each Mac.";
+  if (passwords) return "Their saved passwords are shared too, with each Mac that shares them. Sign-ins stay on each Mac.";
+  return "Sign-ins and saved passwords stay on each Mac.";
+}
 
 /** Kinds the runtime gathers and applies itself, from its own store. */
 export const RUNTIME_KINDS = Object.freeze(["cookbook"]);
@@ -259,7 +281,7 @@ export function syncStatusText({ paired = false, available = true, otherMacs = 0
 /** The kinds this Mac syncs now, for its record on the Sync Map: the
  * switches that are on, and the Notebook when its sync is on. */
 export function kindsOn(kinds = {}, notebookOn = false) {
-  const on = SYNC_KINDS.filter(kind => kind.id !== "notebook" && (kinds?.[kind.id] ?? true)).map(kind => kind.id);
+  const on = SYNC_KINDS.filter(kind => kind.id !== "notebook" && kindIsOn(kinds, kind.id)).map(kind => kind.id);
   return notebookOn ? ["notebook", ...on] : on;
 }
 

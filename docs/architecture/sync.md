@@ -1,6 +1,6 @@
 # Sync between Macs: the Cookbook and linked containers' live pages
 
-Three things sync between Macs, and nothing else: the Notebook, on its own path (`notebook-sync.md`); the Cookbook; and the live pages in linked containers. The last two travel as sealed **records** through the same transport, the same pairing and the same sealing, with no Keychain anywhere. Settings, learned habits, containers' setup and sign-ins stay on each Mac: there's no kind, switch or preset for them, and records of them from older Lima are dropped (`retiredKinds`).
+Three things sync between Macs as they come: the Notebook, on its own path (`notebook-sync.md`); the Cookbook; and the live pages in linked containers. Two more can, each off on each Mac until you turn it on with Lima's unlock card: those containers' **sign-ins** (cookies) and **saved passwords** (below). Nothing else syncs. All but the Notebook travel as sealed **records** through the same transport, the same pairing and the same sealing, with no Keychain anywhere. Settings, learned habits, containers' setup and site data stay on each Mac: there's no kind, switch or preset for them, and records of them from older Lima are dropped (`retiredKinds`).
 
 ## Pieces
 
@@ -9,11 +9,14 @@ Three things sync between Macs, and nothing else: the Notebook, on its own path 
 | `LimaRelay/RelaySync.swift` | shared with Lima for iPhone | The records' key and sealing, frames, `RecordItem` (`SyncItem`), `RecordMerge` (merge, list merge, what a publish sends), appending and reading logs |
 | `RecordSync.swift` | runtime | The table of records (`syncRecords` collection, encrypted store), each Mac's log, merging, the Cookbook's records |
 | `NotebookSync.pair(code:)` | runtime | Pairing: the code and `key.check`, shared by both kinds of sync; it doesn't turn the Notebook on |
-| `ui/sync-kinds.sys.mjs` | pure, node-tested | The three kinds, trees (`treeItems`, `planTree`), wording |
+| `ui/sync-kinds.sys.mjs` | pure, node-tested | The kinds and which start off (`PRIVATE_KINDS`), trees (`treeItems`, `planTree`), wording |
+| `ui/sign-in-sync.sys.mjs` | pure, node-tested | Cookies and logins as records, who wins, when a page may load again |
+| `LimaSignInSync.sys.mjs` | chrome | Watches and applies linked containers' cookies and logins |
+| `PrivateRecords.swift` | runtime | The two private kinds' records: a sealed store of their own, the switches' owner check, clearing them from the relay |
 | `LimaSync.sys.mjs` | chrome | Reads what this Mac has (LimaZenAdapter, Zen's folders), applies what other Macs changed, Turn Off |
-| `ui/sync-settings.js` | Settings → Sync | Pairing (Turn On Sync / Join), the three switches, Sync Now, Turn Off Sync…, what each container is linked with, Open Sync… |
+| `ui/sync-settings.js` | Settings → Sync | Pairing (Turn On Sync / Join), the switches, Sync Now, Turn Off Sync…, what each container is linked with, Open Sync… |
 | `ui/sync-map.sys.mjs` | pure | The Sync Map: Macs, their containers, container-to-container links, groups and channels |
-| `LimaSyncMap.sys.mjs` + `chrome/sync-map.xhtml` + `sync-map.css` | chrome window | Sync: setup (Turn On / Join / the three switches), the map you draw links on, Turn Off Sync… |
+| `LimaSyncMap.sys.mjs` + `chrome/sync-map.xhtml` + `sync-map.css` | chrome window | Sync: setup (Turn On / Join / the switches), the map you draw links on, Turn Off Sync… |
 
 ## Transport, pairing and sealing
 
@@ -33,9 +36,11 @@ Three things sync between Macs, and nothing else: the Notebook, on its own path 
 |---|---|---|
 | `cookbook` | the recipe's id | the whole Cookbook record (`Cookbook.swift`, docs/architecture/cookbook.md) |
 | `containerTabs` | the channel: `c:<name, lower case>` or `c:␂<first node id>` | list: a tree (below) of the linked container's folders and tabs (no container names: the other Mac puts them in its own) |
+| `signIns` | channel `␃` host `␁` path `␁` name `␁` partition key `␁` first-party domain | one cookie (off by default) |
+| `passwords` | channel `␃` origin `␁` `r` and the realm, for an HTTP sign-in `␁` user name | one login (off by default) |
 | `macs`, `links` | a Mac's device id; a link's two node ids | the Sync Map (below); a `macs` value is `{ name, containers, kinds, version }`, `kinds` the kinds that Mac syncs (Lima 6.5.10 and later; none from older Lima); Lima for iPhone's adds `device: "iPhone"`, with no containers |
 
-**The main Space never syncs.** Tabs go only container to container. Lima 6.5 and earlier sent `folders` and `pinned` records per Space, and Lima 6.5.4 and earlier sent the main Space as `sidebar` (its tree), `essentials` (the Shelf) and `folderRules`. Lima 6.5.11 and earlier also sent `settings` (allow-listed prefs), `learning` (learned habits), `containers` (names, colours, icons) and `cookies` (sign-ins in linked containers). All nine are retired (`RecordSync.retiredKinds`): the runtime refuses to publish them or switch them, never takes them in from another Mac's log, and drops any left in its table at the next pull. No tombstones are sent for them, so a Mac still on an older Lima keeps what it has. The browser neither reads nor applies the main Space.
+**The main Space never syncs.** Tabs go only container to container. Lima 6.5 and earlier sent `folders` and `pinned` records per Space, and Lima 6.5.4 and earlier sent the main Space as `sidebar` (its tree), `essentials` (the Shelf) and `folderRules`. Lima 6.5.11 and earlier also sent `settings` (allow-listed prefs), `learning` (learned habits), `containers` (names, colours, icons) and `cookies` (sign-ins in linked containers; today's are a new kind, `signIns`, so an old Mac's never come in). All nine are retired (`RecordSync.retiredKinds`): the runtime refuses to publish them or switch them, never takes them in from another Mac's log, and drops any left in its table at the next pull. No tombstones are sent for them, so a Mac still on an older Lima keeps what it has. The browser neither reads nor applies the main Space.
 
 **Trees.** Each linked container travels as one list, depth first in sidebar order. A folder is `{ key: U+0004 + path, folder: true, path, collapsed? }`, its path ending with its own name; a tab is `{ key, url, title, path, container? }`, its path naming the folders it's in. A second folder with the same name beside another is `Name␅2` in paths, so both survive. A tab's key is its address and container (`tabKey`); a pinned tab's address is the page it's pinned to (Zen's `_zenPinnedInitialState`), not the page it shows now, so browsing inside a pinned tab changes nothing on the other Macs, and its title is the renamed name or the pinned page's. Keys are numbered `␁#2` when the same page is in the tree twice; keys don't hold the path, so a tab moved between folders is the same tab. Nothing outside a linked container travels: not the main Space, the folders Lima 5's AI workspaces became, the Notebook's folder, live folders or Zen's other Spaces. Inside one, its temporary tabs (pages opened from it, `lima-container-temp`; see containers.md) don't travel either: they're left out of the tree, so they're never sent and never closed or moved for being missing from another Mac's.
 
@@ -57,10 +62,27 @@ A list item's `key` is the address plus U+0001 and the container's name. Only `h
 - Applying runs one at a time (`serially`): a pull under way and a container you just linked taking in its tree never change one tree at once.
 - **The Sync Map** (`macs`, `links`; always on while paired, no switch). Each Mac publishes one `macs` record (id: its device id; its name from System Settings and its containers). `links` records, shared by every Mac, are `{ a, b, on: true }` between node ids (the `cookies` flag older Lima wrote is ignored and dropped on the next edit) (`mac␁container␁name`). **Only container to container, on two Macs**: Spaces aren't on the map (Lima shows one sidebar), and nothing links on its own (same-name containers are offered as **Link Them**). Records older Lima wrote with Spaces, same-name Space links, cuts or links to a main Space are ignored, and editing links drops them. Linked containers form groups (union-find, so every Mac computes the same answer); a group's channel is `c:<name>` when it has one name no other group has, else `c:␂<first node id>`. Two containers on one Mac in one group would fight over it, so only the first by name takes part. A container's link is `lima.sync.containers` (`{ mode: "map", channel }` by userContextId, never synced; an old `cookies` flag is dropped at startup); choices older Lima made without the map are dropped at startup. A Mac that turned sync off (its logs left the relay) leaves the map (`RecordSync.liveMacs`).
 - Linking a container takes in what's on its channel (`sync.records`) before sending. Tabs another Mac added open unloaded in the container.
-- Publishing a container's tree is scoped (`sync.publish` `scope`) to channels the Mac still links, so unlinking deletes nothing elsewhere. Sign-ins, site data and passwords never sync.
+- Publishing a container's tree is scoped (`sync.publish` `scope`) to channels the Mac still links, so unlinking deletes nothing elsewhere.
 - **Lima for iPhone** pairs with the same code and syncs the Notebook and the Cookbook as one more device, through the same logs, keys and merge (`phone.md`). It writes its own `macs` record (`name: "iPhone"`, `device: "iPhone"`, no containers, its `kinds` and version), so Settings → Sync lists it as "iPhone" ("Lima for iPhone <version>", `macSummary`) and the Sync window shows it as a column without containers (`buildMap` marks it `phone`). It takes in only `cookbook`, `macs` and `links`, never sends `containerTabs`, and has the Notebook and Cookbook switches of its own.
 - **Your Macs** (Settings → Sync): every Mac from the `macs` records, with what it says it syncs, its Lima version, its containers, whether it's connected to the relay now (Lima open) and when it last changed a record (the newest `t` it wrote), from `sync.records { kind: "macs" }`'s `details`. Under each switch, which other Macs have that kind on (`kindCoverage`). Each Mac's switches are its own: a kind off on one Mac stops it sending and taking in that kind; there's no per-Mac choice on another Mac, since what one Mac takes in it publishes as its own, so a Mac skipped by one would still get it through a third. The Cookbook's page shows the same switch (`browser.request` `cookbook` op `sync { on? }`).
 - Cookbook recipes are gathered and applied by the runtime too (the browser publishes `cookbook` with no items); a recipe deleted on one Mac is a tombstone, so it stays deleted. The Cookbook's page hears `cookbook.changed { synced }` and redraws.
+
+## Sign-ins and saved passwords in linked containers
+
+Off on every Mac until you turn on **Share sign-ins** or **Share saved passwords** there. Each says who gets them, then asks for Touch ID or your Mac password in `LimaUnlockCard` (purpose `sharing`). The runtime takes the switch only with that card's one-time grant (or a fresh owner check), so a page or another caller can't turn it on. A Mac with a switch off neither sends nor takes in that kind. Turning one off asks nothing.
+
+**Which containers.** Only one linked on the Sync Map (`mode: "map"`), and only into the container it's linked with. Never the main Space, the iPhone container, the vault, a throwaway container, one with Forget on Close, a site in Forget on Close's list, or a private window (Gecko tells of those cookies on another topic, and a cookie with a `privateBrowsingId` never becomes a record). Two containers on one Mac never share.
+
+**Sign-ins are ordinary cookies**, with their value, host, path, Secure, HttpOnly, SameSite, scheme, expiry, and partition and first-party attributes; the container's own id is put in on arrival. Session cookies go too. Lima doesn't pretend to be another browser, device or user agent and hides nothing from a site: one that ties a sign-in to a device, or doesn't accept it, asks you to sign in on that Mac. **Not included:** localStorage, IndexedDB and other site data (so a site that keeps its sign-in there asks again), passkeys and WebAuthn credentials, client certificates, one-time codes, cards.
+
+- **When.** `cookie-changed` marks the cookie; a change goes 0.5 s after the last, 3 s at most after the first, 400 at a time. A page setting the same cookie again sends nothing (`sameCookie`; an expiry pushed on a little isn't news). A change in the last moments before Lima quits may not go.
+- **Signing out** is a cookie deleted by a site or by you (Clear Data on a shared container included, and it says so): a tombstone, which signs the linked containers out. A cookie that ran out, that Gecko evicted, or a session cookie that ended with Lima isn't one.
+- **Who wins.** The later change, cookie by cookie. When two containers first meet, site by site instead: every cookie of the later sign-in wins, rather than a newer counter here and a newer token there. Nothing is removed then, so a cookie only the earlier one had stays. Session cookies unchanged for a week aren't taken in then.
+- **Pages.** A page of a site that just got its sign-in loads again only if it's behind other tabs, loaded, untouched since it loaded, with no typed text, call, sound, video or "leave this page?" of its own, wasn't the answer to a form, and wasn't refreshed in the last ten minutes. Any other page is left as it is until you load it.
+
+**Passwords** are the logins tagged to the container (`containers.md`), read and written through `Services.logins`. A new one is tagged to the linked container alone. The later `timePasswordChanged` wins. Firefox keeps one login per site and user name, so one that's saved here outside the linked container is left alone, never taken over; one also tagged to another container here loses only this container's tag when it's removed elsewhere. While a Primary Password is locked, passwords wait (`hold`) and Lima never prompts; they come in once you've entered it.
+
+**On disk and on the relay.** Both kinds are sealed like every record. This Mac's copy is in `shared-signins`, sealed with the secrets key under names that say nothing (HMAC), outside Lima's backups and Time Machine (`secrets.md`). Turning a switch off, unlinking or Turn Off deletes that copy and rewrites this Mac's log without those records; if the relay is away, that happens at the next sync. Nothing in any container or in Firefox's passwords changes, here or elsewhere. Values, addresses and names are never logged or put in diagnostics.
 
 ## Turning it off
 
@@ -77,12 +99,13 @@ The Notebook: a save goes 120 ms after the editor's (which saves at least once a
 ## Checks
 
 ```
-swift test --package-path native --filter RecordSyncTests   # LWW, tombstones, list merge, two Macs, the three switches, retired kinds dropped, permissions, Turn Off
-node --test browser/tests/sync-kinds.test.mjs browser/tests/sync-map.test.mjs   # the three kinds, trees, two Macs going quiet, container-only map
-python3 browser/tests/sync_everything.py build/Lima.app      # two profiles, a local relay: the three kinds sync, nothing else does
+swift test --package-path native --filter RecordSyncTests   # LWW, tombstones, list merge, two Macs, the switches, sign-ins and passwords (off by default, sign-outs, clearing), retired kinds dropped, permissions, Turn Off
+node --test browser/tests/sync-kinds.test.mjs browser/tests/sync-map.test.mjs browser/tests/sign-in-sync.test.mjs   # the kinds, sign-ins and passwords, trees, two Macs going quiet, container-only map
+python3 browser/tests/sync_everything.py build/Lima.app      # two profiles, a local relay: with the switches as they come, three kinds sync and nothing else does
 python3 browser/tests/sync_map.py build/Lima.app             # the Sync window: setup, container links, a linked container's folder
 python3 browser/tests/sync_live.py build/Lima.app            # two Macs at once: a linked container's structure, the main Space staying put, quiet, removals pushed, timing, the relay restarting, Turn Off
 python3 browser/tests/sync_live.py build/Lima.app --tabs     # tabs in use: followed live, first-click takeover, never a password or card number
+python3 browser/tests/sync_live.py build/Lima.app --sign-ins # sign-ins and passwords: off by default, the linked container only, sign-out, off and unlinked
 python3 browser/tests/sync_live.py build/Lima.app --timers   # Cookbook timers: started, paused and reset on either Mac, rung on both
 node --test browser/tests/phone-tabs.test.mjs                # the phone's channel, choice, when the iPhone container is made, deleted and retargeted
 make phone-tabs-test                                         # the iPhone container against the phone app in the Simulator (browser/tests/phone_tabs.py)

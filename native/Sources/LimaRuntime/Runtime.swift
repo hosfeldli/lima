@@ -102,8 +102,9 @@ public final class Runtime: @unchecked Sendable {
     /// The Notebook's CRDT journal, and sync between Macs (off until you turn it on).
     lazy var notebookSync = NotebookSync(store: store, folder: NotebookSync.defaultFolder(),
                                          journal: paths.data.appendingPathComponent("sync-journal", isDirectory: true), relay: syncRelay)
-    /// Folders, Essentials, pinned tabs, rules, settings, habits and containers between Macs (RecordSync.swift).
-    lazy var recordSync = RecordSync(store: store, pairing: notebookSync, journal: paths.data.appendingPathComponent("sync-journal", isDirectory: true))
+    /// The Cookbook, linked containers and, when you share them, their sign-ins and passwords between Macs (RecordSync.swift).
+    lazy var recordSync = RecordSync(store: store, pairing: notebookSync, journal: paths.data.appendingPathComponent("sync-journal", isDirectory: true),
+                                     openPrivate: { [paths, secrets] in try RecordSync.openPrivateStore(data: paths.data, secrets: secrets) })
     /// Items shared to Lima from other apps, waiting for the Notebook (ShareInbox.swift).
     lazy var shareInbox = ShareInbox(directory: ShareInbox.defaultDirectory(paths))
     /// Sending tabs to your other Macs, peer to peer (off until you turn it on; TabHandoff.swift).

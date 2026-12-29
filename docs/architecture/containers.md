@@ -150,6 +150,12 @@ returns that container's logins, or untagged ones when it has none;
 `doAutocompleteSearch` lists them first and other containers' last
 (`loginsForContainer`).
 
+With **Share saved passwords** on (Settings → Sync, off by default), the logins
+tagged to a linked container go to the container it's linked with on your other
+Macs, tagged to that one alone (`LimaSignInSync`, `sync.md`). `tagLogin(…, { only })`
+and `leaveTag` keep the tag watcher from giving such a login the front tab's
+container.
+
 ## The setup file (for Sync)
 
 `LimaContainerRules.exportSetup()` returns plain JSON that Sync (S8) can put
@@ -169,7 +175,8 @@ it on another Mac:
 
 - `key` is a stable id per container (kept in its settings), so the same
   container matches across Macs; an import falls back to matching by name.
-- Never included: cookies, site data, passwords or their tags, open tabs,
+- Never included: cookies, site data, passwords or their tags (sign-ins and
+  passwords have switches of their own, `sync.md`), open tabs,
   throwaway containers, userContextIds.
 - The vault is listed (so its rules travel) but an import never makes one:
   it needs that Mac's Touch ID. Its settings apply to the local vault if

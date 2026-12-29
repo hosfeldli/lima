@@ -20,7 +20,7 @@ import LimaStorage
 public enum UnlockCard {
     /// What the card is for: its title and line of detail.
     public enum Purpose: String, Codable, Sendable {
-        case unlock, censor, settings, vault, note
+        case unlock, censor, settings, vault, note, sharing
     }
 
     /// The Lima window's frame as Gecko reports it: points, origin at the
@@ -94,6 +94,7 @@ public enum UnlockCard {
         case .settings: ("Confirm it's you", "Touch ID to change Lima's PIN.")
         case .vault: ("Unlock Vault", "Touch ID to open the vault's tabs.")
         case .note: ("Open Locked Note", "Touch ID to open the note.")
+        case .sharing: ("Share with Your Macs", "Touch ID to share with your paired Macs.")
         }
         return (title, request.detail.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.flatMap { $0.isEmpty ? nil : String($0.prefix(120)) } ?? detail)
     }
