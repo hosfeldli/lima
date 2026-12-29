@@ -22,7 +22,18 @@ Lima has one sidebar, with no Spaces. What you kept in Spaces has two homes here
 - **Put it on the Shelf:** right-click the tab and choose **Add to Shelf**, or drag it into the tiles at the top. (Zen, which Lima is built on, calls the Shelf "Essentials".)
 
 ## Arrange the Shelf
-Drag a tile to move it along the Shelf. To group tiles, right-click the first tile of a group and choose **Arrange Shelf → Start a New Row Here**: it and the tiles after it begin a new row, so you can keep, say, a row for work and a row for home. **Join the Row Above** puts it back. **Sort by Name**, **Sort by Site** and **Sort by Recent Use** in the same menu (or "sort shelf" in Lima Search) put the tiles in order within each row. Every change shows a message with **Undo**, and rows stay after Lima restarts.
+Drag a tile to move it along the Shelf. To keep, say, work and home apart, give the Shelf **sections**: each is a line with a name, with its tiles under it.
+
+- **Start a section:** drag a tile to **New section**, the place that appears under the tiles while you drag, and type a name. Or right-click a tile and choose **Move to Section → New Section…**. The tiles without a section stay above them all.
+- **Open and close:** click the section's name. Closed, it's one line with a few small icons and a count. The tile you're on stays in sight under it, and so does one in a call.
+- **Rename a section:** double-click the name, type, and press Return. Escape leaves it as it was.
+- **Fill it:** drag tiles between sections, onto a section's name, or in from the tabs below. A closed section opens when you hold a tile over it.
+- **Put sections in order:** drag a section by its name.
+- **The section menu:** right-click the name, or click **⋯** on it, for **Rename**, **Sort** (by name, site or recent use), **Turn into Folder** and **Remove Section**, which keeps the tiles.
+
+**Folders and sections turn into each other.** **Turn into Folder** makes a section a folder of pinned tabs, with the same name and order. Right-click a folder and choose **Show as Shelf Section** for the other way round. If there are folders inside it, Lima asks first, because a section can't hold folders. To move one tile, drop it on a folder or choose **Move to Folder** from its menu. A container's tabs stay in the container, so its folder doesn't have this.
+
+With the keyboard, Tab to a section's name: Return or Space opens and closes it, ← closes, → opens, ⌥↑ and ⌥↓ move it, and F2 renames it. Lima Search has all of this too: type "shelf". Moving, sorting, renaming and turning into a folder show a message with **Undo**, and sections are still there after Lima restarts. The Shelf holds up to 18 tiles. Private windows don't have sections.
 
 ## Make a folder
 1. Select the tabs you want (⌘-click or ⇧-click to select several).

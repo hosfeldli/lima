@@ -79,7 +79,7 @@ test("reciprocal rank fusion rewards agreement between rankings", () => {
  * command fails here. */
 function commandNames() {
   // Commands registered from their own modules count too.
-  const text = ["LimaCommands.sys.mjs", "LimaReading.sys.mjs", "LimaSendTo.sys.mjs", "LimaSnooze.sys.mjs", "LimaFormatter.sys.mjs"].map(source).join("\n");
+  const text = ["LimaCommands.sys.mjs", "LimaReading.sys.mjs", "LimaSendTo.sys.mjs", "LimaSnooze.sys.mjs", "LimaFormatter.sys.mjs", "LimaShelf.sys.mjs"].map(source).join("\n");
   const names = [];
   for (const block of text.split(/\n\s*\{ id: "/).slice(1)) {
     const title = block.match(/title: "([^"]+)"/)?.[1];

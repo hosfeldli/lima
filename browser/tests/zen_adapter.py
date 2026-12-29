@@ -71,7 +71,7 @@ const done = arguments[arguments.length - 1];
   gBrowser.removeTabs([tab, other], { animate: false });
   try { await folder.delete(); } catch {}
   // The Shelf (Zen's Essentials): its tiles in order, moved the way Zen's
-  // drag moves them, rows and sorting (LimaShelf), each with Undo.
+  // drag moves them, sections and sorting (LimaShelf), each with Undo.
   const { LimaShelf } = ChromeUtils.importESModule("resource://lima/LimaShelf.sys.mjs");
   const tile = (path, title) => {
     const made = gBrowser.addTab(`https://${path}/`, { triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal(),
@@ -98,14 +98,15 @@ const done = arguments[arguments.length - 1];
   undo?.click();
   await wait(300);
   result.shelfUndo = !!undo && JSON.stringify(shelf()) === JSON.stringify(["Charlie", "Alpha", "Bravo"]);
-  // A row from Alpha: it begins a new line of the grid, and a sort keeps the rows.
-  result.shelfRow = LimaShelf.toggleRow(window, a) && a.hasAttribute("lima-shelf-row") && LimaShelf.rowStart(a)
+  // A section from Alpha and Bravo: it begins a new line of the grid, and a sort keeps the sections.
+  const section = LimaShelf.place(window, [a, b], { name: "Row" });
+  result.shelfRow = !!section && a.hasAttribute("lima-shelf-row") && LimaShelf.sectionOfTab(window, b)?.name === "Row"
     && getComputedStyle(a).gridColumnStart === "1";
   LimaShelf.sort(window, "site");
   await wait(200);
   const tiles = LimaShelf.tiles(window).slice(before);
   result.shelfRowsKept = shelf().join() === "Charlie,Alpha,Bravo" && tiles[1].rowStart;
-  // The tab menu offers Arrange Shelf on a tile only.
+  // The tab menu offers Move to Section on a tile only.
   const menu = document.getElementById("tabContextMenu");
   const rightClick = async node => {
     // The trigger event's target is how Firefox's tab menu finds its tab.
@@ -116,7 +117,7 @@ const done = arguments[arguments.length - 1];
     await Promise.race([opened, wait(2000)]);
   };
   await rightClick(a);
-  result.shelfMenu = !document.getElementById("lima-tabctx-shelf").hidden && document.getElementById("lima-tabctx-shelf-row").getAttribute("label") === "Join the Row Above";
+  result.shelfMenu = !document.getElementById("lima-tabctx-shelf").hidden && !!document.getElementById("lima-tabctx-shelf-new");
   const plain = gBrowser.addTab("https://example.net/", { triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal(), inBackground: true, createLazyBrowser: true });
   menu.hidePopup();
   await wait(200);

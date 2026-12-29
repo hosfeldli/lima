@@ -4,6 +4,7 @@ const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
   markArranged: "resource://lima/LimaBrowsingRewind.sys.mjs",
   LimaLearning: "resource://lima/LimaLearning.sys.mjs",
+  LimaShelf: "resource://lima/LimaShelf.sys.mjs",
 });
 import { showSidebarNotice, failed } from "resource://lima/LimaSidebar.sys.mjs";
 import { placeOf, putAt } from "resource://lima/LimaSidebarPlaces.sys.mjs";
@@ -76,6 +77,12 @@ function dropTarget(win, event, sources) {
     if (position >= .25 && position <= .75 && sources.every(tab => tab.getAttribute("zen-workspace-id") === space)) {
       return { kind: "folder", row: label, folder, space };
     }
+  }
+  // Shelf tiles go into a folder too. They're in no Space, so any folder shown will do.
+  if (label && lazy.LimaShelf.canHold(folder) && sources.every(tab => tab.hasAttribute("zen-essential"))) {
+    const { top, height } = win.windowUtils.getBoundsWithoutFlushing(label);
+    const position = (event.clientY - top) / height;
+    if (position >= .25 && position <= .75) return { kind: "tiles", row: label, folder };
   }
   const target = event.target.closest?.(TAB_ROW);
   if (!target || sources.includes(target) || ![target, ...sources].every(canGroup)) return null;
@@ -266,6 +273,11 @@ export const LimaSidebarOrganize = {
         return;
       }
       claim(event);
+      if (target.kind === "tiles") {
+        // The drag ends first: moving its tab now could cut it short.
+        win.setTimeout(() => { if (lazy.LimaShelf.moveToFolder(win, sources, target.folder)) haptic(win, "snap"); }, 0);
+        return;
+      }
       try {
         pendingUndo = target.kind === "folder" ? moveIntoFolder(win, sources, target) : groupTabs(win, sources, target);
         haptic(win, target.kind === "folder" ? "snap" : "group");

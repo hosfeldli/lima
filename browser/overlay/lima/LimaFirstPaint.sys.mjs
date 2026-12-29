@@ -52,7 +52,7 @@ function describe(win) {
   const doc = win.document;
   const space = doc.querySelector("zen-workspace[active]") ?? doc.querySelector("zen-workspace");
   const rows = [];
-  for (const tab of doc.querySelectorAll("#zen-essentials .tabbrowser-tab:not([closing])")) {
+  for (const tab of doc.querySelectorAll("#zen-essentials .tabbrowser-tab:not([closing], [lima-shelf-hidden])")) {
     rows.push({ kind: "essential", title: tab.label, icon: tab.getAttribute("image") ?? "" });
   }
   for (const node of space?.querySelectorAll(".tabbrowser-tab:not([zen-empty-tab], [closing], [zen-glance-tab]), zen-folder > .tab-group-label-container") ?? []) {

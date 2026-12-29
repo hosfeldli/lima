@@ -149,15 +149,22 @@ export const LimaZen = {
 
   /** The Shelf's tiles in the order they show. */
   essentialTabs(win) {
+    return this.essentialNodes(win).filter(node => node.localName === "tab");
+  },
+
+  /** What the Shelf holds, in order: its tiles, and any split view on it
+   * (one tile with two pages). Zen's own stand-ins while you drag aren't
+   * included. */
+  essentialNodes(win) {
     const section = this.essentialsSection(win);
-    return [...section?.children ?? []].filter(node => node.localName === "tab" && node.hasAttribute("zen-essential") && !node.closing);
+    return [...section?.children ?? []].filter(node => (node.localName === "tab" || node.localName === "tab-group") && node.hasAttribute("zen-essential") && !node.closing);
   },
 
   /** Puts Shelf tile `tab` before `before` (another tile), or at the end,
    * the way Zen's own drag does: tabbrowser's move, so the session keeps
    * the order. Returns whether it moved. */
   moveEssential(win, tab, before = null) {
-    const tiles = this.essentialTabs(win);
+    const tiles = this.essentialNodes(win);
     if (!tiles.includes(tab) || (before && !tiles.includes(before)) || tab === before) return false;
     const last = tiles.at(-1);
     try {
@@ -167,6 +174,34 @@ export const LimaZen = {
       return false;
     }
     return true;
+  },
+
+  /** How many tiles Zen lets the Shelf hold, and how many it has. */
+  essentialRoom(win) {
+    return { limit: win?.gZenPinnedTabManager?.maxEssentialTabs ?? 0, have: win?.gBrowser?._numZenEssentialItems ?? 0 };
+  },
+
+  /** Whether Zen would take this tab on the Shelf (its limit, and the
+   * container it's in when each keeps its own). */
+  canBeEssential(win, tab) {
+    try { return win.gZenPinnedTabManager.canEssentialBeAdded(tab) !== false; } catch { return false; }
+  },
+
+  /** Zen's own Add to Essentials. Returns whether every tab went. */
+  addEssentials(win, tabs) {
+    return win.gZenPinnedTabManager.addToEssentials([...tabs]) !== false;
+  },
+
+  /** Zen's own Remove from Essentials, keeping the tabs pinned (above the
+   * other pinned tabs). */
+  removeEssentials(win, tabs) {
+    win.gZenPinnedTabManager.removeEssentials([...tabs], false);
+  },
+
+  /** Takes down what Zen drew for a drag over the pinned tabs, when Lima
+   * takes the drag over the Shelf from there. */
+  clearDragVisuals(win) {
+    try { win.gBrowser.tabContainer.tabDragAndDrop.clearDragOverVisuals(); } catch {}
   },
 
   /** Whether compact mode has the sidebar hidden right now (no hover, no

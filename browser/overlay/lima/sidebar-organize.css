@@ -15,3 +15,87 @@ zen-folder > .tab-group-label-container[lima-drop-count]::after {
 zen-folder > .tab-group-label-container[lima-organize-drop] {
   outline: 2px solid var(--lima-accent, AccentColor); outline-offset: -2px; border-radius: var(--lima-radius-row);
 }
+
+/* MARK: Shelf sections (LimaShelf, LimaShelfView). Zen's Essentials grid
+   holds only tiles. The first tile under a header begins a new line and
+   leaves room above it; the headers lie over that room, in a layer beside
+   the grid. Without sections none of this applies. */
+#zen-essentials { --lima-shelf-head: 24px; }
+.zen-essentials-container > [zen-essential][lima-shelf-row] {
+  grid-column-start: 1;
+  margin-block-start: calc(var(--lima-shelf-above, 1) * var(--lima-shelf-head)) !important;
+}
+:root[lima-window] .zen-essentials-container[lima-shelf-sections] {
+  align-items: end;
+  padding-block-end: calc(var(--lima-shelf-tail, 0) * var(--lima-shelf-head)) !important;
+}
+/* While a tile is dragged, a place for a new section opens at the end. */
+:root[lima-window] .zen-essentials-container[lima-shelf-drag] {
+  padding-block-end: calc(var(--lima-shelf-tail, 0) * var(--lima-shelf-head) + 34px) !important;
+}
+/* A closed section's tiles are still tabs, still in place, at no size. */
+:root[lima-window] #zen-essentials .zen-essentials-container > .tabbrowser-tab[zen-essential][lima-shelf-hidden], :root[lima-window] #zen-essentials .zen-essentials-container > [zen-essential][lima-shelf-hidden] {
+  position: absolute !important; inline-size: 0 !important; block-size: 0 !important; min-inline-size: 0 !important; min-block-size: 0 !important;
+  margin: 0 !important; overflow: hidden !important; opacity: 0 !important; pointer-events: none !important;
+}
+#lima-shelf-heads { position: absolute; z-index: 1; block-size: 0; font: 600 var(--lima-text-section)/1 var(--lima-font); -moz-window-dragging: no-drag; }
+.lima-shelf-head, .lima-shelf-new, .lima-shelf-line { position: absolute; inset-block-start: 0; inset-inline: var(--zen-toolbox-padding, 6px); }
+.lima-shelf-head {
+  display: flex; align-items: center; block-size: var(--lima-shelf-head); border-radius: var(--lima-radius); color: var(--lima-muted);
+  transition: translate var(--lima-motion-move) var(--lima-ease), opacity var(--lima-duration-fast) var(--lima-ease);
+  & > button {
+    appearance: none; display: flex; align-items: center; margin: 0; border: 0; background: transparent; color: inherit; font: inherit; cursor: default;
+    transition: background-color var(--lima-duration-fast) var(--lima-ease), color var(--lima-duration-fast) var(--lima-ease);
+  }
+  & > button:hover { color: var(--lima-fg); }
+  & > button:focus-visible { outline: none; box-shadow: var(--lima-focus-ring); }
+  &[data-lifted] { opacity: .5; }
+  &[data-over] > .lima-shelf-toggle { background: var(--lima-state-hover); color: var(--lima-fg); outline: 2px solid var(--lima-accent); outline-offset: -2px; }
+}
+.lima-shelf-head > .lima-shelf-toggle { flex: 1; gap: 6px; min-inline-size: 0; block-size: 22px; padding-block: 0; padding-inline: 11px 13px; border-radius: var(--lima-radius); text-align: start; }
+.lima-shelf-toggle:hover { background: var(--lima-state-hover) !important; }
+.lima-shelf-name { flex: 0 1 auto; min-inline-size: 0; padding-block: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lima-shelf-name:empty { display: none; }
+/* With no name, a hairline marks where the section begins. */
+.lima-shelf-head[data-unnamed] .lima-shelf-toggle::before { content: ""; order: 1; flex: 1; block-size: 1px; background: var(--lima-hairline); }
+.lima-shelf-head[data-unnamed] .lima-shelf-icons { flex: none; }
+.lima-shelf-head[data-unnamed] :is(.lima-shelf-count, .lima-shelf-chevron) { order: 2; }
+.lima-shelf-icons { display: flex; flex: 1 1000 auto; gap: 4px; min-inline-size: 0; block-size: 12px; overflow: hidden; }
+.lima-shelf-icons:empty { flex: 1; }
+.lima-shelf-head[data-unnamed] .lima-shelf-icons:empty { display: none; }
+.lima-shelf-icons > span { flex: none; inline-size: 12px; block-size: 12px; border-radius: 3px; background: center / contain no-repeat; opacity: .8; }
+.lima-shelf-icons > .lima-shelf-blank { background: currentColor; mask: url("resource://lima-ui/icons/globe.svg") center / contain no-repeat; }
+.lima-shelf-count { flex: none; font-variant-numeric: tabular-nums; }
+.lima-shelf-count:empty { display: none; }
+/* The disclosure arrow folders have, at the row's end. */
+.lima-shelf-chevron {
+  flex: none; box-sizing: border-box; inline-size: 6px; block-size: 6px; margin-inline: 4px 2px; border: solid currentColor; border-width: 0 1.5px 1.5px 0;
+  transform: translateY(-1px) rotate(45deg); transition: transform var(--lima-duration-base) var(--lima-ease);
+}
+.lima-shelf-head[data-closed] .lima-shelf-chevron { transform: rotate(-45deg); }
+.lima-shelf-head > .lima-shelf-more { position: absolute; inset-inline-end: 27px; justify-content: center; inline-size: 20px; block-size: 20px; padding: 0; border-radius: var(--lima-radius-inner); opacity: 0; }
+.lima-shelf-more > .lima-glyph { inline-size: 12px; block-size: 12px; background: currentColor; mask: center / contain no-repeat; }
+.lima-shelf-head:is(:hover, :focus-within) > .lima-shelf-more { opacity: 1; }
+.lima-shelf-head:is(:hover, :focus-within) .lima-shelf-count { opacity: 0; }
+.lima-shelf-head > .lima-shelf-more:hover { background: var(--lima-state-pressed); }
+.lima-shelf-head[data-renaming] > button { visibility: hidden; }
+.lima-shelf-input {
+  position: absolute; inset: 1px 0; box-sizing: border-box; padding: 0 10px; border: 0; border-radius: var(--lima-radius); outline: none;
+  background: var(--lima-bg); box-shadow: var(--lima-focus-ring); color: var(--lima-fg); font: inherit;
+}
+.lima-shelf-new {
+  display: grid; place-items: center; box-sizing: border-box; block-size: 26px; border: 1px dashed var(--lima-muted); border-radius: var(--lima-radius);
+  color: var(--lima-muted); animation: lima-shelf-in var(--lima-motion-open) var(--lima-ease);
+}
+.lima-shelf-new[data-over] { border: 2px solid var(--lima-accent); background: var(--lima-state-hover); color: var(--lima-fg); }
+.lima-shelf-line { inset-inline: 0 auto; border-radius: 2px; background: var(--lima-accent); pointer-events: none; }
+:is(.lima-shelf-new, .lima-shelf-line)[hidden] { display: none; }
+@keyframes lima-shelf-in { from { opacity: 0; } }
+/* The narrow sidebar has room for the arrow alone. */
+:root:not([zen-sidebar-expanded="true"]) .lima-shelf-head {
+  & :is(.lima-shelf-name, .lima-shelf-icons, .lima-shelf-count), & > .lima-shelf-more { display: none; }
+  & > .lima-shelf-toggle { justify-content: center; padding: 0; }
+  & > .lima-shelf-toggle::before { display: none; }
+}
+:root:not([zen-sidebar-expanded="true"]) .lima-shelf-new { color: transparent; }
+@media (prefers-reduced-motion: reduce) { .lima-shelf-head, .lima-shelf-head > button, .lima-shelf-chevron, .lima-shelf-new { transition: none; animation: none; } }
